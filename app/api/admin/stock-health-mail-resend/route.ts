@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { requireAnyPermission } from "@/lib/rbac";
-import { resendStockHealthSummaryMail } from "@/lib/stock-health/summary-mail";
+import { resendPurchasingMail } from "@/lib/email-logs/resend-purchasing-mail";
 
 export const dynamic = "force-dynamic";
 /** Regenerates the ERP stock report before sending. */
@@ -10,7 +10,7 @@ export const maxDuration = 300;
 
 const bodySchema = z.object({ mailId: z.string().trim().min(1).max(64) });
 
-/** Email Logs → Stock Health Mails tab: send a failed mail again (same log row). */
+/** Email Logs → Stock Mails tab: send a failed mail again (same log row). */
 export async function POST(request: NextRequest) {
   const auth = await requireAnyPermission(["settings.manage"]);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -23,7 +23,7 @@ export async function POST(request: NextRequest) {
   if (!parsed.success) return NextResponse.json({ error: "mailId required" }, { status: 400 });
 
   try {
-    const result = await resendStockHealthSummaryMail({
+    const result = await resendPurchasingMail({
       companyId,
       mailId: parsed.data.mailId,
       triggeredBy: user.name?.trim() || user.email || "Unknown user",
@@ -33,7 +33,7 @@ export async function POST(request: NextRequest) {
     }
     return NextResponse.json({ ok: true, note: result.note ?? null });
   } catch (error) {
-    console.error("Stock Health mail resend failed:", error);
+    console.error("Stock mail resend failed:", error);
     return NextResponse.json({ ok: false, message: "Resend failed" }, { status: 500 });
   }
 }

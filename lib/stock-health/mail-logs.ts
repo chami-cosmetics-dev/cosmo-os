@@ -3,12 +3,20 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { clampPage, type NightlyLogsPagination } from "@/lib/nightly-logs";
 import { STOCK_HEALTH_MAIL_STUCK_MS } from "@/lib/stock-health/summary-mail";
-import type {
+import {
+  isPurchasingMailPart,
+  PURCHASING_MAIL_PARTS,
+  type PurchasingMailPart,
+  type PurchasingMailSummaryDto,
+  type StockHealthMailAttemptDto,
+  type StockHealthMailLogDto,
+} from "@/lib/stock-health/mail-logs-types";
+
+export type {
+  PurchasingMailSummaryDto,
   StockHealthMailAttemptDto,
   StockHealthMailLogDto,
 } from "@/lib/stock-health/mail-logs-types";
-
-export type { StockHealthMailAttemptDto, StockHealthMailLogDto } from "@/lib/stock-health/mail-logs-types";
 
 const STUCK_REASON =
   "The send did not finish (it stopped while sending), so the mail may or may not have gone out. Check with the recipients before resending.";
@@ -68,7 +76,7 @@ export function toStockHealthMailLogDto(row: MailRow, now: Date = new Date()): S
         : [];
   return {
     id: row.id,
-    part: row.part === "weekly" ? "weekly" : "rop",
+    part: isPurchasingMailPart(row.part) ? row.part : "rop",
     mailDate: row.mailDate,
     status,
     recipients: row.recipients,
@@ -81,17 +89,44 @@ export function toStockHealthMailLogDto(row: MailRow, now: Date = new Date()): S
   };
 }
 
+/** Per mail: how many were sent so far, when the latest went, and how many are failed now. */
+async function loadPurchasingMailSummary(companyId: string): Promise<PurchasingMailSummaryDto[]> {
+  const groups = await prisma.stockHealthSummaryMail.groupBy({
+    by: ["part", "status"],
+    where: { companyId, part: { in: [...PURCHASING_MAIL_PARTS] } },
+    _count: { _all: true },
+    _max: { updatedAt: true },
+  });
+  return PURCHASING_MAIL_PARTS.map((part) => {
+    const of = (status: string) => groups.find((g) => g.part === part && g.status === status);
+    const sent = of("sent");
+    return {
+      part,
+      sentCount: sent?._count._all ?? 0,
+      lastSentAt: sent?._max.updatedAt?.toISOString() ?? null,
+      failedCount: of("failed")?._count._all ?? 0,
+    };
+  });
+}
+
 export async function loadStockHealthMailLogPage(
   companyId: string,
   page: number,
   limit: number,
-): Promise<{ logs: StockHealthMailLogDto[]; pagination: NightlyLogsPagination }> {
-  const where = { companyId };
+  /** One mail only; "all" (default) = every Stock mail. */
+  mail: PurchasingMailPart | "all" = "all",
+): Promise<{
+  logs: StockHealthMailLogDto[];
+  pagination: NightlyLogsPagination;
+  summary: PurchasingMailSummaryDto[];
+}> {
+  const where = { companyId, part: mail === "all" ? { in: [...PURCHASING_MAIL_PARTS] } : mail };
   const total = await prisma.stockHealthSummaryMail.count({ where });
   const current = clampPage(page, limit, total);
   const rows = await prisma.stockHealthSummaryMail.findMany({
     where,
-    orderBy: [{ mailDate: "desc" }, { createdAt: "desc" }],
+    // Newest first by when the mail was first logged (mailDate formats differ per mail).
+    orderBy: { createdAt: "desc" },
     skip: (current - 1) * limit,
     take: limit,
     select: {
@@ -121,5 +156,6 @@ export async function loadStockHealthMailLogPage(
   return {
     logs: rows.map((row) => toStockHealthMailLogDto(row, now)),
     pagination: { page: current, limit, total },
+    summary: await loadPurchasingMailSummary(companyId),
   };
 }

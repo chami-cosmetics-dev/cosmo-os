@@ -28,6 +28,7 @@ export async function GET(request: NextRequest) {
     page: request.nextUrl.searchParams.get("page") ?? undefined,
     limit: request.nextUrl.searchParams.get("limit") ?? undefined,
     type: request.nextUrl.searchParams.get("type") ?? undefined,
+    mail: request.nextUrl.searchParams.get("mail") ?? undefined,
   });
   if (!parsed.success) {
     return NextResponse.json(
@@ -50,8 +51,8 @@ export async function GET(request: NextRequest) {
   }
 
   if (kind === "stock_health") {
-    const { logs, pagination } = await loadStockHealthMailLogPage(companyId, page, limit);
-    return NextResponse.json({ kind, logs, pagination });
+    const { logs, pagination, summary } = await loadStockHealthMailLogPage(companyId, page, limit, parsed.data.mail);
+    return NextResponse.json({ kind, logs, pagination, summary });
   }
 
   if (kind === "sms") {

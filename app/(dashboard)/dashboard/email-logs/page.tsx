@@ -5,7 +5,11 @@ import { EmailLogsPageClient } from "@/components/organisms/email-logs-page-clie
 import { loadCallFollowUpMailLogPage } from "@/lib/call-follow-up-mail/log-groups";
 import { NIGHTLY_LOGS_DEFAULT_LIMIT, type CallFollowUpMailLogDto } from "@/lib/nightly-logs";
 import { hasPermission, requireAnyPermission } from "@/lib/rbac";
-import { loadStockHealthMailLogPage, type StockHealthMailLogDto } from "@/lib/stock-health/mail-logs";
+import {
+  loadStockHealthMailLogPage,
+  type PurchasingMailSummaryDto,
+  type StockHealthMailLogDto,
+} from "@/lib/stock-health/mail-logs";
 
 export const dynamic = "force-dynamic";
 
@@ -40,12 +44,12 @@ export default async function EmailLogsPage({
   const [stockHealth, callFollowUp] = companyId
     ? await Promise.all([
         callFollowUpOnly
-          ? { logs: [] as StockHealthMailLogDto[], pagination: emptyPage }
+          ? { logs: [] as StockHealthMailLogDto[], pagination: emptyPage, summary: [] as PurchasingMailSummaryDto[] }
           : loadStockHealthMailLogPage(companyId, 1, NIGHTLY_LOGS_DEFAULT_LIMIT),
         loadCallFollowUpMailLogPage(companyId, "all", 1, NIGHTLY_LOGS_DEFAULT_LIMIT),
       ])
     : [
-        { logs: [] as StockHealthMailLogDto[], pagination: emptyPage },
+        { logs: [] as StockHealthMailLogDto[], pagination: emptyPage, summary: [] as PurchasingMailSummaryDto[] },
         { logs: [] as CallFollowUpMailLogDto[], pagination: emptyPage },
       ];
 
@@ -62,13 +66,14 @@ export default async function EmailLogsPage({
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground sm:text-base">
           {callFollowUpOnly
             ? "Review Call Follow-up Mail history. A sent mail is read-only; use Resend on a failed one."
-            : "Review Stock Health and Call Follow-up Mail history in separate tabs. A sent mail is read-only; a failed one shows why and can be resent."}
+            : "Review the Stock mails (Stock Health, Newly Added, Drafted items active again) and Call Follow-up Mail history in separate tabs. A sent mail is read-only; a failed one shows why and can be resent."}
         </p>
       </section>
 
       <EmailLogsPageClient
         stockHealthLogs={stockHealth.logs}
         stockHealthPagination={stockHealth.pagination}
+        stockHealthSummary={stockHealth.summary}
         callFollowUpLogs={callFollowUp.logs}
         callFollowUpPagination={callFollowUp.pagination}
         initialTab={initialTab}

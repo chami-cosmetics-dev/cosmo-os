@@ -76,7 +76,7 @@ describe("summarize", () => {
   it("counts and splits", () => {
     expect(s.purchasing).toEqual({ waiting: 1, pending: 3, approved: 6, notOnWebsite: 1 });
     expect([s.pendingErp1Left, s.pendingErp2Left]).toEqual([2, 1]);
-    expect(s.shopify).toEqual({ awaitingDraft: 1, alreadyDraft: 1, awaitingCheck: 1, mismatch: 1, completed: 2 });
+    expect(s.shopify).toEqual({ awaitingDraft: 1, alreadyDraft: 1, awaitingCheck: 1, mismatch: 1, completed: 2, excluded: 0 });
     expect(s.checkFailed).toBe(1);
     expect(s.after).toEqual({ stillDrafted: 2, activeAgain: 1 });
   });

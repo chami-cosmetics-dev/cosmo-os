@@ -1,4 +1,4 @@
-/** Email Logs → Stock Health Mails: DTOs shared by the server loader and the client tab. */
+/** Email Logs → Stock Mails: DTOs shared by the server loader and the client tab. */
 
 export type StockHealthMailAttemptDto = {
   id: string;
@@ -14,9 +14,11 @@ export type StockHealthMailAttemptDto = {
 
 export type StockHealthMailLogDto = {
   id: string;
-  /** weekly = Stock Health Weekly Summary (Tuesday); rop = Stock Availability Status (Monday). */
-  part: "weekly" | "rop";
-  /** YYYY-MM-DD the mail is for. */
+  part: PurchasingMailPart;
+  /**
+   * weekly / rop: YYYY-MM-DD the mail is for; newly_added_review: YYYY-MM (the month);
+   * active_again: "YYYY-MM-DD HH:mm:ss" (Asia/Colombo) the batch was first tried.
+   */
   mailDate: string;
   /** failed also covers a send stuck at "sending" (it died part-way). */
   status: "sent" | "failed" | "sending";
@@ -31,7 +33,30 @@ export type StockHealthMailLogDto = {
   updatedAt: string;
 };
 
-export const STOCK_HEALTH_MAIL_PART_LABELS: Record<StockHealthMailLogDto["part"], string> = {
+/**
+ * weekly = Stock Health Weekly Summary (Tuesday); rop = Stock Availability Status (Monday);
+ * newly_added_review = Newly Added Priority Review (monthly); active_again = Drafted items that
+ * became active again (Item Drafting).
+ */
+export const PURCHASING_MAIL_PARTS = ["rop", "weekly", "newly_added_review", "active_again"] as const;
+export type PurchasingMailPart = (typeof PURCHASING_MAIL_PARTS)[number];
+
+export function isPurchasingMailPart(part: string): part is PurchasingMailPart {
+  return (PURCHASING_MAIL_PARTS as readonly string[]).includes(part);
+}
+
+export type PurchasingMailSummaryDto = {
+  part: PurchasingMailPart;
+  sentCount: number;
+  /** When the latest sent one went out (its last update); null = never sent. */
+  lastSentAt: string | null;
+  /** Failed right now (not resent successfully yet). */
+  failedCount: number;
+};
+
+export const STOCK_HEALTH_MAIL_PART_LABELS: Record<PurchasingMailPart, string> = {
   weekly: "Stock Health Weekly Summary",
   rop: "Stock Availability Status",
+  newly_added_review: "Newly Added Priority Review",
+  active_again: "Drafted items active again",
 };

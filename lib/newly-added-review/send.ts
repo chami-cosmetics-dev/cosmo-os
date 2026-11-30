@@ -2,6 +2,18 @@ import "server-only";
 
 import { Prisma } from "@prisma/client";
 
+import {
+  claimMailForResend,
+  errorText,
+  invalidEmailEntries,
+  markMailFailed,
+  markMailSent,
+  recipientProblem,
+  recipientsText,
+  recordScheduledMailFailure,
+  type AttemptInput,
+  type MailRecipients,
+} from "@/lib/email-logs/mail-log-store";
 import { parseEmailAddressList } from "@/lib/email-templates/render";
 import { formatAppDateTime, formatAppIsoDate, formatAppIsoDateTime } from "@/lib/format-datetime";
 import { loadSkuCatalog } from "@/lib/item-trends/catalog";
@@ -31,7 +43,6 @@ import { normalizeSkuKey } from "@/lib/product-items/erp-priority-sync";
 import { getSalesBudgetSalesData } from "@/lib/sales-budget/sales-data";
 import { stockHealthStatusOf } from "@/lib/stock-health/calc";
 
-type MailRecipients = { to: string[]; cc: string[] };
 type MailAttachment = { fileName: string; contentType: string; contentBase64: string };
 
 /**
@@ -53,6 +64,7 @@ async function loadTemplate(companyId: string) {
     subject: stored?.subject ?? null,
     bodyHtml: stored?.bodyHtml ?? null,
     recipients: { to, cc } as MailRecipients,
+    invalidRecipients: invalidEmailEntries(stored?.recipients, stored?.ccRecipients),
     companyName: company?.name ?? "",
   };
 }
@@ -65,7 +77,8 @@ function xlsxAttachment({ fileName, buffer }: { fileName: string; buffer: Buffer
  * Send log: the Stock Health mails' table (no new table), part = this, mailDate = "YYYY-MM"
  * (the mail month) — so one send per company per month.
  */
-const LOG_PART = "newly_added_review";
+export const NEWLY_ADDED_REVIEW_LOG_PART = "newly_added_review";
+const LOG_PART = NEWLY_ADDED_REVIEW_LOG_PART;
 const XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 export type NewlyAddedReviewMailResult = {
@@ -161,13 +174,15 @@ async function alreadySent(companyId: string, mailMonth: string): Promise<boolea
   return row !== null && row.status !== "failed";
 }
 
-/** Claims this month's send (a failed one can be claimed again). False = someone else has it. */
-async function claimSend(companyId: string, mailMonth: string, recipients: MailRecipients): Promise<boolean> {
-  const list = `To: ${recipients.to.join(", ")}${recipients.cc.length ? ` | CC: ${recipients.cc.join(", ")}` : ""}`;
-  const data = { status: "sending", recipients: list, error: null };
+/** Claims this month's send (a failed one can be claimed again). Null = someone else has it. */
+async function claimSend(companyId: string, mailMonth: string, recipients: MailRecipients): Promise<string | null> {
+  const data = { status: "sending", recipients: recipientsText(recipients), error: null };
   try {
-    await prisma.stockHealthSummaryMail.create({ data: { companyId, mailDate: mailMonth, part: LOG_PART, ...data } });
-    return true;
+    const row = await prisma.stockHealthSummaryMail.create({
+      data: { companyId, mailDate: mailMonth, part: LOG_PART, ...data },
+      select: { id: true },
+    });
+    return row.id;
   } catch (error) {
     if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
   }
@@ -175,12 +190,38 @@ async function claimSend(companyId: string, mailMonth: string, recipients: MailR
     where: { companyId, mailDate: mailMonth, part: LOG_PART, status: "failed" },
     data,
   });
-  return count > 0;
+  if (count === 0) return null;
+  const row = await prisma.stockHealthSummaryMail.findUnique({ where: logKey(companyId, mailMonth), select: { id: true } });
+  return row?.id ?? null;
+}
+
+/** Why the template's To / CC cannot be used (no To, invalid address), or null. */
+function templateProblem(template: Awaited<ReturnType<typeof loadTemplate>>): string | null {
+  return recipientProblem({ templateName: template.name, to: template.recipients.to, invalid: template.invalidRecipients });
+}
+
+/** Sends a claimed mail and records the outcome (row status + one attempt). */
+async function deliverClaimedMail(
+  mailId: string,
+  recipients: MailRecipients,
+  mail: Awaited<ReturnType<typeof buildMail>>["mail"],
+  attempt: Omit<AttemptInput, "error">,
+): Promise<{ ok: boolean; error?: string }> {
+  const send = await sendStockHealthSummaryEmail({ toEmails: recipients.to, ccEmails: recipients.cc, ...mail });
+  if (!send.success) {
+    const error = send.message || "Send failed";
+    await markMailFailed(mailId, { ...attempt, error });
+    return { ok: false, error };
+  }
+  await markMailSent(mailId, { ...attempt, error: null });
+  return { ok: true };
 }
 
 /**
  * The scheduled send for one company: at most once per month (Asia/Colombo), to the Email
- * Template's To / CC (Settings → Email Templates). No To → not sent, logged.
+ * Template's To / CC (Settings → Email Templates). Every outcome is logged (Email Logs →
+ * Stock Mails): no / invalid recipients and a data load error count as failed, with the
+ * reason, so the mail can be resent.
  */
 export async function sendScheduledNewlyAddedReviewMail(
   companyId: string,
@@ -196,38 +237,73 @@ export async function sendScheduledNewlyAddedReviewMail(
     ...extra,
   });
 
-  if (recipients.to.length === 0) {
-    console.warn(
-      `[newly-added-review-mail] Email Template "${template.name}" (${NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE.key}) has no To recipients — mail not sent (company ${companyId}, ${mailMonth}). Add them in Settings → Email Templates.`,
-    );
-    return result("skipped_no_recipients");
-  }
   if (await alreadySent(companyId, mailMonth)) {
     console.log(`[newly-added-review-mail] already sent for ${mailMonth} (company ${companyId}) — skipped.`);
     return result("skipped_already_sent");
   }
+  const attempt = { source: "cron" as const, recipients: recipientsText(recipients), triggeredBy: null };
+  const problem = templateProblem(template);
+  if (problem) {
+    console.warn(`[newly-added-review-mail] "${template.name}" not sent (company ${companyId}, ${mailMonth}): ${problem}`);
+    await recordScheduledMailFailure(companyId, mailMonth, LOG_PART, { ...attempt, error: problem });
+    return result("failed", { error: problem });
+  }
 
   // The slow ERP load happens before the claim, so the claim → send window is short.
-  const { review, mail } = await buildMail(companyId, mailMonth, template, { test: false, attach: true });
-  if (!(await claimSend(companyId, mailMonth, recipients))) return result("skipped_already_sent");
+  let built: Awaited<ReturnType<typeof buildMail>>;
+  try {
+    built = await buildMail(companyId, mailMonth, template, { test: false, attach: true });
+  } catch (error) {
+    const reason = `Could not build the mail (ERP / sales data load failed): ${errorText(error)}`;
+    console.error(`[newly-added-review-mail] failed for ${mailMonth} (company ${companyId}):`, error);
+    await recordScheduledMailFailure(companyId, mailMonth, LOG_PART, { ...attempt, error: reason });
+    return result("failed", { error: reason });
+  }
+  const { review, mail } = built;
+  const mailId = await claimSend(companyId, mailMonth, recipients);
+  if (!mailId) return result("skipped_already_sent");
 
   const counts = { needsCheck: review.needsCheck.length, allNewlyAdded: review.all.length, subject: mail.subject };
-  const send = await sendStockHealthSummaryEmail({ toEmails: recipients.to, ccEmails: recipients.cc, ...mail });
-  if (!send.success) {
-    await prisma.stockHealthSummaryMail.update({
-      where: logKey(companyId, mailMonth),
-      data: { status: "failed", error: send.message ?? "Send failed" },
-    });
-    console.error(`[newly-added-review-mail] failed for ${mailMonth} (company ${companyId}):`, send.message);
-    return result("failed", { ...counts, error: send.message });
-  }
-  try {
-    await prisma.stockHealthSummaryMail.update({ where: logKey(companyId, mailMonth), data: { status: "sent" } });
-  } catch (error) {
-    // The mail went out; the row stays "sending", so it is not sent again.
-    console.error(`[newly-added-review-mail] sent, but marking it sent failed (${mailMonth}, company ${companyId}):`, error);
+  const delivered = await deliverClaimedMail(mailId, recipients, mail, attempt);
+  if (!delivered.ok) {
+    console.error(`[newly-added-review-mail] failed for ${mailMonth} (company ${companyId}):`, delivered.error);
+    return result("failed", { ...counts, error: delivered.error });
   }
   return result("sent", counts);
+}
+
+/**
+ * Email Logs → Stock Mails → Resend: sends a failed month's mail (or one stuck at
+ * "sending") again on the same log row, rebuilt with today's data for that month, to the
+ * Email Template's current To / CC.
+ */
+export async function resendNewlyAddedReviewMail(input: {
+  companyId: string;
+  mailId: string;
+  triggeredBy: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const claim = await claimMailForResend(input);
+  if (!claim.ok) return claim;
+  const { row } = claim;
+  const attempt = { source: "resend" as const, recipients: row.recipients, triggeredBy: input.triggeredBy };
+  try {
+    const template = await loadTemplate(input.companyId);
+    attempt.recipients = recipientsText(template.recipients);
+    const problem = templateProblem(template);
+    if (problem) {
+      await markMailFailed(row.id, { ...attempt, error: problem });
+      return { ok: false, error: problem };
+    }
+    const { mail } = await buildMail(input.companyId, row.mailDate, template, { test: false, attach: true });
+    return await deliverClaimedMail(row.id, template.recipients, mail, attempt);
+  } catch (error) {
+    const reason = `Could not build the mail (ERP / sales data load failed): ${errorText(error)}`;
+    console.error(`[newly-added-review-mail] resend failed (mail ${row.id}):`, error);
+    await markMailFailed(row.id, { ...attempt, error: reason }).catch((e) =>
+      console.error(`[newly-added-review-mail] marking resend failed (mail ${row.id}):`, e),
+    );
+    return { ok: false, error: reason };
+  }
 }
 
 /**

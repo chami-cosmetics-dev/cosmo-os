@@ -5,6 +5,7 @@ import {
   notCountedReasonOf,
   buildCommonSkuRows,
   commonSkuOf,
+  excludedEntryForVariantSku,
   excludingRuleOf,
   parseExcludedSkus,
   stockHealthSkipReason,
@@ -12,6 +13,25 @@ import {
   summarizeByStatus,
   type StockHealthItem,
 } from "@/lib/stock-health/calc";
+
+describe("excludedEntryForVariantSku (Item Drafting → Shopify Draft badge)", () => {
+  const excluded = parseExcludedSkus(["TEST", "BU0*", "GR-123_2"], ["BU099"]);
+
+  it("matches the Common SKU (text before the last _)", () => {
+    expect(excludedEntryForVariantSku("test_1", excluded)).toBe("TEST");
+    expect(excludedEntryForVariantSku("TEST-1", excluded)).toBeNull();
+  });
+
+  it("matches a prefix rule, except a counted-anyway SKU", () => {
+    expect(excludedEntryForVariantSku("BU012_1", excluded)).toBe("BU0*");
+    expect(excludedEntryForVariantSku("BU099_1", excluded)).toBeNull();
+  });
+
+  it("matches a full SKU entry (brands kept as-is, e.g. Golden Rose)", () => {
+    expect(excludedEntryForVariantSku("GR-123_2", excluded)).toBe("GR-123_2");
+    expect(excludedEntryForVariantSku("GR-123_3", excluded)).toBeNull();
+  });
+});
 
 describe("stockHealthStatusOf", () => {
   it("matches ERP spellings loosely", () => {

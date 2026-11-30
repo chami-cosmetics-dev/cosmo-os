@@ -4,6 +4,7 @@ import type { DiscontinuedSearchConsoleReport, Prisma } from "@prisma/client";
 import * as XLSX from "xlsx-js-style";
 
 import { completeAlreadyDraftedItemsSafely } from "@/lib/discontinued-items/already-drafted.server";
+import { closeExcludedDraftItemsSafely } from "@/lib/discontinued-items/excluded-close.server";
 import {
   clearTestDataIfLive,
   PurchasingApprovalError,
@@ -26,7 +27,8 @@ import {
 } from "@/lib/discontinued-items/shopify-draft";
 import { formatAppIsoDate, parseAppCalendarDayStart } from "@/lib/format-datetime";
 import { prisma } from "@/lib/prisma";
-import { skuKey } from "@/lib/stock-health/calc";
+import { excludedEntryForVariantSku, skuKey } from "@/lib/stock-health/calc";
+import { loadExcludedSkus } from "@/lib/stock-health/weekly-summary";
 
 /** Shopify Draft list: approved for drafting (ERP 1 only / both — the SHOPIFY_DRAFT status), not done. */
 const SHOPIFY_DRAFT_WHERE: Prisma.DiscontinuedItemWhereInput = { stage: "SHOPIFY_DRAFT" };
@@ -94,15 +96,17 @@ const round = (value: number, places: number) => Math.round(value * 10 ** places
  */
 export async function loadShopifyDraft(companyId: string): Promise<ShopifyDraftData> {
   await clearTestDataIfLive();
-  // Approved items not checked yet (or whose check failed): already Draft in Shopify → completed.
+  // On the Excluded SKUs list → closed (not drafted); then already Draft in Shopify → completed.
+  await closeExcludedDraftItemsSafely({ companyId });
   await completeAlreadyDraftedItemsSafely();
-  const [items, report] = await Promise.all([
+  const [items, report, excluded] = await Promise.all([
     prisma.discontinuedItem.findMany({
       where: SHOPIFY_DRAFT_WHERE,
       orderBy: { sku: "asc" },
       include: { draftAttempts: { orderBy: { clickedAt: "desc" } } },
     }),
     latestReport(),
+    loadExcludedSkus(companyId),
   ]);
   const handles = await handlesBySku(
     companyId,
@@ -147,6 +151,7 @@ export async function loadShopifyDraft(companyId: string): Promise<ShopifyDraftD
       draftClickedBy: item.draftClickedBy,
       testApproval: item.erp1DryRun || item.erp2DryRun,
       mismatch: !item.draftClickedDate && item.verification === "FAIL",
+      excludedBy: excludedEntryForVariantSku(item.sku, excluded),
       attempts: item.draftAttempts.map((a) => ({
         clickedAt: a.clickedAt.toISOString(),
         clickedBy: a.clickedBy,

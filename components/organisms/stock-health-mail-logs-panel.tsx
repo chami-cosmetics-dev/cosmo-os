@@ -1,26 +1,60 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { HeartPulse, Loader2, RefreshCw } from "lucide-react";
+import { Loader2, Mails, RefreshCw } from "lucide-react";
 
 import { LogStatusPill } from "@/components/molecules/log-status-pills";
 import { MailAttemptHistory } from "@/components/molecules/mail-attempt-history";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Pagination } from "@/components/ui/pagination";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { formatAppDate, formatAppDateTimeShort } from "@/lib/format-datetime";
 import { NIGHTLY_LOGS_DEFAULT_LIMIT, type NightlyLogsPagination } from "@/lib/nightly-logs";
 import { notify } from "@/lib/notify";
 import {
+  PURCHASING_MAIL_PARTS,
   STOCK_HEALTH_MAIL_PART_LABELS,
+  type PurchasingMailPart,
+  type PurchasingMailSummaryDto,
   type StockHealthMailLogDto,
 } from "@/lib/stock-health/mail-logs-types";
 import { cn } from "@/lib/utils";
 
-const PART_TONE: Record<StockHealthMailLogDto["part"], string> = {
+type MailFilter = PurchasingMailPart | "all";
+
+const PART_TONE: Record<PurchasingMailPart, string> = {
+  // Not green: green is the SENT status pill.
+  rop: "bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900/40 dark:text-fuchsia-200",
   weekly: "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200",
-  rop: "bg-teal-100 text-teal-800 dark:bg-teal-900/40 dark:text-teal-200",
+  newly_added_review: "bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200",
+  active_again: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
 };
+
+/** When each mail goes out, shown under its name in the summary. */
+const PART_SCHEDULE: Record<PurchasingMailPart, string> = {
+  rop: "Mondays 9:00 AM",
+  weekly: "Tuesdays 9:00 AM",
+  newly_added_review: "Monthly, first Tuesday 9:00 AM",
+  active_again: "Item Drafting schedule",
+};
+
+const MONTHS = [
+  "January", "February", "March", "April", "May", "June",
+  "July", "August", "September", "October", "November", "December",
+];
+
+/** What the row is for: a mail date, a month, or when the batch was first tried. */
+function mailDateLabel(log: StockHealthMailLogDto): string {
+  if (log.part === "newly_added_review") {
+    const [year, month] = log.mailDate.split("-");
+    return `Month ${MONTHS[Number(month) - 1] ?? month} ${year}`;
+  }
+  if (log.part === "active_again") {
+    return `Batch from ${formatAppDateTimeShort(`${log.mailDate.replace(" ", "T")}+05:30`)}`;
+  }
+  return `Mail date ${formatAppDate(`${log.mailDate}T12:00:00+05:30`)}`;
+}
 
 function ResendButton({ log, onDone }: { log: StockHealthMailLogDto; onDone: () => void }) {
   const [loading, setLoading] = useState(false);
@@ -59,26 +93,80 @@ function ResendButton({ log, onDone }: { log: StockHealthMailLogDto; onDone: () 
   );
 }
 
+/** One card per mail: sent so far, when the latest went, failed now. Click = filter to it. */
+function MailSummary({
+  summary,
+  selected,
+  onSelect,
+}: {
+  summary: PurchasingMailSummaryDto[];
+  selected: MailFilter;
+  onSelect: (mail: MailFilter) => void;
+}) {
+  const shown = selected === "all" ? summary : summary.filter((s) => s.part === selected);
+  if (shown.length === 0) return null;
+  return (
+    <div className={cn("grid gap-3", selected === "all" ? "sm:grid-cols-2 xl:grid-cols-4" : "sm:max-w-sm")}>
+      {shown.map((s) => (
+        <button
+          key={s.part}
+          type="button"
+          onClick={() => onSelect(s.part)}
+          className={cn(
+            "rounded-xl border bg-background/80 p-3 text-left transition-colors hover:border-primary/50",
+            selected === s.part ? "border-primary/60" : "border-border/60",
+          )}
+        >
+          <span
+            className={cn(
+              "inline-flex rounded-md px-2 py-0.5 text-[11px] font-semibold tracking-wide",
+              PART_TONE[s.part],
+            )}
+          >
+            {STOCK_HEALTH_MAIL_PART_LABELS[s.part]}
+          </span>
+          <p className="mt-1 text-[11px] text-muted-foreground">{PART_SCHEDULE[s.part]}</p>
+          <p className="mt-2 text-2xl font-semibold tabular-nums">{s.sentCount}</p>
+          <p className="text-xs text-muted-foreground">sent so far</p>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Last sent: {s.lastSentAt ? formatAppDateTimeShort(s.lastSentAt) : "never"}
+          </p>
+          {s.failedCount > 0 ? (
+            <p className="mt-1 text-xs font-medium text-red-600 dark:text-red-400">
+              {s.failedCount} failed — needs Resend
+            </p>
+          ) : null}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 type Props = {
   initialLogs: StockHealthMailLogDto[];
   initialPagination: NightlyLogsPagination;
+  initialSummary: PurchasingMailSummaryDto[];
 };
 
 /**
- * Email Logs → Stock Health Mails: one row per scheduled mail (Stock Availability Status on
- * Monday, Weekly Summary on Tuesday). Sent → read-only; failed → reason + Resend on the same row.
+ * Email Logs → Stock Mails: one row per mail — Stock Availability Status, Stock Health
+ * Weekly Summary, Newly Added Priority Review, Drafted items active again. Sent → read-only;
+ * failed → reason + Resend on the same row. Filter by mail; a summary per mail on top.
  */
-export function StockHealthMailLogsPanel({ initialLogs, initialPagination }: Props) {
+export function StockHealthMailLogsPanel({ initialLogs, initialPagination, initialSummary }: Props) {
   const [logs, setLogs] = useState(initialLogs);
   const [pagination, setPagination] = useState(initialPagination);
+  const [summary, setSummary] = useState(initialSummary);
   const [limit, setLimit] = useState(initialPagination.limit);
+  const [mail, setMail] = useState<MailFilter>("all");
   const [loading, setLoading] = useState(false);
 
-  const load = useCallback(async (nextPage: number, nextLimit: number) => {
+  const load = useCallback(async (nextPage: number, nextLimit: number, nextMail: MailFilter) => {
     setLoading(true);
     try {
       const params = new URLSearchParams({
         kind: "stock_health",
+        mail: nextMail,
         page: String(nextPage),
         limit: String(nextLimit),
       });
@@ -86,19 +174,21 @@ export function StockHealthMailLogsPanel({ initialLogs, initialPagination }: Pro
       const data = (await res.json()) as {
         logs?: StockHealthMailLogDto[];
         pagination?: NightlyLogsPagination;
+        summary?: PurchasingMailSummaryDto[];
         error?: string;
       };
       if (!res.ok) {
-        notify.error(data.error ?? "Failed to load Stock Health mail logs");
+        notify.error(data.error ?? "Failed to load Stock mail logs");
         return;
       }
       setLogs(data.logs ?? []);
+      if (data.summary) setSummary(data.summary);
       if (data.pagination) {
         setPagination(data.pagination);
         setLimit(data.pagination.limit);
       }
     } catch {
-      notify.error("Network error — could not load Stock Health mail logs");
+      notify.error("Network error — could not load Stock mail logs");
     } finally {
       setLoading(false);
     }
@@ -107,8 +197,16 @@ export function StockHealthMailLogsPanel({ initialLogs, initialPagination }: Pro
   useEffect(() => {
     setLogs(initialLogs);
     setPagination(initialPagination);
+    setSummary(initialSummary);
     setLimit(initialPagination.limit);
-  }, [initialLogs, initialPagination]);
+    setMail("all");
+  }, [initialLogs, initialPagination, initialSummary]);
+
+  const selectMail = (next: MailFilter) => {
+    if (next === mail) return;
+    setMail(next);
+    void load(1, limit, next);
+  };
 
   return (
     <Card className="overflow-hidden border-border/70 shadow-xs">
@@ -116,22 +214,41 @@ export function StockHealthMailLogsPanel({ initialLogs, initialPagination }: Pro
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="space-y-1">
             <CardTitle className="flex items-center gap-2 text-base">
-              <HeartPulse className="size-4 text-muted-foreground" aria-hidden />
-              Stock Health Mails
+              <Mails className="size-4 text-muted-foreground" aria-hidden />
+              Stock Mails
             </CardTitle>
             <CardDescription>
-              Stock Availability Status (Mondays) and Stock Health Weekly Summary (Tuesdays). A sent mail is
-              read-only. A failed one shows why and can be resent: Resend builds it again with today&apos;s ERP
-              stock under its original date, to the To / CC currently on its Email Template.
+              Stock Availability Status, Stock Health Weekly Summary, Newly Added Priority Review and Drafted items
+              active again. A sent mail is read-only. A failed one shows why and can be resent: Resend builds it
+              again with today&apos;s data, to the To / CC currently on its Email Template.
             </CardDescription>
           </div>
-          <span className="text-sm text-muted-foreground">{pagination.total} total</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <Select value={mail} onValueChange={(value) => selectMail(value as MailFilter)}>
+              <SelectTrigger className="h-8 w-64 text-xs" aria-label="Mail">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All mails</SelectItem>
+                {PURCHASING_MAIL_PARTS.map((part) => (
+                  <SelectItem key={part} value={part}>
+                    {STOCK_HEALTH_MAIL_PART_LABELS[part]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <span className="text-sm text-muted-foreground">{pagination.total} total</span>
+          </div>
         </div>
       </CardHeader>
       <CardContent className="space-y-4 p-4 sm:p-5">
+        <MailSummary summary={summary} selected={mail} onSelect={selectMail} />
+
         {logs.length === 0 ? (
           <div className="rounded-xl border border-dashed border-border/70 bg-muted/20 px-4 py-10 text-center text-sm text-muted-foreground">
-            No Stock Health mails sent yet. They appear after the Monday / Tuesday 9:00 AM sends.
+            {mail === "all"
+              ? "No Stock mails logged yet."
+              : `No ${STOCK_HEALTH_MAIL_PART_LABELS[mail]} mails logged yet.`}
           </div>
         ) : (
           <ul className="space-y-3">
@@ -167,9 +284,7 @@ export function StockHealthMailLogsPanel({ initialLogs, initialPagination }: Pro
                           {latest ? formatAppDateTimeShort(latest.createdAt) : formatAppDateTimeShort(log.updatedAt)}
                         </span>
                       </div>
-                      <p className="text-sm font-semibold text-foreground">
-                        Mail date {formatAppDate(`${log.mailDate}T12:00:00+05:30`)}
-                      </p>
+                      <p className="text-sm font-semibold text-foreground">{mailDateLabel(log)}</p>
                       <p className="truncate text-sm text-muted-foreground" title={log.recipients}>
                         {log.recipients || "No recipients"}
                       </p>
@@ -188,7 +303,7 @@ export function StockHealthMailLogsPanel({ initialLogs, initialPagination }: Pro
                       <MailAttemptHistory attempts={log.attempts} />
                     </div>
                     {log.canResend ? (
-                      <ResendButton log={log} onDone={() => void load(pagination.page, limit)} />
+                      <ResendButton log={log} onDone={() => void load(pagination.page, limit, mail)} />
                     ) : null}
                   </div>
                 </li>
@@ -207,10 +322,10 @@ export function StockHealthMailLogsPanel({ initialLogs, initialPagination }: Pro
             page={pagination.page}
             limit={pagination.limit || NIGHTLY_LOGS_DEFAULT_LIMIT}
             total={pagination.total}
-            onPageChange={(next) => void load(next, limit)}
+            onPageChange={(next) => void load(next, limit, mail)}
             onLimitChange={(nextLimit) => {
               setLimit(nextLimit);
-              void load(1, nextLimit);
+              void load(1, nextLimit, mail);
             }}
             limitOptions={[10, 20, 50]}
           />
