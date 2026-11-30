@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   CheckCircle2,
@@ -59,6 +60,8 @@ type UserRef = {
 
 type PurchaseInvoiceRef = {
   name: string;
+  supplier: string;
+  supplierName: string | null;
   purchaseReceiptName: string | null;
   supplierStockReturnName: string | null;
   billNo: string | null;
@@ -80,6 +83,16 @@ type PurchaseInvoiceRef = {
     stockUom: string | null;
   }[];
 };
+
+function PiDetails({ invoice }: { invoice: PurchaseInvoiceRef | null }) {
+  if (!invoice) return <p className="text-sm text-muted-foreground">Purchase invoice details are unavailable.</p>;
+  return <div className="space-y-4 text-sm">
+    <div><p className="text-xs text-muted-foreground">Purchase invoice</p><p className="font-semibold">{invoice.name}</p></div>
+    <div><p className="text-xs text-muted-foreground">Supplier</p><p className="font-medium">{invoice.supplierName || invoice.supplier}</p></div>
+    <div><p className="text-xs text-muted-foreground">Posting date</p><p>{invoice.postingDate ? new Date(invoice.postingDate).toLocaleDateString() : "—"}</p></div>
+    <div className="overflow-auto rounded-md border"><table className="w-full text-xs"><thead className="bg-muted/60 text-left"><tr><th className="p-2">Item</th><th className="p-2 text-right">Qty</th><th className="p-2 text-right">Rate</th><th className="p-2 text-right">Total</th></tr></thead><tbody>{invoice.items.map((item) => <tr key={item.name} className="border-t"><td className="p-2"><div className="font-medium">{item.itemCode}</div>{item.itemName && <div className="text-muted-foreground">{item.itemName}</div>}</td><td className="p-2 text-right">{item.qty}</td><td className="p-2 text-right">{item.rate.toFixed(2)}</td><td className="p-2 text-right">{(item.qty * item.rate).toFixed(2)}</td></tr>)}{invoice.items.length === 0 && <tr><td colSpan={4} className="p-3 text-center text-muted-foreground">No items available.</td></tr>}</tbody><tfoot><tr className="border-t font-semibold"><td colSpan={3} className="p-2">Total</td><td className="p-2 text-right">{invoice.items.reduce((sum, item) => sum + item.qty * item.rate, 0).toFixed(2)}</td></tr></tfoot></table></div>
+  </div>;
+}
 
 type MaterialIssueRef = {
   name: string;
@@ -129,6 +142,8 @@ type PurchaseReceiptRow = {
   valuationRejectedAt: string | null;
   valuationConfirmedAt: string | null;
   valuationConfirmedBy: UserRef | null;
+  piSubmitError: string | null;
+  piSubmitErrorAt: string | null;
   valuationConfirmRevertedAt: string | null;
   valuationConfirmRevertedBy: UserRef | null;
   requiresValuationConfirmation: boolean;
@@ -140,6 +155,7 @@ type PurchaseReceiptRow = {
   paymentApprovedAt: string | null;
   paymentPaidAt: string | null;
   paymentEntryName: string | null;
+  paymentEntryUrl: string | null;
   isIntercompanySupplier: boolean;
   canMarkReceived: boolean;
   itemCount: number;
@@ -248,6 +264,8 @@ type IntercompanySupplierRow = {
 };
 
 type GrnPanelPermissions = {
+  canViewStorage: boolean;
+  canManageStorage: boolean;
   canMatchSsr: boolean;
   canViewHandover: boolean;
   canMarkHandover: boolean;
@@ -265,7 +283,7 @@ type GrnPanelPermissions = {
 const usesVaultValuationFlow = isVaultOsDeployment();
 
 type GrnActionStage = "handover" | "valued" | "received";
-type GrnStageStatusFilter = "all" | "pending" | "completed" | "mismatch" | "verify" | "not_received" | "payment_pending" | "paid" | "payment_approved" | "value" | "receive" | "pricing_review";
+type GrnStageStatusFilter = "all" | "pending" | "completed" | "mismatch" | "issues" | "verify" | "not_received" | "payment_pending" | "paid" | "payment_approved" | "value" | "receive" | "pricing_review";
 type SsrStatusFilter = "all" | "waiting" | "partial" | "conflict";
 type GrnStageFilter = {
   stage: GrnActionStage;
@@ -850,11 +868,12 @@ function GrnStageTimeline({
   onRevert: (row: PurchaseReceiptRow, field: "handoverAt" | "valuedAt" | "receivedAt") => void;
   onHandoverReceived: (row: PurchaseReceiptRow) => void;
   onNotReceived: (row: PurchaseReceiptRow) => void;
-  onValuationConfirmed: (row: PurchaseReceiptRow) => void;
+  onValuationConfirmed: (row: PurchaseReceiptRow, purchaseInvoiceName?: string) => void;
   onValuationUnconfirmed: (row: PurchaseReceiptRow) => void;
   onApprovePayment: (row: PurchaseReceiptRow) => void;
   onMarkPaymentPaid: (row: PurchaseReceiptRow) => void;
 }) {
+  const [selectedDraftInvoice, setSelectedDraftInvoice] = useState("all");
   const stages = [
     {
       label: "Handover",
@@ -1058,7 +1077,7 @@ function GrnStageTimeline({
               <div>
                 <div className="font-semibold">{stage.label}</div>
                 {stage.label === "Paid" && row.paymentEntryName && (
-                  <div className="text-xs text-muted-foreground">ERP Payment Entry {row.paymentEntryName}</div>
+                  <a className="text-xs text-primary hover:underline" href={row.paymentEntryUrl || undefined} target="_blank" rel="noreferrer">ERP Payment Entry {row.paymentEntryName}</a>
                 )}
                 <div className="text-sm text-muted-foreground">
                   {userLabel(stage.by)
@@ -1089,7 +1108,12 @@ function GrnStageTimeline({
                 )}
                 {stage.valuationConfirmedAt && (
                   <div className="text-xs text-emerald-300">
-                    Confirmed by {userLabel(stage.valuationConfirmedBy) ?? "Unknown"} on {formatDate(stage.valuationConfirmedAt)}
+                    Confirmed by {userLabel(stage.valuationConfirmedBy) ?? "ERP Purchase Invoice submission"} on {formatDate(stage.valuationConfirmedAt)}
+                  </div>
+                )}
+                {stage.label === "Confirm" && row.piSubmitError && !row.valuationConfirmedAt && (
+                  <div className="mt-1 max-w-xl break-words text-xs text-destructive" role="alert">
+                    PI submission failed{row.piSubmitErrorAt ? ` on ${formatDate(row.piSubmitErrorAt)}` : ""}: {row.piSubmitError}
                   </div>
                 )}
                 {stage.valuationConfirmRevertedAt && (
@@ -1164,6 +1188,13 @@ function GrnStageTimeline({
                       </Button>
                     )}
                     {stage.canConfirm && !row.receivedAt && !stage.valuationConfirmedAt && (
+                      <div className="flex flex-wrap items-center gap-2">
+                      {row.purchaseInvoices.filter((invoice) => invoice.docstatus === 0).length > 1 && (
+                        <select className="h-8 rounded border bg-background px-2 text-xs" value={selectedDraftInvoice} onChange={(event) => setSelectedDraftInvoice(event.target.value)} onClick={(event) => event.stopPropagation()} aria-label="Draft purchase invoice to submit">
+                          <option value="all">All draft PIs</option>
+                          {row.purchaseInvoices.filter((invoice) => invoice.docstatus === 0).map((invoice) => <option key={invoice.name} value={invoice.name}>{invoice.name}</option>)}
+                        </select>
+                      )}
                       <Button
                         type="button"
                         size="sm"
@@ -1171,11 +1202,12 @@ function GrnStageTimeline({
                         disabled={row.isCancelled || busyKey === `${row.companyId}:${row.name}:${stage.field}:valuation_confirmed`}
                         onClick={(event) => {
                           event.stopPropagation();
-                          onValuationConfirmed(row);
+                          onValuationConfirmed(row, selectedDraftInvoice === "all" ? undefined : selectedDraftInvoice);
                         }}
                       >
-                        Confirm
+                        {row.piSubmitError ? "Retry PI submission" : "Confirm"}
                       </Button>
+                      </div>
                     )}
                     {stage.canConfirm && !row.receivedAt && stage.valuationConfirmedAt && (
                       <Button
@@ -1483,6 +1515,13 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
     cancelledRecords: [],
   });
   const [loading, setLoading] = useState(true);
+  const [storageLinks, setStorageLinks] = useState<Record<string, Array<{ folderId: string; fileCount: number }>>>({});
+  const [storagePreview, setStoragePreview] = useState<{ folderId: string; invoice: PurchaseInvoiceRef } | null>(null);
+  const [previewFiles, setPreviewFiles] = useState<Array<{ id: string; displayName: string; mimeType: string; extension: string }>>([]);
+  const [previewFileId, setPreviewFileId] = useState<string | null>(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const previewRequestId = useRef(0);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [companyFilter, setCompanyFilter] = useState("all");
@@ -1569,6 +1608,44 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!permissions.canViewStorage || data.purchaseReceipts.length === 0) return;
+    const controller = new AbortController();
+    const invoices = data.purchaseReceipts.flatMap((row) =>
+      row.companyLocationId ? row.purchaseInvoices
+        .map((invoice) => ({ name: invoice.name, companyLocationId: row.companyLocationId! })) : []);
+    const unique = [...new Map(invoices.map((invoice) => [`${invoice.companyLocationId}:${invoice.name}`, invoice])).values()];
+    let pending = unique;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    setStorageLinks({});
+    async function loadLinks() {
+      try {
+        const next: Record<string, Array<{ folderId: string; fileCount: number }>> = {};
+        for (let i = 0; i < pending.length; i += 500) {
+          const response = await fetch("/api/admin/purchasing/grn-storage/grn-links", {
+            method: "POST", headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ invoices: pending.slice(i, i + 500) }), signal: controller.signal,
+          });
+          if (!response.ok) throw new Error("Failed to load storage links");
+          const result = await response.json() as { links: Array<{ folderId: string; companyLocationId: string; name: string; fileCount: number }> };
+          for (const link of result.links) {
+            const key = `${link.companyLocationId}:${link.name}`;
+            (next[key] ??= []).push({ folderId: link.folderId, fileCount: link.fileCount });
+          }
+        }
+        if (!controller.signal.aborted) {
+          setStorageLinks((current) => ({ ...current, ...next }));
+          pending = pending.filter((invoice) => !next[`${invoice.companyLocationId}:${invoice.name}`]);
+        }
+      } catch { /* Storage failures must not block GRN. */ }
+      if (!controller.signal.aborted && pending.length) {
+        timer = setTimeout(() => { void loadLinks(); }, 60_000);
+      }
+    }
+    if (pending.length) void loadLinks();
+    return () => { controller.abort(); if (timer) clearTimeout(timer); };
+  }, [data.purchaseReceipts, permissions.canViewStorage]);
 
   useEffect(
     () => () => {
@@ -1896,7 +1973,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
     (permissions.canViewHandover ? 1 : 0) +
     (permissions.canViewValued ? 1 : 0) +
     (permissions.canViewReceived ? 1 : 0);
-  const prTableColumnCount = 8 + visibleStageColumnCount;
+  const prTableColumnCount = 8 + visibleStageColumnCount + (permissions.canViewStorage ? 1 : 0);
   const isFinanceStage = stageFilter.stage === "received";
   const companyOptions = useMemo(
     () => [...new Map(data.purchaseReceipts.map((row) => [row.companyName, row.companyName])).entries()]
@@ -1987,6 +2064,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                 (companyFilter === "all" || row.companyName === companyFilter) && rowNotReceivedByValuing(row),
               ).length : 0,
               pricing_review: key === "valued" ? rows.filter((row) => Boolean(row.valuedAt && row.handoverReceivedAt && rowRequiresPricingReview(row) && !row.valuationConfirmedAt && !row.receivedAt)).length : 0,
+              issues: key === "valued" ? rows.filter((row) => rowMismatchedForStage(row, "valued")).length : 0,
               mismatch,
               verify,
               not_received: notReceived,
@@ -2029,6 +2107,8 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
             ? rowNotReceivedByValuing(row)
           : stageFilter.stage === "valued" && stageFilter.status === "pricing_review"
             ? rowBelongsToStage(row, "valued") && Boolean(row.valuedAt && row.handoverReceivedAt && rowRequiresPricingReview(row) && !row.valuationConfirmedAt && !row.receivedAt)
+          : stageFilter.stage === "valued" && stageFilter.status === "issues"
+            ? rowBelongsToStage(row, "valued") && rowMismatchedForStage(row, "valued")
             : rowBelongsToStage(row, stageFilter.stage) &&
         (stageFilter.status === "all" ||
           (stageFilter.status === "pending" && !rowCompletedForStage(row, stageFilter.stage)) ||
@@ -2257,6 +2337,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
     row: PurchaseReceiptRow,
     field: "handoverAt" | "valuedAt" | "receivedAt",
     action: "mark" | "revert" | "not_received" | "handover_received" | "valuation_confirmed" | "valuation_unconfirmed" = "mark",
+    purchaseInvoiceName?: string,
   ) {
     const key = `${row.companyId}:${row.name}:${field}:${action}`;
     setBusyKey(key);
@@ -2266,7 +2347,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
         {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ field, action, companyId: row.companyId, isBackfill: row.isBackfill }),
+          body: JSON.stringify({ field, action, companyId: row.companyId, isBackfill: row.isBackfill, purchaseInvoiceName }),
         },
       );
       if (!res.ok) {
@@ -2291,6 +2372,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
               ? "Failed to mark GRN row as not received"
               : "Failed to mark GRN row",
       );
+      if (action === "valuation_confirmed") await loadData();
     } finally {
       setBusyKey(null);
     }
@@ -2338,8 +2420,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
     const bulkKey = isPaymentPendingBulk ? "bulk:payment:approve" : `bulk:${field}:${action}`;
     setBusyKey(bulkKey);
     try {
-      const results = await Promise.all(
-        rows.map((row) =>
+      const sendRow = (row: PurchaseReceiptRow) =>
           isPaymentPendingBulk
             ? fetch("/api/admin/purchasing/grn/payment-approval", {
                 method: "POST",
@@ -2355,18 +2436,40 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ field, action, companyId: row.companyId, isBackfill: row.isBackfill }),
-              }),
-        ),
-      );
-      const failed = results.filter((res) => !res.ok).length;
+              });
+      const failures: { name: string; error: string }[] = [];
+      if (isConfirmationBulk) {
+        // Each GRN can have its own draft PIs. Submit them independently and keep going after a failure.
+        for (const row of rows) {
+          try {
+            const response = await sendRow(row);
+            if (!response.ok) {
+              const body = await response.json().catch(() => ({}));
+              failures.push({ name: row.name, error: body.error || `HTTP ${response.status}` });
+            }
+          } catch (error) {
+            failures.push({ name: row.name, error: error instanceof Error ? error.message : String(error) });
+          }
+        }
+      } else {
+        const results = await Promise.allSettled(rows.map(sendRow));
+        for (const [index, result] of results.entries()) {
+          if (result.status === "rejected") {
+            failures.push({ name: rows[index]!.name, error: String(result.reason) });
+          } else if (!result.value.ok) {
+            failures.push({ name: rows[index]!.name, error: `HTTP ${result.value.status}` });
+          }
+        }
+      }
+      const failed = failures.length;
       if (failed > 0) {
-        notify.error(`${failed} row${failed === 1 ? "" : "s"} could not be marked`);
+        notify.error(`${failed} row${failed === 1 ? "" : "s"} could not be marked: ${failures.slice(0, 2).map((failure) => `${failure.name}: ${failure.error}`).join("; ")}`);
       } else if (isPaymentPendingBulk) {
         notify.success(`${rows.length} payment${rows.length === 1 ? "" : "s"} approved`);
       } else if (isConfirmationBulk || isVerificationBulk) {
         notify.success(`${rows.length} row${rows.length === 1 ? "" : "s"} ${usesVaultValuationFlow ? "marked received" : "confirmed"}`);
       }
-      setSelectedBulkPrKeys(new Set());
+      setSelectedBulkPrKeys(new Set(failures.map((failure) => `${rows.find((row) => row.name === failure.name)!.companyId}:${failure.name}`)));
       await loadData();
     } catch (error) {
       notify.error(error instanceof Error ? error.message : "Failed to mark selected rows");
@@ -2660,6 +2763,55 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
     window.location.href = `/api/admin/purchasing/grn/intercompany-export?${params.toString()}`;
   }
 
+  async function uploadStorageDocument(folderId: string, file: File, key: string) {
+    const send = async (mode?: "replace" | "keep") => {
+      const form = new FormData(); form.set("folderId", folderId); form.set("file", file);
+      if (mode) form.set("duplicateMode", mode);
+      const response = await fetch("/api/admin/purchasing/grn-storage/files", { method: "POST", body: form });
+      const body = await response.json().catch(() => ({})) as { error?: string };
+      return { response, body };
+    };
+    try {
+      let result = await send();
+      if (result.response.status === 409) {
+        if (window.confirm(`${file.name} exists. Replace it?`)) result = await send("replace");
+        else if (window.confirm("Keep both files?")) result = await send("keep");
+        else return;
+      }
+      if (!result.response.ok) throw new Error(result.body.error || "Upload failed");
+      notify.success(`${file.name} uploaded`);
+      setStorageLinks((current) => ({ ...current, [key]: (current[key] || []).map((link) =>
+        link.folderId === folderId ? { ...link, fileCount: link.fileCount + 1 } : link) }));
+    } catch (cause) {
+      notify.error(cause instanceof Error ? cause.message : "Upload failed");
+    }
+  }
+
+  async function openStoragePreview(folderId: string, invoice: PurchaseInvoiceRef) {
+    const requestId = ++previewRequestId.current;
+    setStoragePreview({ folderId, invoice });
+    setPreviewFiles([]);
+    setPreviewFileId(null);
+    setPreviewError(null);
+    setPreviewLoading(true);
+    try {
+      const response = await fetch(`/api/admin/purchasing/grn-storage/files?folderId=${encodeURIComponent(folderId)}`,
+        { cache: "no-store" });
+      const body = await response.json() as { files?: Array<{ id: string; displayName: string; mimeType: string; extension: string }>; error?: string };
+      if (!response.ok) throw new Error(body.error || "Could not load documents");
+      if (requestId !== previewRequestId.current) return;
+      const files = body.files || [];
+      setPreviewFiles(files);
+      setPreviewFileId(files[0]?.id || null);
+    } catch (cause) {
+      if (requestId === previewRequestId.current) setPreviewError(cause instanceof Error ? cause.message : "Could not load documents");
+    } finally {
+      if (requestId === previewRequestId.current) setPreviewLoading(false);
+    }
+  }
+
+  const previewFile = previewFiles.find((file) => file.id === previewFileId);
+
   return (
     <div className="space-y-6 p-4 md:p-6">
       <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
@@ -2724,7 +2876,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                       key === "received"
                         ? (["all", "pending", "completed", "payment_pending", ...(!usesVaultValuationFlow ? (["paid"] as const) : []), "payment_approved"] as const)
                         : key === "valued" && !usesVaultValuationFlow
-                          ? (["all", "value", "receive", "pricing_review", "completed"] as const)
+                        ? (["all", "value", "receive", "pricing_review", "issues", "completed"] as const)
                       : ([
                           "all",
                           "pending",
@@ -2752,6 +2904,8 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                               ? "Not received"
                               : status === "pricing_review"
                                 ? "Pricing Review"
+                                : status === "issues"
+                                  ? "Issues"
                               : status === "verify" && key === "valued" && !usesVaultValuationFlow
                                 ? "Confirm"
                               : status === "payment_pending"
@@ -2867,6 +3021,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                 <TableHead>GRN Date</TableHead>
                 <TableHead>GRN By</TableHead>
                 <TableHead>Supplier</TableHead>
+                {permissions.canViewStorage && <TableHead>Documents</TableHead>}
                 {permissions.canViewHandover && (
                   <TableHead className="w-24 whitespace-normal leading-tight">Handover<br />Date</TableHead>
                 )}
@@ -2998,6 +3153,27 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                         <div className="text-xs text-muted-foreground">{row.supplierName}</div>
                       )}
                     </TableCell>
+                    {permissions.canViewStorage && <TableCell onClick={(event) => event.stopPropagation()}>
+                      <div className="flex flex-col gap-1">
+                        {[...new Map(row.purchaseInvoices.map((invoice) => [invoice.name, invoice])).values()].map((invoice) => {
+                          const key = `${row.companyLocationId}:${invoice.name}`;
+                          const links = storageLinks[key] || [];
+                          return <div key={invoice.name} className="flex flex-wrap items-center gap-2 text-xs">
+                            <span>{invoice.name}</span>
+                            {links.length ? links.map((link) => <span key={link.folderId} className="flex items-center gap-2">
+                              <button type="button" className="text-primary hover:underline" onClick={() => void openStoragePreview(link.folderId, invoice)}>View ({link.fileCount})</button>
+                              {permissions.canManageStorage && <label className="cursor-pointer text-primary hover:underline">Upload
+                                <input type="file" className="hidden" accept=".pdf,.xls,.xlsx,.csv,.doc,.docx,.jpg,.jpeg,.png,.webp,.heic,.tif,.tiff" onChange={(event) => {
+                                  const file = event.target.files?.[0]; if (file) void uploadStorageDocument(link.folderId, file, key);
+                                  event.target.value = "";
+                                }} />
+                              </label>}
+                            </span>) : <span className="text-muted-foreground">No storage folder</span>}
+                          </div>;
+                        })}
+                        {row.purchaseInvoices.length === 0 && <span className="text-muted-foreground">No linked PI</span>}
+                      </div>
+                    </TableCell>}
                     {permissions.canViewHandover && (
                       <TableCell>
                         {row.handoverAt ? (
@@ -4055,6 +4231,39 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
         </TabsContent>
       </Tabs>
 
+      <Dialog open={Boolean(storagePreview)} onOpenChange={(open) => {
+        if (!open) { previewRequestId.current += 1; setStoragePreview(null); }
+      }}>
+        <DialogContent className="left-0 top-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-3 overflow-hidden border-0 p-3 sm:p-5">
+          <DialogHeader className="shrink-0 pr-8">
+            <DialogTitle>{storagePreview?.invoice.name} documents</DialogTitle>
+            <DialogDescription>Files attached to this purchase invoice.</DialogDescription>
+          </DialogHeader>
+          {previewLoading ? <div className="py-10 text-center text-sm text-muted-foreground">Loading documents...</div>
+            : previewError ? <div className="py-10 text-center text-sm text-destructive">{previewError}</div>
+            : previewFiles.length === 0 ? <div className="py-10 text-center text-sm text-muted-foreground">No files uploaded yet.</div>
+            : <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+              <aside className="flex min-h-0 shrink-0 flex-col gap-3 overflow-y-auto border-b pb-3 lg:w-[45%] lg:border-b-0 lg:border-r lg:pb-0 lg:pr-3">
+                <PiDetails invoice={storagePreview?.invoice || null} />
+              </aside>
+              {previewFile && <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+                <div className="flex items-center justify-between gap-2 text-sm">
+                  <select aria-label="Uploaded file" className="min-w-0 flex-1 rounded-md border bg-background p-2" value={previewFileId || ""} onChange={(event) => setPreviewFileId(event.target.value)}>{previewFiles.map((file) => <option key={file.id} value={file.id}>{file.displayName}</option>)}</select>
+                  <a className="shrink-0 text-primary hover:underline" href={`/api/admin/purchasing/grn-storage/files?id=${encodeURIComponent(previewFile.id)}`}>Download</a>
+                </div>
+                <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-hidden rounded-md border bg-muted/30">
+                  {previewFile.mimeType.startsWith("image/") && !["heic", "tif", "tiff"].includes(previewFile.extension)
+                    ? <Image src={`/api/admin/purchasing/grn-storage/files?id=${encodeURIComponent(previewFile.id)}&preview=1`}
+                        alt={previewFile.displayName} fill unoptimized className="object-contain" />
+                    : previewFile.mimeType === "application/pdf"
+                      ? <iframe title={previewFile.displayName} className="h-full w-full" src={`/api/admin/purchasing/grn-storage/files?id=${encodeURIComponent(previewFile.id)}&preview=1`} />
+                      : <p className="p-4 text-center text-sm text-muted-foreground">Preview is unavailable for this file type. Use Download to open it.</p>}
+                </div>
+              </div>}
+            </div>}
+        </DialogContent>
+      </Dialog>
+
       <Dialog
         open={Boolean(selectedPr)}
         onOpenChange={(open) => {
@@ -4132,7 +4341,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                 onRevert={(row, field) => mark(row, field, "revert")}
                 onHandoverReceived={(row) => mark(row, "handoverAt", "handover_received")}
                 onNotReceived={(row) => mark(row, "handoverAt", "not_received")}
-                onValuationConfirmed={(row) => mark(row, "valuedAt", "valuation_confirmed")}
+                onValuationConfirmed={(row, invoiceName) => mark(row, "valuedAt", "valuation_confirmed", invoiceName)}
                 onValuationUnconfirmed={(row) => mark(row, "valuedAt", "valuation_unconfirmed")}
                 onApprovePayment={(row) => updatePayment(row, "approve")}
                 onMarkPaymentPaid={(row) => updatePayment(row, "paid")}

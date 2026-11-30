@@ -248,6 +248,9 @@ const DEFAULT_PERMISSIONS = [
     key: "purchasing.grn.read",
     description: "View Goods Received Note (GRN) purchasing page",
   },
+  { key: "purchasing.grn_storage.read", description: "Read GRN Storage within assigned financial scope" },
+  { key: "purchasing.grn_storage.read_all", description: "Read GRN Storage across all company locations" },
+  { key: "purchasing.grn_storage.manage", description: "Manage GRN Storage folders and files across all company locations" },
   {
     key: "purchasing.grn.match_ssr",
     description: "Match supplier stock returns to GRN purchase receipts",

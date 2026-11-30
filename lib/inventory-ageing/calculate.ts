@@ -7,6 +7,11 @@ export type AgeingLayer = {
   unitCost: number | null; pricedQty: number; costStatus: "Complete" | "Partial PI" | "Pending PI" | "Unallocated";
   originOffset?: number;
   openingStock?: boolean;
+  postingDate?: string;
+  receivedQty?: number;
+  eligibleQty?: number;
+  invoiceIds?: string[];
+  invoiceItemIds?: string[];
   materialReceipt?: boolean;
   sourceReference?: string;
   traceFailure?: string;
@@ -18,6 +23,7 @@ export type AgeingMovement = {
   qty: number; voucherType: string; voucherNo: string; voucherDetailNo: string | null;
   stockEntryType?: string | null;
   balance: number | null;
+  reconciliationPurpose?: string | null;
   valuationRate?: number | null;
 };
 export type AgeingReceipt = {
@@ -48,6 +54,7 @@ const EPS = 1e-6;
 const queueKey = (x: Pick<AgeingLayer, "erp" | "company" | "itemCode" | "warehouse">) => JSON.stringify([x.erp, x.company, x.itemCode, x.warehouse]);
 const receiptKey = (erp: string, name: string, itemName: string) => JSON.stringify([erp, name, itemName]);
 const clone = (x: AgeingLayer, qty: number): AgeingLayer => ({ ...x, qty });
+const sortableTime = (value: string) => value.split(":").map((part) => part.padStart(2, "0")).join(":");
 
 export function bucketForAge(creation: string, reportDate: string): AgeBucket | null {
   const erpTimestamp = /^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(creation)
@@ -92,7 +99,7 @@ export function calculateAgeing(input: {
     })));
   }
   const sorted = input.movements.filter((m) => m.postingDate <= input.reportDate).sort((a, b) =>
-    `${a.postingDate} ${a.postingTime} ${a.creation} ${a.name}`.localeCompare(`${b.postingDate} ${b.postingTime} ${b.creation} ${b.name}`));
+    `${a.postingDate} ${sortableTime(a.postingTime)} ${a.creation} ${a.name}`.localeCompare(`${b.postingDate} ${sortableTime(b.postingTime)} ${b.creation} ${b.name}`));
   const take = (queue: AgeingLayer[], qty: number, preferredPr?: string | null) => {
     const taken: AgeingLayer[] = [];
     let remaining = qty;
@@ -117,15 +124,23 @@ export function calculateAgeing(input: {
     queues.set(key, queue);
     const previous = balance.get(key) ?? 0;
     balance.set(key, m.balance ?? previous + m.qty);
-    // ERP opening reconciliations can establish a stock balance with actual_qty=0.
-    // Keep those units in FIFO so later deductions are correct, but report any
-    // remaining opening units separately from ageing and purchase cost.
-    if (m.voucherType === "Stock Reconciliation" && previous <= EPS && queue.length === 0 && (m.balance ?? 0) > EPS) {
-      const qty = m.balance!;
-      queue.push({ erp: m.erp, company: m.company, itemCode: m.itemCode, warehouse: m.warehouse,
-        prName: m.voucherNo, prItemName: m.voucherDetailNo, supplier: null,
-        prCreation: null, intercompany: false, openingStock: true,
-        qty, unitCost: null, pricedQty: 0, costStatus: "Unallocated" });
+    // Stock Reconciliations use an actual quantity of zero and carry their
+    // authoritative post-count stock in qty_after_transaction. Reconcile every
+    // such entry, not only the first one, otherwise old FIFO layers survive a
+    // later physical count and overstate the report.
+    if (m.voucherType === "Stock Reconciliation" && m.balance != null) {
+      const queuedQty = queue.reduce((sum, layer) => sum + layer.qty, 0);
+      const adjustment = m.balance - queuedQty;
+      if (adjustment > EPS) {
+        queue.push({ erp: m.erp, company: m.company, itemCode: m.itemCode, warehouse: m.warehouse,
+          prName: m.voucherNo, prItemName: m.voucherDetailNo, supplier: null,
+          prCreation: null, intercompany: false, openingStock: m.reconciliationPurpose?.trim().toLowerCase() === "opening stock",
+          qty: adjustment, unitCost: null, pricedQty: 0, costStatus: "Unallocated" });
+      } else if (adjustment < -EPS) {
+        // A stock count reduces the oldest available FIFO layers first. This
+        // keeps remaining purchased stock traceable without inventing a source.
+        take(queue, -adjustment);
+      }
       continue;
     }
     if (m.qty < -EPS) {
@@ -298,15 +313,6 @@ export function calculateAgeing(input: {
       if (layer.materialReceipt) continue;
       if (!layer.prCreation) {
         unallocatedStockQty += layer.qty;
-        diagnostics.push({
-          erp: erp!,
-          company: company!,
-          itemCode: itemCode!,
-          warehouse: warehouse!,
-          kind: "unallocated_stock",
-          detail: `${layer.qty} units have no traceable original PR date (${layer.sourceReference ?? layer.prName ?? "unknown source"})`,
-          difference: layer.qty,
-        });
         continue;
       }
       const bucket = bucketForAge(layer.prCreation, input.reportDate);

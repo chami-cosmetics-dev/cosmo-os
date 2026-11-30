@@ -2,6 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
     {
+      "path": "/api/cron/inventory-ageing-email",
+      "schedule": "30 18 * * *"
+    },
+    {
+      "path": "/api/cron/grn-storage-cleanup",
+      "schedule": "30 18 * * *"
+    },
+    {
       "path": "/api/cron/failed-webhooks-auto-retry",
       "schedule": "* * * * *"
     },

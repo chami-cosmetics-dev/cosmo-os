@@ -150,9 +150,12 @@ export async function loadInventoryAgeing(
           progress({ percent: Math.min(60, companyStart + Math.min(8, ledgerPages)), status: `Loading stock ledger for ${company} — ${ledgerPages} page${ledgerPages === 1 ? "" : "s"}` });
         },
       );
+      const reconciliationNames = [...new Set(sle.filter((row) => str(row.voucher_type) === "Stock Reconciliation").map((row) => str(row.voucher_no)).filter(Boolean))];
+      const reconciliationRows = await byNames(instance.cfg, "Stock Reconciliation", ["name", "purpose"], reconciliationNames);
+      const reconciliationPurposes = new Map(reconciliationRows.map((row) => [str(row.name), str(row.purpose)]));
       for (const r of sle) {
         if (["1", "yes", "true"].includes(str(r.is_cancelled).toLowerCase())) continue;
-        movements.push({ erp: instance.id, company, itemCode: str(r.item_code), warehouse: str(r.warehouse), postingDate: dateOnly(r.posting_date), postingTime: str(r.posting_time), creation: str(r.creation), name: str(r.name), qty: num(r.actual_qty), balance: r.qty_after_transaction == null ? null : num(r.qty_after_transaction), valuationRate: r.valuation_rate == null ? null : num(r.valuation_rate), voucherType: str(r.voucher_type), voucherNo: str(r.voucher_no), voucherDetailNo: str(r.voucher_detail_no) || null });
+        movements.push({ erp: instance.id, company, itemCode: str(r.item_code), warehouse: str(r.warehouse), postingDate: dateOnly(r.posting_date), postingTime: str(r.posting_time), creation: str(r.creation), name: str(r.name), qty: num(r.actual_qty), balance: r.qty_after_transaction == null ? null : num(r.qty_after_transaction), valuationRate: r.valuation_rate == null ? null : num(r.valuation_rate), voucherType: str(r.voucher_type), voucherNo: str(r.voucher_no), voucherDetailNo: str(r.voucher_detail_no) || null, reconciliationPurpose: reconciliationPurposes.get(str(r.voucher_no)) ?? null });
       }
       completedCompanies += 1;
       progress({ percent: 8 + Math.round((completedCompanies / totalCompanies) * 52), status: `Stock ledger loaded for ${company}` });
@@ -302,15 +305,16 @@ export async function loadInventoryAgeing(
     // Older SSRs may predate the GRN Material Issue link table. ERP keeps their
     // exact SSR identifier in the Supplier Return Stock Entry remarks.
     const missingLegacy = ssrNames.filter((name) => activeSsrNames.has(name) && !(returnsBySsr.get(name)?.length));
-    // ERP fails when the Stock Entry list query joins its child lines. Find the
-    // exact Supplier Return entry first, then read each document's item lines.
-    for (const instance of instances) for (const ssrName of missingLegacy) {
+    for (const instance of instances) for (const names of chunks(missingLegacy)) {
       if (legacyStockEntryUnavailable.has(instance.id)) break;
-      let entries: ErpRow[] = [];
+      const entries: ErpRow[] = [];
       try {
-        entries = await erpList(instance.cfg, "Stock Entry", [
-          "name", "company", "posting_date", "stock_entry_type", "remarks",
-        ], [["remarks", "=", `Supplier Return: ${ssrName}`], ["docstatus", "=", 1], ["stock_entry_type", "=", "Supplier Return"], ["posting_date", "<=", reportDate]]);
+        const parents = await erpList(instance.cfg, "Stock Entry", ["name", "company", "posting_date", "stock_entry_type", "remarks"],
+          [["remarks", "in", names.map((name) => `Supplier Return: ${name}`)], ["docstatus", "=", 1], ["stock_entry_type", "=", "Supplier Return"], ["posting_date", "<=", reportDate]]);
+        for (const parent of parents) {
+          const document = await erpDocument(instance.cfg, "Stock Entry", str(parent.name));
+          for (const item of Array.isArray(document.items) ? document.items as ErpRow[] : []) entries.push({ ...parent, ...item, name: parent.name });
+        }
       } catch (error) {
         legacyStockEntryUnavailable.add(instance.id);
         dataWarnings.push(`${instance.label ?? instance.id}: legacy Supplier Return entries unavailable (${error instanceof Error ? error.message.slice(0, 100) : "unknown error"})`);
@@ -318,27 +322,31 @@ export async function loadInventoryAgeing(
       }
       for (const entry of entries) {
         const linkedSsrName = str(entry.remarks).replace(/^Supplier Return:\s*/i, "");
-        if (linkedSsrName !== ssrName || str(entry.company) !== companyBySsr.get(ssrName)) continue;
+        if (!names.includes(linkedSsrName) || str(entry.company) !== companyBySsr.get(linkedSsrName)) continue;
         const voucher = str(entry.name);
-        const document = await erpDocument(instance.cfg, "Stock Entry", voucher);
-        const items = Array.isArray(document.items) ? document.items as ErpRow[] : [];
-        for (const item of items) {
+        for (const item of [entry]) {
           const itemCode = str(item.item_code);
           const qty = Math.abs(num(item.qty));
           if (!itemCode || qty <= 0) continue;
           const rate = item.basic_rate == null && item.valuation_rate == null ? null : Math.abs(num(num(item.basic_rate) > 0 ? item.basic_rate : item.valuation_rate ?? item.basic_rate));
-          returnsBySsr.set(ssrName, [...(returnsBySsr.get(ssrName) ?? []), { voucher, voucherType: "Stock Entry", itemCode }]);
-          legacyBySsr.set(ssrName, [...(legacyBySsr.get(ssrName) ?? []), { voucher, itemCode, qty, rate, postingDate: dateOnly(entry.posting_date) }]);
+          returnsBySsr.set(linkedSsrName, [...(returnsBySsr.get(linkedSsrName) ?? []), { voucher, voucherType: "Stock Entry", itemCode }]);
+          legacyBySsr.set(linkedSsrName, [...(legacyBySsr.get(linkedSsrName) ?? []), { voucher, itemCode, qty, rate, postingDate: dateOnly(entry.posting_date) }]);
         }
       }
     }
     for (const r of intercompanyReceipts.filter((r) => batch.includes(r.name))) {
-      const receiptKey = JSON.stringify([r.erp, r.company, r.name]);
+      const receiptKey = JSON.stringify([r.erp, r.company, r.name, r.itemCode]);
       if (warnedReceipts.has(receiptKey)) continue;
       warnedReceipts.add(receiptKey);
       const ssrLinks = [...(links.get(r.name) ?? [])].filter((name) => activeSsrNames.has(name));
-      if (ssrLinks.length !== 1) { if (ssrLinks.length > 1) dataWarnings.push(`${r.name}: multiple SSR links; source stock cannot be assigned safely`); continue; }
-      const ssrName = ssrLinks[0]!;
+      const matchingLinks = ssrLinks.filter((name) => [...ssrs, ...backfillSsrs].some((ssr) => ssr.name === name &&
+        Array.isArray((ssr.rawPayload as Record<string, unknown> | null)?.items) &&
+        ((ssr.rawPayload as Record<string, unknown>).items as ErpRow[]).some((item) => str(item.item_code) === r.itemCode)));
+      if (matchingLinks.length !== 1) {
+        if (matchingLinks.length > 1) dataWarnings.push(`${r.name} ${r.itemCode}: multiple submitted SSRs contain this item; source stock cannot be assigned safely`);
+        continue;
+      }
+      const ssrName = matchingLinks[0]!;
       const sourceCompany = companyBySsr.get(ssrName);
       if (!sourceCompany) { dataWarnings.push(`${r.name}: source SSR ${ssrName} has no ERP company`); continue; }
       intercompanySources.push({ receiptErp: r.erp, receiptCompany: r.company, receiptName: r.name, ssrName, sourceCompany, returnItems: returnsBySsr.get(ssrName) ?? [], legacyItems: legacyBySsr.get(ssrName) });

@@ -4,6 +4,7 @@ import { calculateAgeing, type AgeingMovement, type AgeingReceipt } from "./calc
 const date = "2026-11-19";
 const movement = (name: string, qty: number, voucherType: string, voucherNo: string, detail: string | null, postingDate = "2026-11-01", warehouse = "Main", balance: number | null = null): AgeingMovement => ({
   erp: "ERP1", company: "COS", itemCode: "SKU1", warehouse, postingDate, postingTime: "10:00:00", creation: `${postingDate} 10:00:00`, name, qty, voucherType, voucherNo, voucherDetailNo: detail, balance,
+  reconciliationPurpose: voucherType === "Stock Reconciliation" && voucherNo !== "SR2" ? "Opening Stock" : null,
 });
 const receipt = (name: string, itemName: string, intercompany: boolean, creation: string, qty: number, invoicedQty = qty): AgeingReceipt => ({
   erp: "ERP1", company: "COS", name, itemName, itemCode: "SKU1", supplier: intercompany ? "Internal" : "External", creation, intercompany, stockQty: qty, invoicedQty, invoiceAmount: invoicedQty * 10,
@@ -139,23 +140,35 @@ describe("inventory ageing allocation", () => {
     expect(report.items[0]?.totalStockLeft).toBe(5);
     expect(report.items[0]?.totalCost).toBe(50);
   });
-  it("carries a balance-only historical layer through a material transfer as opening stock", () => {
+  it("reconciles later stock counts instead of retaining stale FIFO stock", () => {
     const report = run([
-      movement("1", 0, "Stock Entry", "LEGACY-BALANCE", null, "2026-07-01", "Main", 2),
-      movement("2", -2, "Stock Entry", "TRANSFER", "ROW1", "2026-07-02", "Main", 0),
-      movement("3", 2, "Stock Entry", "TRANSFER", "ROW1", "2026-07-02", "Shop", 2),
-    ], []);
-    expect(report.items[0]?.openingStock).toBe(2);
-    expect(report.items[0]?.totalStockLeft).toBe(0);
-    expect(report.reconciliation.unallocatedStockQty).toBe(0);
+      movement("1", 0, "Stock Reconciliation", "SR1", null, "2026-07-01", "Main", 10),
+      movement("2", 5, "Purchase Receipt", "PR1", "I1", "2026-11-01", "Main", 15),
+      movement("3", 0, "Stock Reconciliation", "SR2", null, "2026-11-02", "Main", 12),
+    ], [receipt("PR1", "I1", false, "2026-11-01 10:00:00", 5)]);
+    expect(report.reconciliation.actualStockQty).toBe(12);
+    expect(report.reconciliation.discrepancies).toHaveLength(0);
+    expect(report.items[0]?.openingStock).toBe(7);
+    expect(report.items[0]?.totalStockLeft).toBe(5);
   });
-  it("excludes remaining Material Receipt Stock Entry stock and cost", () => {
+  it("orders same-day stock reconciliations by their actual ERP time", () => {
     const report = run([
-      { ...movement("1", 4, "Stock Entry", "STE-MR", "ROW1", "2026-05-01", "Main", 4), stockEntryType: "Material Receipt" },
+      { ...movement("1", 0, "Stock Reconciliation", "SR1", null, "2026-07-01", "Main", 6), postingTime: "6:04:50" },
+      { ...movement("2", 0, "Stock Reconciliation", "SR2", null, "2026-07-01", "Main", 17), postingTime: "13:19:29" },
     ], []);
-    expect(report.items).toHaveLength(0);
-    expect(report.reconciliation.eligibleStockQty).toBe(0);
-    expect(report.reconciliation.unallocatedStockQty).toBe(0);
+    expect(report.reconciliation.actualStockQty).toBe(17);
+    expect(report.items[0]?.openingStock).toBe(6);
+    expect(report.reconciliation.unallocatedStockQty).toBe(11);
+    expect(report.reconciliation.discrepancies).toHaveLength(0);
+  });
+  it("does not label a later stock-count increase as opening stock", () => {
+    const report = run([
+      movement("1", 0, "Stock Reconciliation", "OPEN", null, "2026-07-01", "Main", 5),
+      movement("2", 0, "Stock Reconciliation", "SR2", null, "2026-11-02", "Main", 8),
+    ], []);
+    expect(report.items[0]?.openingStock).toBe(5);
+    expect(report.reconciliation.unallocatedStockQty).toBe(3);
+    expect(report.reconciliation.actualStockQty).toBe(8);
   });
   it("combines the same item code across ERP sources", () => {
     const first = movement("1", 10, "Purchase Receipt", "PR1", "I1", "2026-11-01", "Main", 10);
