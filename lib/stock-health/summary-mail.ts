@@ -3,6 +3,19 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 
 import { parseEmailAddressList } from "@/lib/email-templates/render";
+import {
+  claimMailForResend,
+  errorText,
+  invalidEmailEntries,
+  logMailAttempt,
+  MAIL_STUCK_MS,
+  markMailFailed,
+  recipientProblem,
+  recipientsText,
+  recordScheduledMailFailure,
+  type AttemptInput,
+  type MailRecipients,
+} from "@/lib/email-logs/mail-log-store";
 import { formatAppDate, formatAppDateTime, formatAppIsoDate } from "@/lib/format-datetime";
 import { sendStockHealthSummaryEmail } from "@/lib/maileroo";
 import { prisma } from "@/lib/prisma";
@@ -39,7 +52,7 @@ import {
   stockHealthSnapshotWrites,
 } from "@/lib/stock-health/weekly-summary";
 
-export type MailRecipients = { to: string[]; cc: string[] };
+export type { MailRecipients };
 
 export type StockHealthMailTemplate = {
   key: string;
@@ -51,34 +64,16 @@ export type StockHealthMailTemplate = {
   invalidRecipients: string[];
 };
 
-const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-
-/** Entries of saved To / CC lists that are not email addresses (same split as parseEmailAddressList). */
-function invalidEmailEntries(...lists: Array<string | null | undefined>): string[] {
-  const invalid = new Set<string>();
-  for (const list of lists) {
-    for (const part of (list ?? "").split(/[,;\s]+/)) {
-      const entry = part.trim();
-      if (entry && !EMAIL_PATTERN.test(entry)) invalid.add(entry);
-    }
-  }
-  return [...invalid];
-}
-
 /**
  * Why a mail cannot go out to its Email Template's To / CC — an invalid address, or no To —
  * or null when it can. Logged as the failure reason.
  */
 export function stockHealthRecipientProblem(template: StockHealthMailTemplate): string | null {
-  const where = `Settings → Email Templates → ${template.name}`;
-  if (template.invalidRecipients.length > 0) {
-    const plural = template.invalidRecipients.length > 1;
-    return `Invalid email address${plural ? "es" : ""} in To / CC: ${template.invalidRecipients.join(", ")} — fix ${plural ? "them" : "it"} in ${where}.`;
-  }
-  if (template.recipients.to.length === 0) {
-    return `No recipients — the Email Template has no To. Add them in ${where}.`;
-  }
-  return null;
+  return recipientProblem({
+    templateName: template.name,
+    to: template.recipients.to,
+    invalid: template.invalidRecipients,
+  });
 }
 
 /**
@@ -295,70 +290,8 @@ const logKey = (companyId: string, mailDate: string, part: StockHealthMailPart) 
   companyId_mailDate_part: { companyId, mailDate, part },
 });
 
-/**
- * A send left at "sending" this long died part-way (e.g. the run timed out): the log shows it as
- * failed and offers Resend, since it may or may not have gone out.
- */
-export const STOCK_HEALTH_MAIL_STUCK_MS = 30 * 60 * 1000;
-
-function recipientsText(recipients: MailRecipients): string {
-  return `To: ${recipients.to.join(", ")}${recipients.cc.length ? ` | CC: ${recipients.cc.join(", ")}` : ""}`;
-}
-
-type AttemptInput = {
-  source: "cron" | "resend";
-  recipients: string;
-  /** Failure reason; for a sent attempt, a note (e.g. sent without Excel attachments). */
-  error: string | null;
-  triggeredBy: string | null;
-};
-
-/** One row of the mail's attempt history. A logging failure never fails the send. */
-async function logAttempt(mailId: string, status: "sent" | "failed", attempt: AttemptInput): Promise<void> {
-  try {
-    await prisma.stockHealthSummaryMailAttempt.create({
-      data: {
-        mailId,
-        status,
-        source: attempt.source,
-        recipients: attempt.recipients,
-        error: attempt.error?.slice(0, 2000) ?? null,
-        triggeredBy: attempt.triggeredBy,
-      },
-    });
-  } catch (error) {
-    console.error(`[stock-health-mail] attempt log failed (mail ${mailId}):`, error);
-  }
-}
-
-async function markFailed(mailId: string, attempt: AttemptInput & { error: string }): Promise<void> {
-  await prisma.stockHealthSummaryMail.update({
-    where: { id: mailId },
-    data: { status: "failed", error: attempt.error.slice(0, 2000), recipients: attempt.recipients },
-  });
-  await logAttempt(mailId, "failed", attempt);
-}
-
-/**
- * Scheduled send that failed before anything was sent (no / invalid recipients, ERP load
- * error): the mail's row is created or set to failed, so the log shows it with Resend. Only
- * called when the mail is not sent / being sent.
- */
-async function recordScheduledFailure(
-  companyId: string,
-  mailDate: string,
-  part: StockHealthMailPart,
-  attempt: AttemptInput & { error: string },
-): Promise<void> {
-  const data = { status: "failed", recipients: attempt.recipients, error: attempt.error.slice(0, 2000) };
-  const row = await prisma.stockHealthSummaryMail.upsert({
-    where: logKey(companyId, mailDate, part),
-    create: { companyId, mailDate, part, ...data },
-    update: data,
-    select: { id: true },
-  });
-  await logAttempt(row.id, "failed", attempt);
-}
+/** Kept for the log loader; the same as MAIL_STUCK_MS. */
+export const STOCK_HEALTH_MAIL_STUCK_MS = MAIL_STUCK_MS;
 
 /**
  * Claims today's send of one mail. A row per company + day + mail is created before sending;
@@ -400,10 +333,6 @@ async function alreadySent(companyId: string, mailDate: string, part: StockHealt
   return row !== null && row.status !== "failed";
 }
 
-function errorText(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 /**
  * Sends a claimed mail ("sending" row) and records the outcome: the row's status + one attempt.
  * Mail 1 (Weekly Summary) also saves its snapshot when `saveSnapshot`, in the same transaction
@@ -431,7 +360,7 @@ async function deliverClaimedMail(input: {
   const { send, attachmentsDropped } = await sendWithAttachmentFallback(input.recipients, input.mail, part);
   if (!send.success) {
     const error = send.message || "Send failed";
-    await markFailed(mailId, { ...base, error });
+    await markMailFailed(mailId, { ...base, error });
     console.error(`[stock-health-mail] ${part} mail failed for ${mailDate} (company ${companyId}):`, error);
     return { ok: false, error };
   }
@@ -458,7 +387,7 @@ async function deliverClaimedMail(input: {
       .catch((e) => console.error(`[stock-health-mail] marking ${part} mail sent failed (mail ${mailId}):`, e));
   }
   const note = notes.filter(Boolean).join(" ") || undefined;
-  await logAttempt(mailId, "sent", { ...base, error: note ?? null });
+  await logMailAttempt(mailId, "sent", { ...base, error: note ?? null });
   console.log(`[stock-health-mail] ${part} mail sent for ${mailDate} (company ${companyId}, ${input.source}).`);
   return { ok: true, note };
 }
@@ -497,7 +426,7 @@ export async function sendScheduledStockHealthMail(
   const problem = stockHealthRecipientProblem(template);
   if (problem) {
     console.warn(`[stock-health-mail] "${template.name}" (${template.key}) not sent (company ${companyId}, ${mailDate}): ${problem}`);
-    await recordScheduledFailure(companyId, mailDate, part, { ...attempt, error: problem });
+    await recordScheduledMailFailure(companyId, mailDate, part, { ...attempt, error: problem });
     return result("failed", { recipientCount, error: problem });
   }
 
@@ -508,7 +437,7 @@ export async function sendScheduledStockHealthMail(
   } catch (error) {
     const reason = `Could not build the mail (ERP stock / data load failed): ${errorText(error)}`;
     console.error(`[stock-health-mail] ${part} mail failed for ${mailDate} (company ${companyId}):`, error);
-    await recordScheduledFailure(companyId, mailDate, part, { ...attempt, error: reason });
+    await recordScheduledMailFailure(companyId, mailDate, part, { ...attempt, error: reason });
     return result("failed", { recipientCount, error: reason });
   }
   const mail = loaded.mails[part];
@@ -554,19 +483,10 @@ export async function resendStockHealthSummaryMail(input: {
   mailId: string;
   triggeredBy: string;
 }): Promise<{ ok: boolean; error?: string; note?: string }> {
-  const row = await prisma.stockHealthSummaryMail.findFirst({
-    where: { id: input.mailId, companyId: input.companyId },
-    select: { id: true, part: true, mailDate: true, recipients: true, status: true },
-  });
-  if (!row || !isStockHealthMailPart(row.part)) return { ok: false, error: "Log row not found." };
-  if (row.status === "sent") return { ok: false, error: "This mail was already sent — nothing to resend." };
-
-  const stuckBefore = new Date(Date.now() - STOCK_HEALTH_MAIL_STUCK_MS);
-  const { count } = await prisma.stockHealthSummaryMail.updateMany({
-    where: { id: row.id, OR: [{ status: "failed" }, { status: "sending", updatedAt: { lt: stuckBefore } }] },
-    data: { status: "sending" },
-  });
-  if (count === 0) return { ok: false, error: "This mail is being sent right now — refresh the log in a minute." };
+  const claim = await claimMailForResend(input);
+  if (!claim.ok) return { ok: false, error: claim.error };
+  const { row } = claim;
+  if (!isStockHealthMailPart(row.part)) return { ok: false, error: "Log row not found." };
 
   const part = row.part;
   const attempt = { source: "resend" as const, recipients: row.recipients, triggeredBy: input.triggeredBy };
@@ -576,7 +496,7 @@ export async function resendStockHealthSummaryMail(input: {
     attempt.recipients = recipientsText(template.recipients);
     const problem = stockHealthRecipientProblem(template);
     if (problem) {
-      await markFailed(row.id, { ...attempt, error: problem });
+      await markMailFailed(row.id, { ...attempt, error: problem });
       return { ok: false, error: problem };
     }
     const loaded = await loadMailData(
@@ -603,7 +523,7 @@ export async function resendStockHealthSummaryMail(input: {
   } catch (error) {
     const reason = `Could not build the mail (ERP stock / data load failed): ${errorText(error)}`;
     console.error(`[stock-health-mail] ${part} resend failed (mail ${row.id}):`, error);
-    await markFailed(row.id, { ...attempt, error: reason }).catch((e) =>
+    await markMailFailed(row.id, { ...attempt, error: reason }).catch((e) =>
       console.error(`[stock-health-mail] marking ${part} resend failed (mail ${row.id}):`, e),
     );
     return { ok: false, error: reason };

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 
 import { resolveItemDraftingAccess } from "@/lib/discontinued-items/config";
+import { closeExcludedDraftItemsSafely } from "@/lib/discontinued-items/excluded-close.server";
 import { countDiscontinuedReminders } from "@/lib/discontinued-items/notifications";
 import { hasPermission, requireUserContext } from "@/lib/rbac";
 
@@ -14,5 +15,7 @@ export async function GET() {
   if (!access.canPurchasingApproval && !access.canShopifyDraft) {
     return NextResponse.json({ error: "Permission denied" }, { status: 403 });
   }
+  // Badge counts never include items on the Excluded SKUs list.
+  await closeExcludedDraftItemsSafely({ companyId: auth.user.companyId });
   return NextResponse.json(await countDiscontinuedReminders());
 }

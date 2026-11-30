@@ -90,6 +90,22 @@ export function isExcludedSku(commonSku: string, excluded: ExcludedSkus): boolea
 }
 
 /**
+ * For a variant SKU alone (brand unknown): the Excluded SKUs entry that covers it — its Common
+ * SKU (text before the last `_`) or, for brands kept as-is (Golden Rose), the SKU itself; an
+ * exact entry, else the prefix rule (`BU0*`). Null = not excluded.
+ */
+export function excludedEntryForVariantSku(sku: string, excluded: ExcludedSkus): string | null {
+  const full = skuKey(sku);
+  const cut = full.lastIndexOf("_");
+  const common = cut === -1 ? full : full.slice(0, cut);
+  if (excluded.exact.has(common)) return common;
+  if (excluded.exact.has(full)) return full;
+  // A counted-anyway exception wins over a rule.
+  if (excluded.countAnyway.has(common) || excluded.countAnyway.has(full)) return null;
+  return excludingRuleOf(common, excluded) ?? excludingRuleOf(full, excluded);
+}
+
+/**
  * ERP Product Priority → Weekly Summary status. Matched loosely, since ERP spellings vary
  * ("Discontinued", "New"); anything else (or blank) is "Blank".
  */

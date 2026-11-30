@@ -204,6 +204,13 @@ export function ItemDraftingDashboardCharts({
       fill: COLORS.violet,
       explanation: "Already Draft in Shopify when approved, completed by the system",
     },
+    {
+      key: "excluded",
+      label: "Excluded SKU",
+      value: summary.shopify.excluded,
+      fill: COLORS.grey,
+      explanation: "On the Excluded SKUs list, closed by the system without drafting",
+    },
   ];
   const after: LegendSegment[] = [
     {

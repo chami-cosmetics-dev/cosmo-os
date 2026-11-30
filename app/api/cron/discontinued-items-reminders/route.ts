@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { completeAlreadyDraftedItems } from "@/lib/discontinued-items/already-drafted.server";
+import { closeExcludedDraftItems } from "@/lib/discontinued-items/excluded-close.server";
 import {
   notifyPendingIfDue,
   notifyShopifyDraftIfNew,
@@ -26,10 +27,12 @@ export async function GET(request: NextRequest) {
   try {
     const now = new Date();
     const pending = await notifyPendingIfDue(now);
-    // Already Draft in Shopify → completed by the system, so SEO is not notified about them.
+    // On the Excluded SKUs list → closed (not drafted); already Draft in Shopify → completed.
+    // Either way SEO is not notified about them.
+    const closedExcluded = await closeExcludedDraftItems({ now });
     const alreadyDrafted = await completeAlreadyDraftedItems({ now });
     const shopifyDraft = await notifyShopifyDraftIfNew(now);
-    return NextResponse.json({ ok: true, pending, alreadyDrafted, shopifyDraft });
+    return NextResponse.json({ ok: true, pending, closedExcluded, alreadyDrafted, shopifyDraft });
   } catch (error) {
     console.error("[cron] discontinued-items-reminders failed:", error);
     return NextResponse.json(

@@ -21,8 +21,19 @@ import {
   shopifyStoreHandle,
   syncedProductsBySku,
 } from "@/lib/discontinued-items/verification.server";
+import {
+  claimMailForResend,
+  errorText,
+  invalidEmailEntries,
+  MAIL_STUCK_MS,
+  markMailFailed,
+  markMailSent,
+  recipientProblem,
+  recipientsText,
+  type AttemptInput,
+} from "@/lib/email-logs/mail-log-store";
 import { parseEmailAddressList, renderEmailTemplatePlaceholders } from "@/lib/email-templates/render";
-import { formatAppDateTime, formatAppIsoDate } from "@/lib/format-datetime";
+import { formatAppDateTime, formatAppIsoDate, formatAppIsoDateTime } from "@/lib/format-datetime";
 import { sendStockHealthSummaryEmail } from "@/lib/maileroo";
 import { prisma } from "@/lib/prisma";
 import { skuKey } from "@/lib/stock-health/calc";
@@ -109,13 +120,15 @@ async function loadTemplate(companyId: string) {
   const [stored, company] = await Promise.all([
     prisma.emailTemplate.findUnique({
       where: { companyId_key: { companyId, key: ACTIVE_AGAIN_MAIL_TEMPLATE.key } },
-      select: { subject: true, bodyHtml: true, recipients: true, ccRecipients: true },
+      select: { name: true, subject: true, bodyHtml: true, recipients: true, ccRecipients: true },
     }),
     prisma.company.findUnique({ where: { id: companyId }, select: { name: true } }),
   ]);
   const to = parseEmailAddressList(stored?.recipients);
   const cc = parseEmailAddressList(stored?.ccRecipients).filter((email) => !to.includes(email));
   return {
+    name: stored?.name || ACTIVE_AGAIN_MAIL_TEMPLATE.name,
+    invalidRecipients: invalidEmailEntries(stored?.recipients, stored?.ccRecipients),
     subject: stored?.subject || ACTIVE_AGAIN_MAIL_TEMPLATE.subject,
     bodyHtml: stored?.bodyHtml || ACTIVE_AGAIN_MAIL_TEMPLATE.bodyHtml,
     to,
@@ -158,14 +171,80 @@ function render(template: Awaited<ReturnType<typeof loadTemplate>>, rows: Active
 
 export type ActiveAgainSendResult =
   | { status: "nothing_to_send" }
+  | { status: "busy" }
   | { status: "sent"; count: number }
   | { status: "failed" | "no_recipients"; count: number; error: string };
+
+/** Send log part (Email Logs → Stock Mails); mailDate = when the batch was first tried. */
+export const ACTIVE_AGAIN_LOG_PART = "active_again";
+
+/**
+ * The log row of the current batch: the latest one not sent yet (failed, or stuck at
+ * "sending"), claimed as "sending"; otherwise a new row. Null when another send has it.
+ */
+async function claimActiveAgainLog(companyId: string, now: Date, recipients: string): Promise<string | null> {
+  const stuckBefore = new Date(now.getTime() - MAIL_STUCK_MS);
+  const open = await prisma.stockHealthSummaryMail.findFirst({
+    where: {
+      companyId,
+      part: ACTIVE_AGAIN_LOG_PART,
+      OR: [{ status: "failed" }, { status: "sending" }],
+    },
+    orderBy: { createdAt: "desc" },
+    select: { id: true, status: true, updatedAt: true },
+  });
+  if (open) {
+    if (open.status === "sending" && open.updatedAt >= stuckBefore) return null;
+    const { count } = await prisma.stockHealthSummaryMail.updateMany({
+      where: { id: open.id, OR: [{ status: "failed" }, { status: "sending", updatedAt: { lt: stuckBefore } }] },
+      data: { status: "sending", recipients },
+    });
+    return count === 1 ? open.id : null;
+  }
+  const row = await prisma.stockHealthSummaryMail.create({
+    data: {
+      companyId,
+      part: ACTIVE_AGAIN_LOG_PART,
+      mailDate: formatAppIsoDateTime(now),
+      status: "sending",
+      recipients,
+    },
+    select: { id: true },
+  });
+  return row.id;
+}
+
+/**
+ * Failed again: the row is failed with the reason. The cron retries every 30 minutes, so the
+ * same failure is added to the history only once (a Resend, or a new reason, is always added).
+ */
+async function markActiveAgainFailed(mailId: string, attempt: AttemptInput & { error: string }): Promise<void> {
+  const last = await prisma.stockHealthSummaryMailAttempt.findFirst({
+    where: { mailId },
+    orderBy: { createdAt: "desc" },
+    select: { status: true, error: true },
+  });
+  const repeat = attempt.source === "cron" && last?.status === "failed" && last.error === attempt.error;
+  if (!repeat) {
+    await markMailFailed(mailId, attempt);
+    return;
+  }
+  await prisma.stockHealthSummaryMail.update({
+    where: { id: mailId },
+    data: { status: "failed", error: attempt.error.slice(0, 2000), recipients: attempt.recipients },
+  });
+}
 
 /**
  * Mails every item flagged active again and not mailed yet (none → nothing is sent). Items are
  * stamped as mailed only after a successful send, so a failed send is retried at the next run.
+ * Every batch is logged (Email Logs → Stock Mails) with its reason when it fails;
+ * `logMailId` = the log row a Resend claimed.
  */
-export async function sendPendingActiveAgainMail(now: Date = new Date()): Promise<ActiveAgainSendResult> {
+export async function sendPendingActiveAgainMail(
+  now: Date = new Date(),
+  options: { source?: "cron" | "resend"; triggeredBy?: string | null; logMailId?: string } = {},
+): Promise<ActiveAgainSendResult> {
   const pending = await prisma.discontinuedItem.findMany({
     where: { madeActiveAgain: true, activeAgainNotifiedAt: null },
     select: { id: true },
@@ -180,20 +259,43 @@ export async function sendPendingActiveAgainMail(now: Date = new Date()): Promis
   }
 
   const template = await loadTemplate(companyId);
-  if (template.to.length === 0) {
-    const error = `Email Template "${ACTIVE_AGAIN_MAIL_TEMPLATE.name}" has no To recipients (Settings → Email Templates).`;
-    console.warn(`[active-again-mail] ${error}`);
-    await notifyActiveAgainMailFailed(error, count, now);
-    return { status: "no_recipients", count, error };
+  const attempt = {
+    source: options.source ?? ("cron" as const),
+    recipients: recipientsText({ to: template.to, cc: template.cc }),
+    triggeredBy: options.triggeredBy ?? null,
+  };
+  const mailId = options.logMailId ?? (await claimActiveAgainLog(companyId, now, attempt.recipients));
+  if (!mailId) return { status: "busy" };
+
+  const problem = recipientProblem({
+    templateName: template.name,
+    to: template.to,
+    invalid: template.invalidRecipients,
+  });
+  if (problem) {
+    console.warn(`[active-again-mail] ${problem}`);
+    await markActiveAgainFailed(mailId, { ...attempt, error: problem });
+    await notifyActiveAgainMailFailed(problem, count, now);
+    return { status: template.to.length === 0 ? "no_recipients" : "failed", count, error: problem };
   }
 
   const ids = pending.map((p) => p.id);
-  const { subject, html } = render(template, await mailRows(companyId, ids), now);
+  let rendered: ReturnType<typeof render>;
+  try {
+    rendered = render(template, await mailRows(companyId, ids), now);
+  } catch (error) {
+    const reason = `Could not build the mail: ${errorText(error)}`;
+    await markActiveAgainFailed(mailId, { ...attempt, error: reason });
+    await notifyActiveAgainMailFailed(reason, count, now);
+    return { status: "failed", count, error: reason };
+  }
+  const { subject, html } = rendered;
   const plain = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
   const send = await sendStockHealthSummaryEmail({ toEmails: template.to, ccEmails: template.cc, subject, html, plain });
   if (!send.success) {
-    const error = send.message ?? "Send failed";
+    const error = send.message || "Send failed";
     console.error("[active-again-mail] send failed:", error);
+    await markActiveAgainFailed(mailId, { ...attempt, error });
     await notifyActiveAgainMailFailed(`Sending failed: ${error}.`, count, now);
     return { status: "failed", count, error };
   }
@@ -201,8 +303,53 @@ export async function sendPendingActiveAgainMail(now: Date = new Date()): Promis
     where: { id: { in: ids }, activeAgainNotifiedAt: null },
     data: { activeAgainNotifiedAt: now },
   });
+  await markMailSent(mailId, { ...attempt, error: `${count} item${count === 1 ? "" : "s"} mailed.` });
   await clearActiveAgainMailFailed();
   return { status: "sent", count };
+}
+
+/**
+ * Email Logs → Stock Mails → Resend: sends the failed batch again (every item flagged and
+ * not mailed yet) on the same log row, to the Email Template's current To / CC.
+ */
+export async function resendActiveAgainMail(input: {
+  companyId: string;
+  mailId: string;
+  triggeredBy: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  const claim = await claimMailForResend(input);
+  if (!claim.ok) return claim;
+  const { row } = claim;
+  try {
+    const result = await sendPendingActiveAgainMail(new Date(), {
+      source: "resend",
+      triggeredBy: input.triggeredBy,
+      logMailId: row.id,
+    });
+    if (result.status === "sent") return { ok: true };
+    if (result.status === "nothing_to_send") {
+      // Mailed meanwhile (e.g. by a later send): nothing is left for this batch.
+      await markMailSent(row.id, {
+        source: "resend",
+        recipients: row.recipients,
+        triggeredBy: input.triggeredBy,
+        error: "Nothing left to send — these items were already mailed.",
+      });
+      return { ok: true };
+    }
+    if (result.status === "busy") return { ok: false, error: "This mail is being sent right now." };
+    return { ok: false, error: result.error };
+  } catch (error) {
+    const reason = errorText(error);
+    console.error(`[active-again-mail] resend failed (mail ${row.id}):`, error);
+    await markMailFailed(row.id, {
+      source: "resend",
+      recipients: row.recipients,
+      triggeredBy: input.triggeredBy,
+      error: reason,
+    }).catch((e) => console.error(`[active-again-mail] marking resend failed (mail ${row.id}):`, e));
+    return { ok: false, error: reason };
+  }
 }
 
 /**

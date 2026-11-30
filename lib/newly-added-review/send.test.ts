@@ -8,7 +8,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const { sendStockHealthSummaryEmail, sendErpSyncFailureAlertEmail, log, saved } = vi.hoisted(() => ({
   sendStockHealthSummaryEmail: vi.fn(async () => ({ success: true }) as { success: boolean; message?: string }),
   sendErpSyncFailureAlertEmail: vi.fn(async () => ({ success: true })),
-  log: new Map<string, { status: string }>(),
+  log: new Map<string, { id: string; status: string; error?: string | null }>(),
   /** The saved Email Template (Settings → Email Templates); null = never saved. */
   saved: {
     template: null as null | { name: string; subject: string; bodyHtml: string; recipients: string; ccRecipients: string },
@@ -41,8 +41,15 @@ vi.mock("@/lib/prisma", async () => {
         create: vi.fn(async ({ data }) => {
           const k = `${data.companyId}|${data.mailDate}|${data.part}`;
           if (log.has(k)) throw new Prisma.PrismaClientKnownRequestError("dup", { code: "P2002", clientVersion: "x" });
-          log.set(k, { status: data.status });
-          return data;
+          log.set(k, { id: k, status: data.status });
+          return { id: k };
+        }),
+        upsert: vi.fn(async ({ where, create, update }) => {
+          const k = key(where);
+          const row = log.get(k);
+          if (row) Object.assign(row, update);
+          else log.set(k, { id: k, status: create.status, error: create.error });
+          return { id: k };
         }),
         updateMany: vi.fn(async ({ where, data }) => {
           const k = `${where.companyId}|${where.mailDate}|${where.part}`;
@@ -54,10 +61,13 @@ vi.mock("@/lib/prisma", async () => {
           return { count: 0 };
         }),
         update: vi.fn(async ({ where, data }) => {
-          log.get(key(where))!.status = data.status;
+          const row = where.id ? log.get(where.id) : log.get(key(where));
+          row!.status = data.status;
+          row!.error = data.error;
           return {};
         }),
       },
+      stockHealthSummaryMailAttempt: { create: vi.fn(async () => ({})) },
     },
   };
 });
@@ -126,7 +136,7 @@ describe("scheduled send", () => {
     expect(input.subject).toBe("Newly Added Priority Review - November 2026");
     expect(input.html).not.toContain("TEST MAIL");
     expect(input.attachments.map((a) => a.fileName)).toEqual(["newly-added-priority-review-2026-11.xlsx"]);
-    expect(log.get("co1|2026-11|newly_added_review")).toEqual({ status: "sent" });
+    expect(log.get("co1|2026-11|newly_added_review")).toMatchObject({ status: "sent" });
 
     expect((await sendScheduledNewlyAddedReviewMail("co1", "2026-11")).status).toBe("skipped_already_sent");
     expect(sendStockHealthSummaryEmail).toHaveBeenCalledTimes(1);
@@ -138,12 +148,16 @@ describe("scheduled send", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { sendScheduledNewlyAddedReviewMail } = await import("@/lib/newly-added-review/send");
     saved.template = { ...saved.template!, recipients: " " };
-    expect((await sendScheduledNewlyAddedReviewMail("co1", "2026-11")).status).toBe("skipped_no_recipients");
+    const first = await sendScheduledNewlyAddedReviewMail("co1", "2026-11");
+    expect(first.status).toBe("failed");
+    expect(first.error).toMatch(/^No recipients/);
     saved.template = null;
-    expect((await sendScheduledNewlyAddedReviewMail("co1", "2026-11")).status).toBe("skipped_no_recipients");
+    expect((await sendScheduledNewlyAddedReviewMail("co1", "2026-11")).status).toBe("failed");
     expect(sendStockHealthSummaryEmail).not.toHaveBeenCalled();
-    expect(warn.mock.calls[0][0]).toContain("has no To recipients");
+    expect(warn.mock.calls[0][0]).toContain("has no To");
     expect(warn.mock.calls[0][0]).toContain("Settings → Email Templates");
+    // Logged as failed (with the reason), so Email Logs offers Resend.
+    expect(log.get("co1|2026-11|newly_added_review")).toMatchObject({ status: "failed" });
   });
 
   it("uses the Subject / Body edited in Email Templates", async () => {

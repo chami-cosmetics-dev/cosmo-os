@@ -21,6 +21,11 @@ export type ShopifyDraftRow = {
   testApproval: boolean;
   /** The last Draft click failed the Shopify check (still Active / Archived): Draft is clickable again. */
   mismatch: boolean;
+  /**
+   * The Excluded SKUs entry covering this SKU (its Common SKU, or a rule like `BU0*`); null = not
+   * excluded. Approved before it was excluded, so it is still listed here.
+   */
+  excludedBy: string | null;
   /** Every Draft click and its Shopify check, newest first. */
   attempts: DraftAttemptInfo[];
 };
