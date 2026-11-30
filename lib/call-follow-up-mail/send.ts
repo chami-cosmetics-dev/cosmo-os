@@ -53,6 +53,7 @@ import { canonicalPhoneForErpCustomerId } from "@/lib/phone-lookup";
 import { notifyCallFollowUpMailFailed } from "@/lib/call-follow-up-mail/failures";
 import {
   blockCallFollowUpLogResend,
+  logCallFollowUpResendFailure,
   ensureCallFollowUpRun,
   recordCallFollowUpFirstSuccess,
 } from "@/lib/call-follow-up-mail/runs";
@@ -1081,12 +1082,7 @@ export async function resendCallFollowUpMailFromLog(input: {
     todayYmd,
   });
   if (log.merchantKey === CALL_FOLLOW_UP_SUMMARY_KEY) {
-    if (run.templates.summary.to.length === 0) {
-      return {
-        ok: false,
-        error: "Call Follow-up Summary has no To — set it on Settings → Email Templates.",
-      };
-    }
+    // No To: sendAndLogSummaryMail logs it as a failed resend, with the reason.
     const sent = await sendAndLogSummaryMail({
       companyId: input.companyId,
       run,
@@ -1099,14 +1095,12 @@ export async function resendCallFollowUpMailFromLog(input: {
     return { ok: sent.ok, error: sent.error, merchantName: CALL_FOLLOW_UP_SUMMARY_LABEL };
   }
   const recipient = run.recipients.find((r) => r.key === log.merchantKey);
-  if (!recipient) {
-    return { ok: false, error: `${log.merchantLabel} is no longer in the merchant list.` };
-  }
-  if (recipient.to.length === 0) {
-    return {
-      ok: false,
-      error: `${log.merchantLabel} has no email on the Call Follow-up Mail card.`,
-    };
+  if (!recipient || recipient.to.length === 0) {
+    const error = recipient
+      ? `${log.merchantLabel} has no email on the Call Follow-up Mail card.`
+      : `${log.merchantLabel} is no longer in the merchant list.`;
+    await logCallFollowUpResendFailure(input.logId, error);
+    return { ok: false, error };
   }
   if (summaryFor(run, recipient).grandTotal === 0) {
     const reason = callFollowUpResendBlockedMessage(recipient.group);

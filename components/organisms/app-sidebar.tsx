@@ -10,6 +10,7 @@ import {
   MessageSquare,
   Package,
   PackageCheck,
+  ListX,
   PackageX,
   Plus,
   Settings,
@@ -286,6 +287,8 @@ export function AppSidebar({
     hasSidebarPermission("discontinued_items.purchasing_approval.read") ||
     hasSidebarPermission("discontinued_items.shopify_draft.read") ||
     hasSidebarPermission("discontinued_items.manager");
+  // Shared list (Stock Health, Shop Stock Status, Item Drafting): either screen's users see it.
+  const canViewExcludedSkus = canViewDiscontinuedItems || canViewStockHealth;
   const canViewSeoContent = hasSidebarPermission("products.seo.read");
   const canViewProductManagement = canViewProducts || canViewVatStatus || canViewSeoContent;
   const pathname = usePathname();
@@ -741,16 +744,26 @@ export function AppSidebar({
             </SidebarGroupContent>
           </SidebarGroup>
         )}
-        {canViewDiscontinuedItems && (
+        {(canViewDiscontinuedItems || canViewExcludedSkus) && (
           <SidebarGroup>
             <SidebarGroupLabel>Discontinued Items</SidebarGroupLabel>
             <SidebarGroupContent>
-              <NavItem
-                href="/dashboard/discontinued-items/item-drafting"
-                icon={PackageX}
-                label="Item Drafting"
-                isActive={pathname === "/dashboard/discontinued-items/item-drafting"}
-              />
+              {canViewDiscontinuedItems && (
+                <NavItem
+                  href="/dashboard/discontinued-items/item-drafting"
+                  icon={PackageX}
+                  label="Item Drafting"
+                  isActive={pathname === "/dashboard/discontinued-items/item-drafting"}
+                />
+              )}
+              {canViewExcludedSkus && (
+                <NavItem
+                  href="/dashboard/discontinued-items/excluded-skus"
+                  icon={ListX}
+                  label="Excluded SKUs"
+                  isActive={pathname === "/dashboard/discontinued-items/excluded-skus"}
+                />
+              )}
             </SidebarGroupContent>
           </SidebarGroup>
         )}

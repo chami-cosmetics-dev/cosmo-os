@@ -190,6 +190,36 @@ export async function blockCallFollowUpLogResend(logId: string, reason: string):
   });
 }
 
+/**
+ * A Resend refused before anything was sent (merchant no longer listed, no email on the card…):
+ * logged as a failed "resend" attempt of the same mail (a copy of the clicked row with the
+ * reason), so the log shows the resend failed too. Not for blocked resends (those keep the reason
+ * on the row itself).
+ */
+export async function logCallFollowUpResendFailure(logId: string, reason: string): Promise<void> {
+  const row = await prisma.callFollowUpMailSendLog.findUnique({ where: { id: logId } });
+  if (!row) return;
+  await prisma.callFollowUpMailSendLog.create({
+    data: {
+      companyId: row.companyId,
+      sendingDate: row.sendingDate,
+      purchaseMonth: row.purchaseMonth,
+      merchantKey: row.merchantKey,
+      merchantLabel: row.merchantLabel,
+      merchantGroup: row.merchantGroup,
+      status: "failed",
+      source: "resend",
+      toEmail: row.toEmail,
+      ccEmails: row.ccEmails as Prisma.InputJsonValue,
+      subject: row.subject,
+      summaryJson: row.summaryJson === null ? Prisma.JsonNull : (row.summaryJson as Prisma.InputJsonValue),
+      errorSummary: reason.slice(0, 1000),
+      runId: row.runId,
+      mailKind: row.mailKind,
+    },
+  });
+}
+
 /** Reason saved by blockCallFollowUpLogResend, if any. */
 export function callFollowUpResendBlockedReason(summaryJson: unknown): string | null {
   const value = isRecord(summaryJson) ? summaryJson.resendBlockedReason : null;

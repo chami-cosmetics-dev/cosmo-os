@@ -28,10 +28,12 @@ const { sendStockHealthSummaryEmail, sendErpSyncFailureAlertEmail, prisma } = vi
     user: { findUnique: vi.fn(async () => ({ companyId: "co1" })) },
     stockHealthSummaryMail: {
       findUnique: vi.fn(async () => null),
-      create: vi.fn(async () => ({})),
+      create: vi.fn(async () => ({ id: "mail1" })),
       update: vi.fn(async () => ({})),
       updateMany: vi.fn(async () => ({ count: 0 })),
+      upsert: vi.fn(async () => ({ id: "mail1" })),
     },
+    stockHealthSummaryMailAttempt: { create: vi.fn(async () => ({})) },
     $transaction: vi.fn(async () => []),
   },
 }));
@@ -198,5 +200,95 @@ describe("scheduled send fallback when the Excel files are rejected", () => {
     expect(result.status).toBe("failed");
     expect(result.error).toBe("Attachment too large; retry without attachments: Service down");
     expect(sendStockHealthSummaryEmail).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("failure log + Resend (OGF & Sales Logs → Stock Health Mails)", () => {
+  const mocks = prisma as unknown as {
+    emailTemplate: { findUnique: ReturnType<typeof vi.fn> };
+    stockHealthSummaryMail: Record<string, ReturnType<typeof vi.fn>>;
+    stockHealthSummaryMailAttempt: { create: ReturnType<typeof vi.fn> };
+  };
+  const mail = mocks.stockHealthSummaryMail;
+  const attemptData = (call = 0) =>
+    (mocks.stockHealthSummaryMailAttempt.create.mock.calls[call] as unknown as [
+      { data: { status: string; source: string; error: string | null } },
+    ])[0].data;
+  const loggedRow = (status: string) =>
+    vi.fn(async () => ({ id: "mail1", part: "rop", mailDate: "2026-11-16", recipients: "", status }));
+
+  beforeEach(() => {
+    mocks.stockHealthSummaryMailAttempt.create.mockClear();
+    mail.upsert.mockClear();
+    mail.update.mockClear();
+    mail.updateMany.mockReset();
+    mail.updateMany.mockResolvedValue({ count: 0 });
+  });
+
+  it("logs a scheduled send with no To as failed, with the reason", async () => {
+    const empty = { recipients: "", ccRecipients: "" };
+    mocks.emailTemplate.findUnique.mockResolvedValueOnce(empty).mockResolvedValueOnce(empty);
+    const { sendScheduledStockHealthMail } = await import("@/lib/stock-health/summary-mail");
+    const result = await sendScheduledStockHealthMail("co1", "rop", "2026-11-16");
+    expect(result.status).toBe("failed");
+    expect(result.error).toMatch(/^No recipients/);
+    expect(sendStockHealthSummaryEmail).not.toHaveBeenCalled();
+    expect(mail.upsert).toHaveBeenCalledTimes(1);
+    expect(attemptData()).toMatchObject({ status: "failed", source: "cron" });
+  });
+
+  it("names invalid addresses in the failure reason", async () => {
+    const template = { recipients: "ok@example.com, wrong-address", ccRecipients: "a@b" };
+    mocks.emailTemplate.findUnique.mockResolvedValueOnce(template).mockResolvedValueOnce(template);
+    const { sendScheduledStockHealthMail } = await import("@/lib/stock-health/summary-mail");
+    const result = await sendScheduledStockHealthMail("co1", "rop", "2026-11-16");
+    expect(result.status).toBe("failed");
+    expect(result.error).toContain("Invalid email addresses in To / CC: wrong-address, a@b");
+    expect(sendStockHealthSummaryEmail).not.toHaveBeenCalled();
+  });
+
+  it("logs a successful scheduled send as a sent attempt", async () => {
+    const { sendScheduledStockHealthMail } = await import("@/lib/stock-health/summary-mail");
+    expect((await sendScheduledStockHealthMail("co1", "rop", "2026-11-16")).status).toBe("sent");
+    expect(attemptData()).toMatchObject({ status: "sent", source: "cron", error: null });
+  });
+
+  it("does not resend a sent mail", async () => {
+    mail.findFirst = loggedRow("sent");
+    const { resendStockHealthSummaryMail } = await import("@/lib/stock-health/summary-mail");
+    const result = await resendStockHealthSummaryMail({ companyId: "co1", mailId: "mail1", triggeredBy: "Tester" });
+    expect(result.ok).toBe(false);
+    expect(sendStockHealthSummaryEmail).not.toHaveBeenCalled();
+  });
+
+  it("resends a failed mail on the same row and records the attempt", async () => {
+    mail.findFirst = loggedRow("failed");
+    mail.updateMany.mockResolvedValueOnce({ count: 1 });
+    const { resendStockHealthSummaryMail } = await import("@/lib/stock-health/summary-mail");
+    const result = await resendStockHealthSummaryMail({ companyId: "co1", mailId: "mail1", triggeredBy: "Tester" });
+    expect(result.ok).toBe(true);
+    expect(sendStockHealthSummaryEmail).toHaveBeenCalledTimes(1);
+    expect(attemptData()).toMatchObject({ status: "sent", source: "resend" });
+  });
+
+  it("marks the row failed again when the resend fails too", async () => {
+    mail.findFirst = loggedRow("failed");
+    mail.updateMany.mockResolvedValueOnce({ count: 1 });
+    sendStockHealthSummaryEmail
+      .mockResolvedValueOnce({ success: false, message: "Attachment too large" } as never)
+      .mockResolvedValueOnce({ success: false, message: "Service down" } as never);
+    const { resendStockHealthSummaryMail } = await import("@/lib/stock-health/summary-mail");
+    const result = await resendStockHealthSummaryMail({ companyId: "co1", mailId: "mail1", triggeredBy: "Tester" });
+    expect(result).toMatchObject({ ok: false, error: "Attachment too large; retry without attachments: Service down" });
+    expect(mail.update.mock.calls.at(-1)?.[0]).toMatchObject({ where: { id: "mail1" }, data: { status: "failed" } });
+    expect(attemptData()).toMatchObject({ status: "failed", source: "resend" });
+  });
+
+  it("refuses while another send of the mail is running", async () => {
+    mail.findFirst = loggedRow("sending");
+    const { resendStockHealthSummaryMail } = await import("@/lib/stock-health/summary-mail");
+    const result = await resendStockHealthSummaryMail({ companyId: "co1", mailId: "mail1", triggeredBy: "Tester" });
+    expect(result.ok).toBe(false);
+    expect(sendStockHealthSummaryEmail).not.toHaveBeenCalled();
   });
 });

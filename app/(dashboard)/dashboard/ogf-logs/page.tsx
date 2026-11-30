@@ -2,10 +2,10 @@ import { redirect } from "next/navigation";
 
 import { PermissionDeniedCard } from "@/components/molecules/permission-denied-card";
 import { OgfLogsPageClient } from "@/components/organisms/ogf-logs-page-client";
+import { loadCallFollowUpMailLogPage } from "@/lib/call-follow-up-mail/log-groups";
 import {
   clampPage,
   NIGHTLY_LOGS_DEFAULT_LIMIT,
-  toCallFollowUpMailLogDto,
   type CallFollowUpMailLogDto,
   type DailySalesSmsLogDto,
   type NightlyLogsPagination,
@@ -13,6 +13,7 @@ import {
 } from "@/lib/nightly-logs";
 import { prisma } from "@/lib/prisma";
 import { hasPermission, requireAnyPermission } from "@/lib/rbac";
+import { loadStockHealthMailLogPage, type StockHealthMailLogDto } from "@/lib/stock-health/mail-logs";
 
 export const dynamic = "force-dynamic";
 
@@ -72,23 +73,12 @@ async function loadSmsPage(companyId: string): Promise<{
   };
 }
 
-async function loadCallFollowUpPage(companyId: string): Promise<{
-  logs: CallFollowUpMailLogDto[];
-  pagination: NightlyLogsPagination;
-}> {
-  const limit = NIGHTLY_LOGS_DEFAULT_LIMIT;
-  const total = await prisma.callFollowUpMailSendLog.count({ where: { companyId } });
-  const page = clampPage(1, limit, total);
-  const rows = await prisma.callFollowUpMailSendLog.findMany({
-    where: { companyId },
-    orderBy: { createdAt: "desc" },
-    skip: (page - 1) * limit,
-    take: limit,
-  });
-  return { logs: rows.map(toCallFollowUpMailLogDto), pagination: { page, limit, total } };
+/** One entry per mail, with its attempt history. */
+function loadCallFollowUpPage(companyId: string) {
+  return loadCallFollowUpMailLogPage(companyId, "all", 1, NIGHTLY_LOGS_DEFAULT_LIMIT);
 }
 
-const LOG_TABS = ["ogf", "sms", "call-follow-up"] as const;
+const LOG_TABS = ["ogf", "sms", "stock-health", "call-follow-up"] as const;
 
 export default async function OgfLogsPage({
   searchParams,
@@ -117,6 +107,15 @@ export default async function OgfLogsPage({
     pagination: { page: 1, limit: NIGHTLY_LOGS_DEFAULT_LIMIT, total: 0 },
   };
   const callFollowUp = companyId ? await loadCallFollowUpPage(companyId) : emptyCallFollowUp;
+
+  const emptyStockHealth = {
+    logs: [] as StockHealthMailLogDto[],
+    pagination: { page: 1, limit: NIGHTLY_LOGS_DEFAULT_LIMIT, total: 0 },
+  };
+  const stockHealth =
+    companyId && !callFollowUpOnly
+      ? await loadStockHealthMailLogPage(companyId, 1, NIGHTLY_LOGS_DEFAULT_LIMIT)
+      : emptyStockHealth;
 
   const [ogf, sms] = companyId && !callFollowUpOnly
     ? await Promise.all([loadOgfPage(companyId), loadSmsPage(companyId)])
@@ -152,7 +151,7 @@ export default async function OgfLogsPage({
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground sm:text-base">
           {callFollowUpOnly
             ? "Review Call Follow-up Mail history. Use Resend on a failed row."
-            : "Review OGF email, daily sales SMS and Call Follow-up Mail history in separate tabs. Use Resend on a failed row, or Send for date on the SMS tab when a day was missed."}
+            : "Review OGF email, daily sales SMS, Stock Health mails and Call Follow-up Mail history in separate tabs. Use Resend on a failed row, or Send for date on the SMS tab when a day was missed."}
         </p>
       </section>
 
@@ -162,6 +161,8 @@ export default async function OgfLogsPage({
         ogfPagination={ogf.pagination}
         smsLogs={sms.logs}
         smsPagination={sms.pagination}
+        stockHealthLogs={stockHealth.logs}
+        stockHealthPagination={stockHealth.pagination}
         callFollowUpLogs={callFollowUp.logs}
         callFollowUpPagination={callFollowUp.pagination}
         initialTab={initialTab}

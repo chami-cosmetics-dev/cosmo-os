@@ -5,6 +5,7 @@ import { Loader2, PhoneCall } from "lucide-react";
 
 import { CallFollowUpMailResendButton } from "@/components/molecules/call-follow-up-mail-resend-button";
 import { LogSourcePill, LogStatusPill } from "@/components/molecules/log-status-pills";
+import { MailAttemptHistory } from "@/components/molecules/mail-attempt-history";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Pagination } from "@/components/ui/pagination";
 import { formatPurchaseMonthLabel } from "@/lib/call-follow-up-mail/calc";
@@ -116,10 +117,10 @@ export function CallFollowUpMailLogsPanel({ initialLogs, initialPagination }: Pr
               Call Follow-up Mail
             </CardTitle>
             <CardDescription>
-              One row per merchant mail and per summary mail, on the Sending date and on the follow-up date.
-              Resend sends that mail again with today&apos;s data (follow-ups against the saved first-mail
-              counts) — merchant mails to the To / CC currently on the card, summaries to the To / CC on their
-              Email Template.
+              One row per merchant mail and per summary mail, on the Sending date and on the follow-up date,
+              with every attempt in its history. A sent mail is read-only. A failed one shows why and can be
+              resent with today&apos;s data (follow-ups against the saved first-mail counts) — merchant mails to
+              the To / CC currently on the card, summaries to the To / CC on their Email Template.
             </CardDescription>
           </div>
           <div className="flex flex-wrap items-center gap-3">
@@ -166,17 +167,28 @@ export function CallFollowUpMailLogsPanel({ initialLogs, initialPagination }: Pr
             {logs.map((log) => {
               const to = log.to || "—";
               const cc = log.cc.join(", ");
+              const failed = log.status !== "sent";
+              const resendFailed = failed && log.source === "resend";
+              const sentOnResend = !failed && log.attempts.some((a) => a.status !== "sent");
               return (
                 <li
                   key={log.id}
-                  className="rounded-xl border border-border/60 bg-background/80 p-4 shadow-xs"
+                  className={cn(
+                    "rounded-xl border bg-background/80 p-4 shadow-xs",
+                    failed ? "border-red-200 dark:border-red-900/60" : "border-border/60",
+                  )}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-3">
                     <div className="min-w-0 space-y-2">
                       <div className="flex flex-wrap items-center gap-2">
-                        <LogStatusPill status={log.status} />
+                        <LogStatusPill status={resendFailed ? "resend_failed" : log.status} />
                         <MailTypePill type={log.mailType} />
                         <LogSourcePill source={log.source} />
+                        {sentOnResend ? (
+                          <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                            Sent after {log.attempts.length - 1} failed attempt{log.attempts.length === 2 ? "" : "s"}
+                          </span>
+                        ) : null}
                         <span className="text-xs text-muted-foreground">
                           {formatAppDateTimeShort(log.createdAt)}
                         </span>
@@ -213,16 +225,27 @@ export function CallFollowUpMailLogsPanel({ initialLogs, initialPagination }: Pr
                           Resend not possible: {log.resendBlockedReason}
                         </p>
                       ) : null}
-                      {log.errorSummary ? (
+                      {failed ? (
                         <p
                           className="line-clamp-2 text-xs text-red-600 dark:text-red-400"
-                          title={log.errorSummary}
+                          title={log.errorSummary ?? undefined}
                         >
-                          {log.errorSummary}
+                          {resendFailed ? "Resend failed too — " : "Failed — "}
+                          {log.errorSummary || "no reason was recorded"}
                         </p>
                       ) : null}
+                      <MailAttemptHistory
+                        attempts={log.attempts.map((a) => ({
+                          id: a.id,
+                          status: a.status,
+                          source: a.source,
+                          createdAt: a.createdAt,
+                          recipients: `To: ${a.to || "—"}${a.cc.length ? ` | CC: ${a.cc.join(", ")}` : ""}`,
+                          error: a.errorSummary,
+                        }))}
+                      />
                     </div>
-                    {log.resendBlockedReason ? null : (
+                    {!log.canResend ? null : (
                       <CallFollowUpMailResendButton
                         logId={log.id}
                         merchantName={log.merchantName}
