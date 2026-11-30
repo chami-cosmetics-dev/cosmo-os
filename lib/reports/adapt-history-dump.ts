@@ -33,7 +33,11 @@ export function adaptDumpSourceLabels(
   return { sourceName: "adapt", dataSource: ADAPT_HISTORY_DATA_SOURCE }
 }
 
-export const ADAPT_DUMP_PAGE_SIZE = 400
+/** One CSV row per invoice. Stays under the ~4.5MB response cap with fewer HTTP pages. */
+export const ADAPT_DUMP_INVOICE_PAGE_SIZE = 2000
+/** Item dumps expand to many CSV rows per invoice, so the page is smaller. */
+export const ADAPT_DUMP_ITEM_PAGE_SIZE = 600
+export const ADAPT_DUMP_PAGE_SIZE = ADAPT_DUMP_INVOICE_PAGE_SIZE
 
 export type AdaptDumpLine = {
   itemCode?: string | null
