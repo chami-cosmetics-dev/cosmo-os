@@ -456,6 +456,32 @@ export async function viewerIdentityForMerchantFilter(
   });
 }
 
+/**
+ * Roster (same list as the Insight "Allocated to" dropdown) with the merchant-role user ids
+ * behind each entry (none for fixed buckets such as DM-General / STAFF SALES / ERROR NUMBER),
+ * plus the stored-label → roster map used to resolve ContactMaster.assignedMerchant.
+ */
+export async function listInsightMerchantRosterWithUsers(companyId: string): Promise<{
+  entries: Array<{ value: string; label: string; userIds: string[] }>;
+  aliasToRoster: Map<string, { value: string; label: string }>;
+}> {
+  const users = await listCompanyMerchantFilterUsers(companyId);
+  const roster = insightMerchantRosterOptionsFromUsers(users);
+  const entries = roster.map((option) => {
+    const group = findAssignedMerchantAliasGroup(option.value);
+    const userIds = users
+      .filter((user) =>
+        group
+          ? aliasGroupForMerchantUser(user)?.value === group.value
+          : !aliasGroupForMerchantUser(user) &&
+            norm(insightMerchantOptionValue(user) ?? "") === norm(option.value)
+      )
+      .map((user) => user.id);
+    return { value: option.value, label: option.label, userIds };
+  });
+  return { entries, aliasToRoster: buildAssignedMerchantAliasMapFromUsers(users) };
+}
+
 export async function listInsightMerchantRosterOptions(
   companyId: string,
   q?: string

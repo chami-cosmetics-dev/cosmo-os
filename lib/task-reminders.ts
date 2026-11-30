@@ -32,6 +32,7 @@ import {
 import { taskReminderHref } from "@/lib/task-reminder-links";
 import { TASK_REMINDER_SLA_MS } from "@/lib/task-reminder-sla";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
+import { listUnresolvedCallFollowUpFailures } from "@/lib/call-follow-up-mail/failures";
 
 export { TASK_REMINDER_SLA_HOURS, TASK_REMINDER_SLA_MS } from "@/lib/task-reminder-sla";
 const REMINDER_LIMIT_PER_CATEGORY = 20;
@@ -53,7 +54,8 @@ export type TaskReminderCategory =
   | "item_creation"
   | "shop_to_main"
   | "discontinued_pending"
-  | "discontinued_shopify_draft";
+  | "discontinued_shopify_draft"
+  | "call_follow_up_mail_failed";
 
 export type TaskReminder = {
   id: string;
@@ -1123,6 +1125,41 @@ async function fetchDiscontinuedItemReminders(
   }
 }
 
+/**
+ * Call Follow-up Mails whose latest attempt failed (cleared by a successful cron retry or Resend).
+ * Users who can open the logs (settings.manage / logs.call_follow_up_mail) go to the Call Follow-up Mail log tab to Resend;
+ * others go to the card on Email Templates.
+ */
+async function fetchCallFollowUpMailFailedReminders(
+  companyId: string,
+  context: PermissionContext,
+  now: Date,
+): Promise<CappedReminders> {
+  try {
+    const failures = await listUnresolvedCallFollowUpFailures(companyId, now);
+    const href =
+      context.permissionKeys.includes("settings.manage") ||
+      context.permissionKeys.includes("logs.call_follow_up_mail")
+      ? "/dashboard/ogf-logs?tab=call-follow-up"
+      : "/dashboard/settings/email-templates";
+    const reminders = failures.slice(0, REMINDER_LIMIT_PER_CATEGORY).map((failure) => ({
+      id: `call_follow_up_mail_failed:${failure.logId}`,
+      category: "call_follow_up_mail_failed" as const,
+      title: `Call Follow-up Mail failed: ${failure.merchantName}`,
+      body: `${failure.purchaseMonth} mail (sending date ${failure.sendingDate}) was not sent${
+        failure.errorSummary ? `: ${failure.errorSummary}` : "."
+      } Resend it from OGF & Daily Sales Logs → Call Follow-up Mail.`,
+      href,
+      waitingHours: waitingHoursSince(failure.failedAt, now),
+      invoiceLabel: failure.merchantName,
+    }));
+    return { reminders, totalCount: failures.length };
+  } catch (err) {
+    console.error("[reminders] call_follow_up_mail_failed", err);
+    return { reminders: [], totalCount: 0 };
+  }
+}
+
 export async function fetchTaskReminders(
   companyId: string,
   context: PermissionContext,
@@ -1231,6 +1268,12 @@ export async function fetchTaskReminders(
     categoryCounts[category] = discontinued.totalCount;
   }
 
+  if (canSeeTaskReminderCategory(context, "call_follow_up_mail_failed")) {
+    const callFollowUp = await fetchCallFollowUpMailFailedReminders(companyId, context, now);
+    reminders.push(...callFollowUp.reminders);
+    categoryCounts.call_follow_up_mail_failed = callFollowUp.totalCount;
+  }
+
   reminders.sort((a, b) => b.waitingHours - a.waitingHours);
 
   const cappedCountCategories = new Set<TaskReminderCategory>([
@@ -1248,6 +1291,7 @@ export async function fetchTaskReminders(
     "item_creation",
     "discontinued_pending",
     "discontinued_shopify_draft",
+    "call_follow_up_mail_failed",
   ]);
 
   for (const reminder of reminders) {

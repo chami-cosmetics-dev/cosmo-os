@@ -11,6 +11,14 @@ import {
 } from "@/lib/stock-health/mail-templates";
 import { ACTIVE_AGAIN_MAIL_TEMPLATE } from "@/lib/discontinued-items/active-again-mail-template";
 import { NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE } from "@/lib/newly-added-review/mail-templates";
+import {
+  CALL_FOLLOW_UP_FIXED_MAIL_TEMPLATE,
+  CALL_FOLLOW_UP_MAIL_TEMPLATE,
+  CALL_FOLLOW_UP_FIXED_FOLLOWUP_MAIL_TEMPLATE,
+  CALL_FOLLOW_UP_FOLLOWUP_MAIL_TEMPLATE,
+  CALL_FOLLOW_UP_SUMMARY_FOLLOWUP_MAIL_TEMPLATE,
+  CALL_FOLLOW_UP_SUMMARY_MAIL_TEMPLATE,
+} from "@/lib/call-follow-up-mail/constants";
 
 export const EMAIL_TEMPLATE_KEY_RE = /^[a-z][a-z0-9_]{1,63}$/;
 
@@ -294,7 +302,10 @@ export const BUILTIN_EMAIL_TEMPLATES: EmailTemplateDefinition[] = [
   // The tables fill the {{…Html}} placeholders; no recipients until someone adds them.
   // Newly Added Priority Review: first Tuesday of each month (generated parts fill {{…Html}}).
   // Discontinued Items: weekly "active again" mail (day / time set on Item Drafting).
-  ...[STOCK_AVAILABILITY_STATUS_WEEKLY_TEMPLATE, STOCK_HEALTH_WEEKLY_SUMMARY_TEMPLATE, NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE, ACTIVE_AGAIN_MAIL_TEMPLATE].map((t) => ({
+  // Call Follow-up Mail: subject / body here; To / CC per merchant come from its own card.
+  // Call Follow-up Summary: subject / body / To / CC all here (no card fields).
+  // Follow-ups: merchant / fixed use the run's To / CC; the summary follow-up uses its own To / CC here.
+  ...[STOCK_AVAILABILITY_STATUS_WEEKLY_TEMPLATE, STOCK_HEALTH_WEEKLY_SUMMARY_TEMPLATE, NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE, ACTIVE_AGAIN_MAIL_TEMPLATE, CALL_FOLLOW_UP_MAIL_TEMPLATE, CALL_FOLLOW_UP_FIXED_MAIL_TEMPLATE, CALL_FOLLOW_UP_SUMMARY_MAIL_TEMPLATE, CALL_FOLLOW_UP_FOLLOWUP_MAIL_TEMPLATE, CALL_FOLLOW_UP_FIXED_FOLLOWUP_MAIL_TEMPLATE, CALL_FOLLOW_UP_SUMMARY_FOLLOWUP_MAIL_TEMPLATE].map((t) => ({
     ...t,
     recipients: "",
     ccRecipients: "",

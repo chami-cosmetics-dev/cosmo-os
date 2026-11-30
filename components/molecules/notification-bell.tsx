@@ -31,6 +31,11 @@ function notificationHref(item: NotificationItem) {
   if (item.type === "discontinued_pending") {
     return "/dashboard/discontinued-items/item-drafting?tab=purchasing_approval";
   }
+  if (item.type === "call_follow_up_mail_failed") {
+    return item.entityType === "CallFollowUpMailLog"
+      ? "/dashboard/ogf-logs?tab=call-follow-up"
+      : "/dashboard/settings/email-templates";
+  }
   if (item.type === "discontinued_active_again_mail_failed") {
     return "/dashboard/settings/email-templates";
   }

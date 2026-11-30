@@ -84,6 +84,16 @@ const DEFAULT_PERMISSIONS = [
     description: "View and edit email notification templates",
   },
   {
+    key: "settings.call_follow_up_mail",
+    description:
+      "View and edit the Call Follow-up Mail only (Email Templates page shows just that card)",
+  },
+  {
+    key: "logs.call_follow_up_mail",
+    description:
+      "View the Call Follow-up Mail send log and Resend only (OGF & Daily Sales Logs shows just that tab)",
+  },
+  {
     key: "settings.sms_portal",
     description: "View and edit SMS portal configuration",
   },

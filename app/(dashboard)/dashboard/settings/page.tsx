@@ -30,7 +30,7 @@ export default async function SettingsPage() {
     ? hasPermission(context, "settings.company")
     : false;
   const canManageEmailTemplates = context
-    ? hasPermission(context, "settings.email_templates")
+    ? hasAnyPermission(context, ["settings.email_templates", "settings.call_follow_up_mail"])
     : false;
   const canManageSmsPortal = context
     ? hasPermission(context, "settings.sms_portal")

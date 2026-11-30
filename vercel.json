@@ -58,6 +58,10 @@
       "schedule": "30 3 * * *"
     },
     {
+      "path": "/api/cron/call-follow-up-mail",
+      "schedule": "*/5 * * * *"
+    },
+    {
       "path": "/api/cron/loyalty-eligible-weekly-email",
       "schedule": "30 3 * * 1"
     },

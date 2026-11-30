@@ -120,6 +120,15 @@ export function canSeeTaskReminderCategory(
     return context.permissionKeys.some((key) => key.startsWith("item_creation.")) ||
       context.roleNames.some((role) => role === "admin" || role === "super_admin" || role === "manager");
   }
+  if (category === "call_follow_up_mail_failed") {
+    // Call Follow-up Mail card users (either permission), but never admin / super admin.
+    const isAdmin = context.roleNames.some((role) => role === "admin" || role === "super_admin");
+    return (
+      !isAdmin &&
+      (context.permissionKeys.includes("settings.call_follow_up_mail") ||
+        context.permissionKeys.includes("settings.email_templates"))
+    );
+  }
   if (category === "shop_to_main") {
     return (
       context.roleNames.includes("admin") ||
@@ -151,6 +160,7 @@ const ALL_TASK_REMINDER_CATEGORIES = [
   "shop_to_main",
   "discontinued_pending",
   "discontinued_shopify_draft",
+  "call_follow_up_mail_failed",
 ] as const satisfies readonly TaskReminderCategory[];
 
 export function listVisibleTaskReminderCategories(
