@@ -5,12 +5,14 @@ import { OgfLogsPageClient } from "@/components/organisms/ogf-logs-page-client";
 import {
   clampPage,
   NIGHTLY_LOGS_DEFAULT_LIMIT,
+  toCallFollowUpMailLogDto,
+  type CallFollowUpMailLogDto,
   type DailySalesSmsLogDto,
   type NightlyLogsPagination,
   type OgfEmailLogDto,
 } from "@/lib/nightly-logs";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/rbac";
+import { hasPermission, requireAnyPermission } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
 
@@ -70,17 +72,53 @@ async function loadSmsPage(companyId: string): Promise<{
   };
 }
 
-export default async function OgfLogsPage() {
-  const auth = await requirePermission("settings.manage");
+async function loadCallFollowUpPage(companyId: string): Promise<{
+  logs: CallFollowUpMailLogDto[];
+  pagination: NightlyLogsPagination;
+}> {
+  const limit = NIGHTLY_LOGS_DEFAULT_LIMIT;
+  const total = await prisma.callFollowUpMailSendLog.count({ where: { companyId } });
+  const page = clampPage(1, limit, total);
+  const rows = await prisma.callFollowUpMailSendLog.findMany({
+    where: { companyId },
+    orderBy: { createdAt: "desc" },
+    skip: (page - 1) * limit,
+    take: limit,
+  });
+  return { logs: rows.map(toCallFollowUpMailLogDto), pagination: { page, limit, total } };
+}
+
+const LOG_TABS = ["ogf", "sms", "call-follow-up"] as const;
+
+export default async function OgfLogsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const { tab } = await searchParams;
+  const auth = await requireAnyPermission(["settings.manage", "logs.call_follow_up_mail"]);
   if (!auth.ok) {
     if (auth.status === 401) redirect("/login");
     return <PermissionDeniedCard />;
   }
+  // logs.call_follow_up_mail alone: this screen shows only the Call Follow-up Mail tab.
+  const callFollowUpOnly = !hasPermission(auth.context, "settings.manage");
+  const initialTab = callFollowUpOnly
+    ? "call-follow-up"
+    : (LOG_TABS as readonly string[]).includes(tab ?? "")
+      ? (tab as string)
+      : "ogf";
 
   const isOgfConfigured = Boolean(process.env.OGF_LOCATION_ID);
   const companyId = auth.context?.user?.companyId;
 
-  const [ogf, sms] = companyId
+  const emptyCallFollowUp = {
+    logs: [] as CallFollowUpMailLogDto[],
+    pagination: { page: 1, limit: NIGHTLY_LOGS_DEFAULT_LIMIT, total: 0 },
+  };
+  const callFollowUp = companyId ? await loadCallFollowUpPage(companyId) : emptyCallFollowUp;
+
+  const [ogf, sms] = companyId && !callFollowUpOnly
     ? await Promise.all([loadOgfPage(companyId), loadSmsPage(companyId)])
     : [
         {
@@ -108,10 +146,13 @@ export default async function OgfLogsPage() {
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
           Nightly notifications
         </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">OGF &amp; Daily Sales Logs</h1>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
+          {callFollowUpOnly ? "Call Follow-up Mail Logs" : <>OGF &amp; Daily Sales Logs</>}
+        </h1>
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground sm:text-base">
-          Review OGF email and daily sales SMS history in separate tabs. Use Resend on a failed
-          row, or Send for date on the SMS tab when a day was missed.
+          {callFollowUpOnly
+            ? "Review Call Follow-up Mail history. Use Resend on a failed row."
+            : "Review OGF email, daily sales SMS and Call Follow-up Mail history in separate tabs. Use Resend on a failed row, or Send for date on the SMS tab when a day was missed."}
         </p>
       </section>
 
@@ -121,6 +162,10 @@ export default async function OgfLogsPage() {
         ogfPagination={ogf.pagination}
         smsLogs={sms.logs}
         smsPagination={sms.pagination}
+        callFollowUpLogs={callFollowUp.logs}
+        callFollowUpPagination={callFollowUp.pagination}
+        initialTab={initialTab}
+        callFollowUpOnly={callFollowUpOnly}
       />
     </div>
   );

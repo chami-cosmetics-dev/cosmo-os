@@ -35,7 +35,7 @@ export function LogSourcePill({
   className?: string;
 }) {
   const tone =
-    source === "manual" || source === "preview_test"
+    source === "manual" || source === "preview_test" || source === "resend"
       ? "bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200"
       : "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300";
 

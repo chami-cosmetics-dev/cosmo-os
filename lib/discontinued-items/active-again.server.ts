@@ -18,9 +18,8 @@ import {
 } from "@/lib/discontinued-items/notifications";
 import { clearTestDataIfLive } from "@/lib/discontinued-items/purchasing-approval.server";
 import {
-  fetchProductStatuses,
-  handlesBySku,
   shopifyStoreHandle,
+  syncedProductsBySku,
 } from "@/lib/discontinued-items/verification.server";
 import { parseEmailAddressList, renderEmailTemplatePlaceholders } from "@/lib/email-templates/render";
 import { formatAppDateTime, formatAppIsoDate } from "@/lib/format-datetime";
@@ -77,9 +76,10 @@ async function mailCompanyId(): Promise<string | null> {
 }
 
 /**
- * READ-ONLY detection: done items (drafted + verified pass) whose Shopify product is Active again
- * → made_active_again = yes, active_date = now. Items already flagged are never checked again.
- * Throws when Shopify cannot be read (nothing is flagged; the run is retried).
+ * READ-ONLY detection: done items (drafted + verified pass, incl. already drafted in Shopify)
+ * whose synced Shopify product status (matched by SKU) is Active again → made_active_again = yes,
+ * active_date = now. Items already flagged are never checked again. Throws when no Shopify store
+ * is set (nothing is flagged; the run is retried).
  */
 export async function detectActiveAgain(now: Date = new Date()): Promise<number> {
   const items = await prisma.discontinuedItem.findMany({
@@ -89,14 +89,13 @@ export async function detectActiveAgain(now: Date = new Date()): Promise<number>
   if (items.length === 0) return 0;
   const store = await shopifyStoreHandle();
   if (!store) throw new Error("No Shopify store is set on the company locations.");
-  const handles = await handlesBySku(items.map((i) => i.sku));
-  const statuses = await fetchProductStatuses(store, [...new Set(handles.values())]);
+  const products = await syncedProductsBySku(
+    store,
+    items.map((i) => i.sku),
+  );
 
   const activeIds = items
-    .filter((item) => {
-      const handle = handles.get(skuKey(item.sku));
-      return handle != null && statuses.get(handle)?.toUpperCase() === "ACTIVE";
-    })
+    .filter((item) => products.get(skuKey(item.sku))?.status === "ACTIVE")
     .map((item) => item.id);
   if (activeIds.length === 0) return 0;
   const flagged = await prisma.discontinuedItem.updateMany({

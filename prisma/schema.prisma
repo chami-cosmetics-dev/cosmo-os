@@ -85,6 +85,9 @@ model Company {
   dailySalesSmsSendLogs           DailySalesSmsSendLog[]
   erpSyncFailureEmailConfig       ErpSyncFailureEmailConfig?
   erpSyncFailureEmailSendLogs     ErpSyncFailureEmailSendLog[]
+  callFollowUpMailConfig          CallFollowUpMailConfig?
+  callFollowUpMailSendLogs        CallFollowUpMailSendLog[]
+  callFollowUpMailRuns            CallFollowUpMailRun[]
   receivableEmailSendLogs         ReceivableEmailSendLog[]
   grnPendingEmailConfig           GrnPendingEmailConfig?
   grnPendingEmailSendLogs         GrnPendingEmailSendLog[]
@@ -2188,6 +2191,93 @@ model ErpSyncFailureEmailSendLog {
 
   @@index([companyId, createdAt(sort: Desc)])
   @@index([companyId, reportDate, status])
+}
+
+/// Call Follow-up Mail (Settings → Email Templates card). Subject / body come from the
+/// built-in Email Template "call_follow_up_mail"; To / CC / dates live here.
+model CallFollowUpMailConfig {
+  id             String   @id @default(cuid())
+  companyId      String   @unique
+  enabled        Boolean  @default(false)
+  /// Asia/Colombo calendar day (YYYY-MM-DD) the mails go out. Set manually each time.
+  sendingDate    String?
+  /// Last purchase month (YYYY-MM). Set manually each time.
+  purchaseMonth  String?
+  /// { [roster merchant value]: email } — blank / missing = that merchant gets no mail.
+  merchantEmails Json     @default("{}")
+  ccOnline       String   @default("")
+  ccShop         String   @default("")
+  /// ERROR NUMBER, not-allocated and unlisted-merchant numbers go here in one mail (To).
+  fixedEmail     String   @default("")
+  /// CC of the fixed-email mail.
+  fixedCc        String   @default("")
+  /// Asia/Colombo time of day (HH:mm) the mails go out on the Sending date.
+  sendTime       String?
+  /// Cron run lock so overlapping runs never send the same merchant twice.
+  runLockedUntil DateTime?
+  /// "Send follow-up mail" — saved with each run when the run is first calculated.
+  followUpEnabled Boolean @default(false)
+  /// Follow-up goes out this many days after the run's earliest successful send.
+  followUpDays   Int      @default(14)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+/// One row per scheduled merchant mail attempt. Read by the future send-log screen.
+model CallFollowUpMailSendLog {
+  id            String   @id @default(cuid())
+  companyId     String
+  sendingDate   String
+  purchaseMonth String
+  /// Roster merchant value, or "__fixed__" for the fixed-email mail.
+  merchantKey   String
+  merchantLabel String
+  /// online | shop | fixed
+  merchantGroup String
+  status        String
+  source        String   @default("cron")
+  toEmail       String?
+  ccEmails      Json     @default("[]")
+  subject       String?
+  summaryJson   Json?
+  errorSummary  String?
+  /// CallFollowUpMailRun this mail belongs to (null for rows logged before runs existed).
+  runId         String?
+  /// first | followup
+  mailKind      String   @default("first")
+  createdAt     DateTime @default(now())
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt(sort: Desc)])
+  @@index([companyId, sendingDate, purchaseMonth, merchantKey, status])
+  @@index([runId, mailKind])
+}
+
+/// One scheduled Call Follow-up Mail run (company + Sending date + month), saved when first
+/// calculated: follow-up setting, recipients and first-mail counts. Later card changes never touch it.
+model CallFollowUpMailRun {
+  id                  String    @id @default(cuid())
+  companyId           String
+  sendingDate         String
+  purchaseMonth       String
+  followUpEnabled     Boolean
+  followUpDays        Int
+  /// HH:mm (Asia/Colombo) — the follow-up goes out from this time on its date.
+  sendTime            String
+  /// Recipients + first-mail counts per merchant (see lib/call-follow-up-mail/runs.ts).
+  snapshotJson        Json
+  /// YYYY-MM-DD of the earliest successful send of the run (cron or Resend).
+  firstSentDate       String?
+  /// Set when every follow-up mail of the run is sent or gave up.
+  followUpDoneAt      DateTime?
+  followUpLockedUntil DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  company             Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, sendingDate, purchaseMonth])
+  @@index([followUpEnabled, followUpDoneAt])
 }
 
 model ReceivableEmailSendLog {

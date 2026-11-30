@@ -176,7 +176,9 @@ export function AppSidebar({
     hasOutlet;
   const canViewCompanySettings = hasSidebarPermission("settings.company");
   const canViewSuppliersSettings = hasSidebarPermission("settings.suppliers");
-  const canViewEmailTemplates = hasSidebarPermission("settings.email_templates");
+  const canViewEmailTemplates =
+    hasSidebarPermission("settings.email_templates") ||
+    hasSidebarPermission("settings.call_follow_up_mail");
   const canViewSmsSettings = hasSidebarPermission("settings.sms_portal");
   const canViewFulfillmentSettings = hasSidebarPermission("settings.fulfillment");
   const canViewContactAllocationSettings = hasSidebarPermission(
@@ -197,6 +199,7 @@ export function AppSidebar({
     hasSidebarPermission(REPORT_DUMP_PERMISSIONS.utilityInvoice90) ||
     hasSidebarPermission(REPORT_DUMP_PERMISSIONS.utilityInvoiceItem90);
   const canViewAudit = canViewUsers;
+  const canViewCallFollowUpLogs = hasSidebarPermission("logs.call_follow_up_mail");
   const canViewComplaints =
     hasSidebarPermission("complaints.create") ||
     hasSidebarPermission("complaints.read") ||
@@ -549,7 +552,7 @@ export function AppSidebar({
             </SidebarGroupContent>
           </SidebarGroup>
         )}
-        {(canViewReports || canViewUtilityDumps || canViewAudit || canViewFailedWebhooks || canViewStockComparer) && (
+        {(canViewReports || canViewUtilityDumps || canViewAudit || canViewFailedWebhooks || canViewStockComparer || canViewCallFollowUpLogs) && (
           <SidebarGroup>
             <SidebarGroupLabel>Reports</SidebarGroupLabel>
             <SidebarGroupContent>
@@ -638,6 +641,14 @@ export function AppSidebar({
                   href="/dashboard/ogf-logs"
                   icon={SendHorizonal}
                   label="OGF & Sales Logs"
+                  isActive={pathname === "/dashboard/ogf-logs"}
+                />
+              )}
+              {canViewCallFollowUpLogs && !(canViewAudit && hasOgf) && (
+                <NavItem
+                  href="/dashboard/ogf-logs?tab=call-follow-up"
+                  icon={SendHorizonal}
+                  label="Call Follow-up Mail Logs"
                   isActive={pathname === "/dashboard/ogf-logs"}
                 />
               )}

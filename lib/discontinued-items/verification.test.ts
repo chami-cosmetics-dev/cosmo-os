@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  handlesQuery,
-  verdictOfShopifyStatus,
-} from "@/lib/discontinued-items/verification";
+import { verdictOfShopifyStatus } from "@/lib/discontinued-items/verification";
 
 describe("verdictOfShopifyStatus", () => {
   it("Draft passes; Active and Archived fail; anything else is not decided", () => {
@@ -13,11 +10,5 @@ describe("verdictOfShopifyStatus", () => {
     expect(verdictOfShopifyStatus("active")).toBe("FAIL");
     expect(verdictOfShopifyStatus(null)).toBeNull();
     expect(verdictOfShopifyStatus("UNLISTED")).toBeNull();
-  });
-});
-
-describe("handlesQuery", () => {
-  it("ORs quoted handles and strips quotes", () => {
-    expect(handlesQuery(["a-b", 'c"d'])).toBe('handle:"a-b" OR handle:"cd"');
   });
 });

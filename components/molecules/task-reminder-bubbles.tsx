@@ -52,6 +52,7 @@ const CATEGORY_ORDER = [
   "citypak_delivery_failed",
   "discontinued_pending",
   "discontinued_shopify_draft",
+  "call_follow_up_mail_failed",
 ] as const;
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -73,6 +74,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   citypak_delivery_failed: "City Pack Delivery Failed",
   discontinued_pending: "Discontinued items pending",
   discontinued_shopify_draft: "Discontinued items to draft on Shopify",
+  call_follow_up_mail_failed: "Call Follow-up Mails failed",
 };
 
 const CATEGORY_NODE_LABELS: Record<string, string> = {
@@ -94,6 +96,7 @@ const CATEGORY_NODE_LABELS: Record<string, string> = {
   citypak_delivery_failed: "City Pack failed",
   discontinued_pending: "Discontinued pending",
   discontinued_shopify_draft: "Shopify draft",
+  call_follow_up_mail_failed: "Follow-up mail failed",
 };
 
 function groupReminders(reminders: TaskReminder[]) {
