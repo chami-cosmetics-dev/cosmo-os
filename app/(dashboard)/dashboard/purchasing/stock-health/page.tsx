@@ -11,9 +11,5 @@ export default async function StockHealthPage() {
   if (!context?.user) redirect("/login");
   if (!hasPermission(context, "purchasing.stock_health.read")) return <PermissionDeniedCard />;
 
-  return (
-    <StockHealthPanel
-      canManageExcludedSkus={hasPermission(context, "purchasing.stock_health.manage")}
-    />
-  );
+  return <StockHealthPanel />;
 }

@@ -3813,7 +3813,7 @@ model StockHealthSummaryMail {
   mailDate   String
   /// weekly (mail 1, Weekly Summary) | rop (mail 2, ROP Status).
   part       String
-  /// sending | sent | failed (only a failed send is tried again).
+  /// sending | sent | failed (only a failed send is tried again). Latest attempt's outcome.
   status     String
   /// Comma-separated recipients the mail went to.
   recipients String
@@ -3821,8 +3821,30 @@ model StockHealthSummaryMail {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
   company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  attempts   StockHealthSummaryMailAttempt[]
 
   @@unique([companyId, mailDate, part])
+}
+
+/// Every send attempt of a StockHealthSummaryMail (scheduled send, then each Resend), shown as
+/// its history on OGF & Sales Logs → Stock Health Mails. Rows logged before this existed have none.
+model StockHealthSummaryMailAttempt {
+  id          String                 @id @default(cuid())
+  mailId      String
+  /// sent | failed
+  status      String
+  /// cron | resend
+  source      String
+  /// To / CC used for this attempt.
+  recipients  String
+  /// Why it failed (or, for a sent attempt, e.g. "sent without Excel attachments").
+  error       String?
+  /// Who clicked Resend; null for the scheduled send.
+  triggeredBy String?
+  createdAt   DateTime               @default(now())
+  mail        StockHealthSummaryMail @relation(fields: [mailId], references: [id], onDelete: Cascade)
+
+  @@index([mailId, createdAt])
 }
 
 /// Common SKUs left out of Stock Health (gift vouchers, ERP test items). Edited on the screen.

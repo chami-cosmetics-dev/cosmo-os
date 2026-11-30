@@ -1,16 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { loadCallFollowUpMailLogPage } from "@/lib/call-follow-up-mail/log-groups";
 import {
-  callFollowUpLogWhere,
   clampPage,
   nightlyLogsQuerySchema,
-  toCallFollowUpMailLogDto,
   type DailySalesSmsLogDto,
   type NightlyLogsPagination,
   type OgfEmailLogDto,
 } from "@/lib/nightly-logs";
 import { prisma } from "@/lib/prisma";
 import { hasPermission, requireAnyPermission } from "@/lib/rbac";
+import { loadStockHealthMailLogPage } from "@/lib/stock-health/mail-logs";
 
 export async function GET(request: NextRequest) {
   const auth = await requireAnyPermission(["settings.manage", "logs.call_follow_up_mail"]);
@@ -44,17 +44,14 @@ export async function GET(request: NextRequest) {
   let page = parsed.data.page;
 
   if (kind === "call_follow_up") {
-    const where = callFollowUpLogWhere(companyId, parsed.data.type);
-    const total = await prisma.callFollowUpMailSendLog.count({ where });
-    page = clampPage(page, limit, total);
-    const rows = await prisma.callFollowUpMailSendLog.findMany({
-      where,
-      orderBy: { createdAt: "desc" },
-      skip: (page - 1) * limit,
-      take: limit,
-    });
-    const pagination: NightlyLogsPagination = { page, limit, total };
-    return NextResponse.json({ kind, logs: rows.map(toCallFollowUpMailLogDto), pagination });
+    // One entry per mail, with its attempt history (cron tries + Resends).
+    const { logs, pagination } = await loadCallFollowUpMailLogPage(companyId, parsed.data.type, page, limit);
+    return NextResponse.json({ kind, logs, pagination });
+  }
+
+  if (kind === "stock_health") {
+    const { logs, pagination } = await loadStockHealthMailLogPage(companyId, page, limit);
+    return NextResponse.json({ kind, logs, pagination });
   }
 
   if (kind === "sms") {

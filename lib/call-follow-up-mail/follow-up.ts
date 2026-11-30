@@ -40,6 +40,7 @@ import {
 } from "@/lib/call-follow-up-mail/mail-html";
 import {
   blockCallFollowUpLogResend,
+  logCallFollowUpResendFailure,
   getCallFollowUpRun,
   parseCallFollowUpRunSnapshot,
   type CallFollowUpRunRow,
@@ -561,12 +562,7 @@ export async function resendCallFollowUpFollowUpFromLog(input: {
   });
 
   if (log.merchantKey === CALL_FOLLOW_UP_SUMMARY_KEY) {
-    if (data.templates.summary.to.length === 0) {
-      return {
-        ok: false,
-        error: "Call Follow-up Summary - Follow-up has no To — set it on Settings → Email Templates.",
-      };
-    }
+    // No To: sendAndLogSummaryFollowUpMail logs it as a failed resend, with the reason.
     const sent = await sendAndLogSummaryFollowUpMail({
       companyId: input.companyId,
       runId: run.id,
@@ -577,7 +573,11 @@ export async function resendCallFollowUpFollowUpFromLog(input: {
   }
 
   const recipient = snapshot.recipients.find((r) => r.key === log.merchantKey);
-  if (!recipient) return { ok: false, error: `${log.merchantLabel} is not in this run.` };
+  if (!recipient) {
+    const error = `${log.merchantLabel} is not in this run.`;
+    await logCallFollowUpResendFailure(input.logId, error);
+    return { ok: false, error };
+  }
   // To / CC from the card as it is now, so a corrected address takes effect.
   const [config, { merchants }] = await Promise.all([
     getCallFollowUpMailConfig(input.companyId),
@@ -585,7 +585,9 @@ export async function resendCallFollowUpFollowUpFromLog(input: {
   ]);
   const current = callFollowUpCardRecipients(config, merchants).find((r) => r.key === recipient.key);
   if (!current || current.to.length === 0) {
-    return { ok: false, error: `${recipient.name} has no email on the Call Follow-up Mail card.` };
+    const error = `${recipient.name} has no email on the Call Follow-up Mail card.`;
+    await logCallFollowUpResendFailure(input.logId, error);
+    return { ok: false, error };
   }
   if (!hasFollowUpCustomers(data, recipient)) {
     const reason = callFollowUpResendBlockedMessage(recipient.group);

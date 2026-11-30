@@ -30,7 +30,7 @@ export function CallFollowUpMailResendButton({
       });
       const data = (await res.json().catch(() => ({}))) as { ok?: boolean; message?: string };
       if (res.ok && data.ok) notify.success(successMessage ?? `Mail resent to ${merchantName}`);
-      else notify.error(data.message ?? "Failed to resend mail");
+      else notify.error(`Resend failed — ${data.message ?? "the mail was not sent"}`);
       onDone?.();
     } catch {
       notify.error("Network error — could not resend mail");
