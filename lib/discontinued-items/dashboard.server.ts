@@ -1,6 +1,8 @@
 import "server-only";
 
 import { completeAlreadyDraftedItemsSafely } from "@/lib/discontinued-items/already-drafted.server";
+import { closeExcludedDraftItemsSafely } from "@/lib/discontinued-items/excluded-close.server";
+import { EXCLUDED_SKU_CLOSED_BY } from "@/lib/discontinued-items/excluded-close";
 import { ALREADY_DRAFTED_BY } from "@/lib/discontinued-items/already-drafted";
 import type { ItemDraftingDashboardData } from "@/lib/discontinued-items/dashboard";
 import { summarize } from "@/lib/discontinued-items/dashboard-summary";
@@ -22,6 +24,7 @@ export async function loadItemDraftingDashboard(
   // Also creates any new rows, so the dashboard and Purchasing Approval list the same items.
   const approval = await loadPurchasingApproval(companyId, { refresh: Boolean(options.refresh) });
   // Approved items already Draft in Shopify are completed before counting.
+  await closeExcludedDraftItemsSafely({ companyId });
   await completeAlreadyDraftedItemsSafely();
   const [live, ropBySku, saved] = await Promise.all([
     getLiveStockHealthData(companyId),
@@ -57,6 +60,7 @@ export async function loadItemDraftingDashboard(
       madeActiveAgain: s.madeActiveAgain,
       checkFailed: Boolean(s.draftClickedDate) && s.draftAttempts[0]?.result === "CHECK_FAILED",
       alreadyDrafted: s.draftClickedBy === ALREADY_DRAFTED_BY,
+      closedExcluded: s.draftClickedBy === EXCLUDED_SKU_CLOSED_BY,
     })),
   );
 

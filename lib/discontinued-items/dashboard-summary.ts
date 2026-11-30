@@ -18,10 +18,18 @@ export type SummaryInput = {
   checkFailed: boolean;
   /** Completed by the system: Shopify already showed Draft at approval ("Already drafted in Shopify"). */
   alreadyDrafted?: boolean;
+  /** Closed by the system, not drafted: the SKU is on the Excluded SKUs list. */
+  closedExcluded?: boolean;
 };
 
 export type PurchasingSegment = "waiting" | "pending" | "approved" | "notOnWebsite";
-export type ShopifySegment = "awaitingDraft" | "alreadyDraft" | "awaitingCheck" | "mismatch" | "completed";
+export type ShopifySegment =
+  | "awaitingDraft"
+  | "alreadyDraft"
+  | "awaitingCheck"
+  | "mismatch"
+  | "completed"
+  | "excluded";
 
 /** Shopify Draft groups a Dashboard click can open (Draft column filter). */
 export type ShopifyDraftGroup = "awaitingDraft" | "awaitingCheck" | "mismatch";
@@ -43,7 +51,10 @@ export function segmentsOf(item: SummaryInput): ItemSegments {
   let shopify: ShopifySegment | null = null;
   if (purchasing === "approved") {
     // Already Draft in Shopify at approval: completed by the system, never in the Shopify Draft tab.
-    if (item.stage === "DONE") shopify = item.alreadyDrafted ? "alreadyDraft" : "completed";
+    // On the Excluded SKUs list: closed by the system, not drafted (never checked for Active Again).
+    if (item.stage === "DONE") {
+      shopify = item.closedExcluded ? "excluded" : item.alreadyDrafted ? "alreadyDraft" : "completed";
+    }
     else if (item.draftClicked) shopify = "awaitingCheck";
     else shopify = item.verification === "FAIL" ? "mismatch" : "awaitingDraft";
   }
@@ -76,7 +87,7 @@ export function summarize(items: SummaryInput[]): ItemDraftingSummary {
     purchasing: { waiting: 0, pending: 0, approved: 0, notOnWebsite: 0 },
     pendingErp1Left: 0,
     pendingErp2Left: 0,
-    shopify: { awaitingDraft: 0, alreadyDraft: 0, awaitingCheck: 0, mismatch: 0, completed: 0 },
+    shopify: { awaitingDraft: 0, alreadyDraft: 0, awaitingCheck: 0, mismatch: 0, completed: 0, excluded: 0 },
     checkFailed: 0,
     after: { stillDrafted: 0, activeAgain: 0 },
   };

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Ban,
   CheckCircle2,
   FileSpreadsheet,
   FlaskConical,
@@ -129,6 +130,8 @@ export function ItemDraftingShopifyDraft({
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
+  // Only the rows on the Excluded SKUs list (approved before they were excluded).
+  const [excludedOnly, setExcludedOnly] = useState(false);
   const [links, setLinks] = useState<Record<string, string>>({});
   const [confirm, setConfirm] = useState<ShopifyDraftRow | null>(null);
   const [confirmRemove, setConfirmRemove] = useState(false);
@@ -173,9 +176,12 @@ export function ItemDraftingShopifyDraft({
   const baseRows = useMemo(() => {
     const q = search.trim().toLowerCase();
     return (data?.rows ?? []).filter(
-      (row) => !q || row.sku.toLowerCase().includes(q) || (row.productTitle ?? "").toLowerCase().includes(q),
+      (row) =>
+        (!excludedOnly || row.excludedBy !== null) &&
+        (!q || row.sku.toLowerCase().includes(q) || (row.productTitle ?? "").toLowerCase().includes(q)),
     );
-  }, [data, search]);
+  }, [data, search, excludedOnly]);
+  const excludedCount = useMemo(() => (data?.rows ?? []).filter((row) => row.excludedBy !== null).length, [data]);
 
   const columnValues = useMemo(() => {
     const out = {} as Record<ColumnKey, string[]>;
@@ -346,6 +352,18 @@ export function ItemDraftingShopifyDraft({
         <div className="flex flex-wrap items-center gap-3">
           <CardTitle className="text-lg">Shopify Draft</CardTitle>
           <div className="ml-auto flex flex-wrap items-center gap-2">
+            {excludedCount > 0 || excludedOnly ? (
+              <Button
+                variant={excludedOnly ? "default" : "outline"}
+                size="sm"
+                aria-pressed={excludedOnly}
+                onClick={() => setExcludedOnly((v) => !v)}
+                title="Items on the Excluded SKUs list that were approved before they were excluded"
+              >
+                <Ban className="mr-2 h-4 w-4" aria-hidden />
+                Excluded only ({excludedCount})
+              </Button>
+            ) : null}
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -568,6 +586,15 @@ export function ItemDraftingShopifyDraft({
                             )}
                           >
                             {row.priorityStatus}
+                          </span>
+                        )}
+                        {row.excludedBy && (
+                          <span
+                            className="inline-flex items-center gap-1 rounded-full bg-slate-500/15 px-2 py-0.5 text-[11px] font-semibold text-slate-700 ring-1 ring-inset ring-slate-500/50 dark:text-slate-200"
+                            title={`On the Excluded SKUs list (${row.excludedBy}) — approved before it was excluded`}
+                          >
+                            <Ban className="h-3 w-3" aria-hidden />
+                            Excluded · {row.excludedBy}
                           </span>
                         )}
                         {row.testApproval && (

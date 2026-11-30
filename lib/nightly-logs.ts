@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { CALL_FOLLOW_UP_SUMMARY_GROUP } from "@/lib/call-follow-up-mail/constants";
+import { PURCHASING_MAIL_PARTS } from "@/lib/stock-health/mail-logs-types";
 
 export const NIGHTLY_LOGS_DEFAULT_LIMIT = 20;
 export const NIGHTLY_LOGS_LIMIT_OPTIONS = [10, 20, 50] as const;
@@ -9,6 +10,8 @@ export const nightlyLogsQuerySchema = z.object({
   kind: z.enum(["ogf", "sms", "stock_health", "call_follow_up"]).default("ogf"),
   /** Call Follow-up Mail tab only: all rows, merchant mails or summary mails. */
   type: z.enum(["all", "merchant", "summary", "followup", "followup_summary"]).default("all"),
+  /** Stock Mails tab only: every mail, or one of them. */
+  mail: z.enum(["all", ...PURCHASING_MAIL_PARTS]).default("all"),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce
     .number()
