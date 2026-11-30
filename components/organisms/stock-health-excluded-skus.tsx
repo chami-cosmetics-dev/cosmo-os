@@ -80,8 +80,8 @@ export function StockHealthExcludedSkusCard({
   onChange,
 }: {
   canManage: boolean;
-  /** Called after the list changes, so the tables can reload. */
-  onChange: () => void;
+  /** Called after the list changes. */
+  onChange?: () => void;
 }) {
   const [skus, setSkus] = useState<StockHealthExcludedSkuDto[] | null>(null);
   const [input, setInput] = useState("");
@@ -133,7 +133,7 @@ export function StockHealthExcludedSkusCard({
           ? `Excluded ${added} SKU${added === 1 ? "" : "s"}.`
           : `Excluded ${added} new SKU${added === 1 ? "" : "s"} (${entered.length - added} already excluded).`,
       );
-      if (added > 0) onChange();
+      if (added > 0) onChange?.();
     } catch (error) {
       notify.error(
         error instanceof Error ? error.message : "Failed to exclude SKUs",
@@ -157,7 +157,7 @@ export function StockHealthExcludedSkusCard({
             ? `${s.sku} is counted again (an exception to ${s.rule}).`
             : `${s.sku} is counted again.`,
       );
-      onChange();
+      onChange?.();
     } catch (error) {
       notify.error(
         error instanceof Error ? error.message : "Failed to remove SKU",
@@ -177,7 +177,7 @@ export function StockHealthExcludedSkusCard({
         body: JSON.stringify({ skus: [sku] }),
       });
       notify.success(`${sku} is excluded again.`);
-      onChange();
+      onChange?.();
     } catch (error) {
       notify.error(
         error instanceof Error ? error.message : "Failed to exclude SKU",
@@ -212,8 +212,7 @@ export function StockHealthExcludedSkusCard({
         <div className="max-w-4xl space-y-1.5">
           <CardTitle className="text-base">Excluded SKUs</CardTitle>
           <p className="text-xs text-muted-foreground">
-            Common SKUs left out of every Stock Health table (e.g. gift
-            vouchers, ERP test items). Enter the Common SKU — e.g.{" "}
+            Common SKUs to leave out (e.g. gift vouchers, ERP test items). Enter the Common SKU — e.g.{" "}
             <span className="font-mono">ABC</span>, not{" "}
             <span className="font-mono">ABC_1</span>. End with{" "}
             <span className="font-mono">*</span> to exclude everything starting

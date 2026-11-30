@@ -12,6 +12,7 @@ import {
   skuKey,
   stockHealthSkipReason,
 } from "@/lib/stock-health/calc";
+import { canReadExcludedSkus } from "@/lib/stock-health/excluded-skus-access";
 import { loadStockHealthRopData } from "@/lib/stock-health/rop-status";
 
 export const dynamic = "force-dynamic";
@@ -58,7 +59,7 @@ function addSheet(
 export async function GET() {
   const auth = await requireUserContext();
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
-  if (!hasPermission(auth.context, "purchasing.stock_health.read")) {
+  if (!canReadExcludedSkus((key) => hasPermission(auth.context, key))) {
     return NextResponse.json({ error: "Permission denied" }, { status: 403 });
   }
   const companyId = auth.user.companyId;

@@ -17,8 +17,14 @@ import { prisma } from "@/lib/prisma";
 import { resolveErpSlots } from "@/lib/product-items/erp-priority-sync";
 import { addMonths } from "@/lib/sales-budget/budget-month";
 import { getSalesBudgetSalesData } from "@/lib/sales-budget/sales-data";
-import { isZeroStock, skuKey, stockHealthStatusOf } from "@/lib/stock-health/calc";
-import { getLiveStockHealthData } from "@/lib/stock-health/weekly-summary";
+import {
+  commonSkuOf,
+  isExcludedSku,
+  isZeroStock,
+  skuKey,
+  stockHealthStatusOf,
+} from "@/lib/stock-health/calc";
+import { getLiveStockHealthData, loadExcludedSkus } from "@/lib/stock-health/weekly-summary";
 
 /**
  * Live (real ERP disabling) on the production deployment; test mode (dry run) everywhere else —
@@ -151,7 +157,8 @@ export async function clearTestDataIfLive(): Promise<void> {
 /**
  * Purchasing Approval list: every variant SKU whose ERP Product Priority is Discontinue and
  * whose stock (every warehouse, every ERP) is 0 — from Stock Health's live ERP data, per
- * variant SKU (not grouped by Common SKU).
+ * variant SKU (not grouped by Common SKU). Variants whose Common SKU is on the Excluded SKUs
+ * list (shared by Stock Health and Item Drafting) are left out.
  *
  * The first load of a SKU creates its row; later loads never duplicate it. Rows nobody has
  * clicked yet get their name / priority / Max Sale Qty / Present in refreshed; once a button
@@ -168,6 +175,8 @@ export async function loadPurchasingApproval(
     getLiveStockHealthData(companyId, options),
     getSalesBudgetSalesData(companyId),
   ]);
+  // After the ERP load, so prefix rules (`BU0*`) list the Common SKUs they catch.
+  const excluded = await loadExcludedSkus(companyId);
 
   // Max Sale Qty: Sales Budget's Highest Sale Qty rule (best single completed month, all
   // channels) over the last MAX_SALE_MONTHS completed months — the current month is excluded.
@@ -179,6 +188,7 @@ export async function loadPurchasingApproval(
   for (const item of live.items) {
     if (stockHealthStatusOf(item.priority) !== "Discontinue") continue;
     if (!isZeroStock(live.stockBySku.get(skuKey(item.sku)) ?? 0)) continue;
+    if (isExcludedSku(commonSkuOf(item), excluded)) continue;
     const presentIn = presenceOf(Boolean(item.inErp1), Boolean(item.inErp2));
     if (!presentIn) continue;
     candidates.set(skuKey(item.sku), {

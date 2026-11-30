@@ -11,6 +11,7 @@ import {
   skuKey,
 } from "@/lib/stock-health/calc";
 import type { StockHealthExcludedSkuDto } from "@/lib/stock-health/config";
+import { canManageExcludedSkus, canReadExcludedSkus } from "@/lib/stock-health/excluded-skus-access";
 import { listRuleMatches } from "@/lib/stock-health/weekly-summary";
 
 export const dynamic = "force-dynamic";
@@ -32,12 +33,14 @@ const addBodySchema = z.object({
     .max(500),
 });
 
-async function authorize(permission: string) {
+/** read: Stock Health or Item Drafting users; manage: their managers (the list is shared). */
+async function authorize(access: "read" | "manage") {
   const auth = await requireUserContext();
   if (!auth.ok) {
     return { error: NextResponse.json({ error: auth.error }, { status: auth.status }) };
   }
-  if (!hasPermission(auth.context, permission)) {
+  const has = (key: string) => hasPermission(auth.context, key);
+  if (!(access === "read" ? canReadExcludedSkus(has) : canManageExcludedSkus(has))) {
     return { error: NextResponse.json({ error: "Permission denied" }, { status: 403 }) };
   }
   const companyId = auth.user.companyId;
@@ -68,7 +71,7 @@ async function listExcluded(companyId: string): Promise<StockHealthExcludedSkuDt
 }
 
 export async function GET() {
-  const auth = await authorize("purchasing.stock_health.read");
+  const auth = await authorize("read");
   if ("error" in auth) return auth.error;
   return NextResponse.json({ skus: await listExcluded(auth.companyId) });
 }
@@ -79,7 +82,7 @@ export async function GET() {
  * new rule lists.
  */
 export async function POST(request: NextRequest) {
-  const auth = await authorize("purchasing.stock_health.manage");
+  const auth = await authorize("manage");
   if ("error" in auth) return auth.error;
 
   const parsed = addBodySchema.safeParse(await request.json().catch(() => null));
@@ -115,7 +118,7 @@ export async function POST(request: NextRequest) {
  * SKUs it listed (and its exceptions).
  */
 export async function DELETE(request: NextRequest) {
-  const auth = await authorize("purchasing.stock_health.manage");
+  const auth = await authorize("manage");
   if ("error" in auth) return auth.error;
 
   const sku = skuKey(request.nextUrl.searchParams.get("sku") ?? "");

@@ -10,7 +10,7 @@ export const maxDuration = 300;
 
 const bodySchema = z.object({ logId: z.string().trim().min(1).max(64) });
 
-/** OGF & Daily Sales Logs → Call Follow-up Mail tab: send a logged merchant mail again. */
+/** Email Logs → Call Follow-up Mail tab: send a logged merchant mail again. */
 export async function POST(request: NextRequest) {
   const auth = await requireAnyPermission(["settings.manage", "logs.call_follow_up_mail"]);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });

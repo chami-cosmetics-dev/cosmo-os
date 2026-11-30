@@ -6,7 +6,7 @@ export const NIGHTLY_LOGS_DEFAULT_LIMIT = 20;
 export const NIGHTLY_LOGS_LIMIT_OPTIONS = [10, 20, 50] as const;
 
 export const nightlyLogsQuerySchema = z.object({
-  kind: z.enum(["ogf", "sms", "call_follow_up"]).default("ogf"),
+  kind: z.enum(["ogf", "sms", "stock_health", "call_follow_up"]).default("ogf"),
   /** Call Follow-up Mail tab only: all rows, merchant mails or summary mails. */
   type: z.enum(["all", "merchant", "summary", "followup", "followup_summary"]).default("all"),
   page: z.coerce.number().int().min(1).default(1),
@@ -92,6 +92,24 @@ export type CallFollowUpMailLogDto = {
   errorSummary: string | null;
   /** Resend refused for good (e.g. no customers any more): shown on the row, no Resend button. */
   resendBlockedReason: string | null;
+  /**
+   * One entry per mail: this row is its latest attempt; `attempts` is every send of it (cron
+   * tries + Resends), oldest first. Filled by the grouped log loader; [] for a single row.
+   */
+  attempts: CallFollowUpMailAttemptDto[];
+  /** Latest attempt failed (and Resend is not blocked). A sent mail is read-only. */
+  canResend: boolean;
+};
+
+export type CallFollowUpMailAttemptDto = {
+  id: string;
+  status: string;
+  /** cron | resend */
+  source: string;
+  createdAt: string;
+  to: string | null;
+  cc: string[];
+  errorSummary: string | null;
 };
 
 type CallFollowUpMailLogRow = {
@@ -145,5 +163,7 @@ export function toCallFollowUpMailLogDto(row: CallFollowUpMailLogRow): CallFollo
       typeof summary.resendBlockedReason === "string" && summary.resendBlockedReason.trim()
         ? summary.resendBlockedReason
         : null,
+    attempts: [],
+    canResend: false,
   };
 }

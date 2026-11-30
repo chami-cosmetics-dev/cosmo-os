@@ -5,8 +5,6 @@ import { OgfLogsPageClient } from "@/components/organisms/ogf-logs-page-client";
 import {
   clampPage,
   NIGHTLY_LOGS_DEFAULT_LIMIT,
-  toCallFollowUpMailLogDto,
-  type CallFollowUpMailLogDto,
   type DailySalesSmsLogDto,
   type NightlyLogsPagination,
   type OgfEmailLogDto,
@@ -72,23 +70,9 @@ async function loadSmsPage(companyId: string): Promise<{
   };
 }
 
-async function loadCallFollowUpPage(companyId: string): Promise<{
-  logs: CallFollowUpMailLogDto[];
-  pagination: NightlyLogsPagination;
-}> {
-  const limit = NIGHTLY_LOGS_DEFAULT_LIMIT;
-  const total = await prisma.callFollowUpMailSendLog.count({ where: { companyId } });
-  const page = clampPage(1, limit, total);
-  const rows = await prisma.callFollowUpMailSendLog.findMany({
-    where: { companyId },
-    orderBy: { createdAt: "desc" },
-    skip: (page - 1) * limit,
-    take: limit,
-  });
-  return { logs: rows.map(toCallFollowUpMailLogDto), pagination: { page, limit, total } };
-}
-
-const LOG_TABS = ["ogf", "sms", "call-follow-up"] as const;
+const LOG_TABS = ["ogf", "sms"] as const;
+/** Tabs that moved to Email Logs: old links (bookmarks, reminders) are sent there. */
+const EMAIL_LOG_TABS = ["stock-health", "call-follow-up"];
 
 export default async function OgfLogsPage({
   searchParams,
@@ -101,41 +85,26 @@ export default async function OgfLogsPage({
     if (auth.status === 401) redirect("/login");
     return <PermissionDeniedCard />;
   }
-  // logs.call_follow_up_mail alone: this screen shows only the Call Follow-up Mail tab.
-  const callFollowUpOnly = !hasPermission(auth.context, "settings.manage");
-  const initialTab = callFollowUpOnly
-    ? "call-follow-up"
-    : (LOG_TABS as readonly string[]).includes(tab ?? "")
-      ? (tab as string)
-      : "ogf";
+  // Call Follow-up Mail / Stock Health Mails now live on Email Logs; logs.call_follow_up_mail
+  // alone sees nothing here.
+  if (EMAIL_LOG_TABS.includes(tab ?? "") || !hasPermission(auth.context, "settings.manage")) {
+    redirect(`/dashboard/email-logs${tab && EMAIL_LOG_TABS.includes(tab) ? `?tab=${tab}` : ""}`);
+  }
+  const initialTab = (LOG_TABS as readonly string[]).includes(tab ?? "") ? (tab as string) : "ogf";
 
   const isOgfConfigured = Boolean(process.env.OGF_LOCATION_ID);
   const companyId = auth.context?.user?.companyId;
 
-  const emptyCallFollowUp = {
-    logs: [] as CallFollowUpMailLogDto[],
-    pagination: { page: 1, limit: NIGHTLY_LOGS_DEFAULT_LIMIT, total: 0 },
-  };
-  const callFollowUp = companyId ? await loadCallFollowUpPage(companyId) : emptyCallFollowUp;
-
-  const [ogf, sms] = companyId && !callFollowUpOnly
+  const [ogf, sms] = companyId
     ? await Promise.all([loadOgfPage(companyId), loadSmsPage(companyId)])
     : [
         {
           logs: [] as OgfEmailLogDto[],
-          pagination: {
-            page: 1,
-            limit: NIGHTLY_LOGS_DEFAULT_LIMIT,
-            total: 0,
-          },
+          pagination: { page: 1, limit: NIGHTLY_LOGS_DEFAULT_LIMIT, total: 0 },
         },
         {
           logs: [] as DailySalesSmsLogDto[],
-          pagination: {
-            page: 1,
-            limit: NIGHTLY_LOGS_DEFAULT_LIMIT,
-            total: 0,
-          },
+          pagination: { page: 1, limit: NIGHTLY_LOGS_DEFAULT_LIMIT, total: 0 },
         },
       ];
 
@@ -146,13 +115,10 @@ export default async function OgfLogsPage({
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
           Nightly notifications
         </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          {callFollowUpOnly ? "Call Follow-up Mail Logs" : <>OGF &amp; Daily Sales Logs</>}
-        </h1>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">OGF &amp; Daily Sales Logs</h1>
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground sm:text-base">
-          {callFollowUpOnly
-            ? "Review Call Follow-up Mail history. Use Resend on a failed row."
-            : "Review OGF email, daily sales SMS and Call Follow-up Mail history in separate tabs. Use Resend on a failed row, or Send for date on the SMS tab when a day was missed."}
+          Review OGF email and daily sales SMS history in separate tabs. Use Resend on a failed row, or Send
+          for date on the SMS tab when a day was missed. Stock Health and Call Follow-up mails are on Email Logs.
         </p>
       </section>
 
@@ -162,10 +128,7 @@ export default async function OgfLogsPage({
         ogfPagination={ogf.pagination}
         smsLogs={sms.logs}
         smsPagination={sms.pagination}
-        callFollowUpLogs={callFollowUp.logs}
-        callFollowUpPagination={callFollowUp.pagination}
         initialTab={initialTab}
-        callFollowUpOnly={callFollowUpOnly}
       />
     </div>
   );
