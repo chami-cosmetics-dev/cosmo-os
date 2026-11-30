@@ -90,14 +90,6 @@ async function byNames(cfg: OsfErpCredentials, doctype: string, fields: string[]
   return rows;
 }
 
-async function erpDocument(cfg: OsfErpCredentials, doctype: string, name: string): Promise<ErpRow> {
-  const response = await fetch(`${cfg.baseUrl}/api/resource/${encodeURIComponent(doctype)}/${encodeURIComponent(name)}`, {
-    headers: { Authorization: `token ${cfg.apiKey}:${cfg.apiSecret}`, Accept: "application/json" }, cache: "no-store", signal: AbortSignal.timeout(30000),
-  });
-  if (!response.ok) throw new Error(`${doctype} ${name} ERP request failed (${response.status}): ${(await response.text()).slice(0, 180)}`);
-  return ((await response.json()) as { data: ErpRow }).data;
-}
-
 function dateOnly(value: unknown) { return str(value).slice(0, 10); }
 
 export async function loadInventoryAgeing(
