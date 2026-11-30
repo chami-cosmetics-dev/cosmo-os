@@ -27,6 +27,11 @@ export type StockHealthItem = {
   createdOn?: string | null;
   /** ERPNext Item "Created By" of that same Created On: an ERP user, or "Guest". */
   createdBy?: string | null;
+  /**
+   * Every item of this item's Common SKU is disabled in every ERP it is on (ERP1 and/or ERP2),
+   * so the whole Common SKU is left out (`markErpDisabledCommonSkus`). Omitted = false.
+   */
+  commonSkuErpDisabled?: boolean;
 };
 
 const UNGROUPED_BRANDS = new Set(
@@ -122,6 +127,7 @@ export function stockHealthSkipReason(
   const key = commonSkuOf(item);
   if (!key) return "No Common SKU";
   if (isExcludedSku(key, excluded)) return "Excluded SKU";
+  if (item.commonSkuErpDisabled) return "Disabled in ERP";
   if (item.siteStatus?.trim().toLowerCase() === "draft" && stock <= 0) {
     return "Draft on website (no stock)";
   }
@@ -129,14 +135,29 @@ export function stockHealthSkipReason(
 }
 
 /**
+ * Sets `commonSkuErpDisabled` on every item whose Common SKU has only ERP-disabled items.
+ * `isDisabled(item)`: disabled in every ERP the item is on. A Common SKU with at least one
+ * enabled item stays in (its disabled items too).
+ */
+export function markErpDisabledCommonSkus(
+  items: StockHealthItem[],
+  isDisabled: (item: StockHealthItem) => boolean,
+): StockHealthItem[] {
+  const enabledCommonSkus = new Set<string>();
+  for (const item of items) if (!isDisabled(item)) enabledCommonSkus.add(commonSkuOf(item));
+  return items.map((item) => ({ ...item, commonSkuErpDisabled: !enabledCommonSkus.has(commonSkuOf(item)) }));
+}
+
+/**
  * Why a Common SKU that was counted before is not counted now (Discontinue tracking):
  * - `excluded`: on the Excluded SKUs list (or matched by a prefix rule).
+ * - `erp_disabled`: all its items are disabled in the ERP (ERP1 and ERP2).
  * - `draft_no_stock`: all its variants are website drafts with no stock.
  * - `regrouped`: its items are still in the ERP but now fall under another Common SKU
  *   (e.g. the brand changed to / from Golden Rose, whose SKUs are not cut).
  * - `not_in_erp`: no ERP item has this SKU any more (deleted, or the item code renamed).
  */
-export type NotCountedReason = "excluded" | "draft_no_stock" | "regrouped" | "not_in_erp";
+export type NotCountedReason = "excluded" | "erp_disabled" | "draft_no_stock" | "regrouped" | "not_in_erp";
 
 export function notCountedReasonOf(
   commonSku: string,
@@ -154,6 +175,7 @@ export function notCountedReasonOf(
     return stillInErp ? "regrouped" : "not_in_erp";
   }
   if (isExcludedSku(key, excluded)) return "excluded";
+  if (variants.some((v) => v.commonSkuErpDisabled)) return "erp_disabled";
   return "draft_no_stock";
 }
 

@@ -3,9 +3,9 @@ import "server-only";
 import { ALREADY_DRAFTED_BY } from "@/lib/discontinued-items/already-drafted";
 import { verdictOfShopifyStatus } from "@/lib/discontinued-items/verification";
 import {
-  fetchProductStatuses,
-  handlesBySku,
   shopifyStoreHandle,
+  syncedProductsBySku,
+  type SyncedShopifyProduct,
 } from "@/lib/discontinued-items/verification.server";
 import { prisma } from "@/lib/prisma";
 import { skuKey } from "@/lib/stock-health/calc";
@@ -13,17 +13,21 @@ import { skuKey } from "@/lib/stock-health/calc";
 export type AlreadyDraftedRunResult = {
   checked: number;
   completed: number;
-  /** Shopify could not be read: the items stay unchecked and are retried on the next run. */
+  /** No Shopify store is set: the items stay unchecked and are retried on the next run. */
   error: string | null;
 };
 
+/** Items completed at the same time (each in its own small transaction). */
+const PARALLEL = 10;
+
 /**
- * Once per approved item (stage Shopify Draft, no Draft click yet): reads Shopify (read-only).
- * A product that is already Draft is completed by the system — Drafted by "Already drafted in
- * Shopify", Drafted date = the Purchasing approval date, no Search Console figures — and leaves
- * the Shopify Draft list (Completed; checked weekly for Active Again like any drafted item).
- * Any other result only stamps the check; the item stays for SEO. Never checked again after
- * that (items drafted by hand later still need the Draft click).
+ * Once per approved item (stage Shopify Draft, no Draft click yet), from the synced Shopify
+ * product status. A product that is already Draft is completed by the system — Drafted by
+ * "Already drafted in Shopify", Drafted date = the Purchasing approval date, no Search Console
+ * figures — and never shows in the Shopify Draft list (checked weekly for Active Again like any
+ * drafted item). Active / Archived only stamps the check: the item stays for SEO and is never
+ * checked again (items drafted by hand later still need the Draft click). No status known (not
+ * on the store) → not stamped, looked at again on the next run.
  */
 export async function completeAlreadyDraftedItems(
   options: { skus?: string[]; now?: Date } = {},
@@ -46,31 +50,26 @@ export async function completeAlreadyDraftedItems(
     result.error = "No Shopify store is set on the company locations.";
     return result;
   }
-  const handles = await handlesBySku(items.map((item) => item.sku));
-  const wanted = [...new Set(items.map((item) => handles.get(skuKey(item.sku))).filter((h): h is string => !!h))];
-  let statuses = new Map<string, string>();
-  if (wanted.length > 0) {
-    try {
-      statuses = await fetchProductStatuses(storeHandle, wanted);
-    } catch (error) {
-      result.error = error instanceof Error ? error.message : "Shopify lookup failed";
-      console.error("[Discontinued Items] Already-drafted Shopify lookup failed:", error);
-      return result;
-    }
-  }
+  const synced = await syncedProductsBySku(
+    storeHandle,
+    items.map((item) => item.sku),
+  );
 
   const now = options.now ?? new Date();
   const notDraft: string[] = [];
+  const drafted: Array<{ item: (typeof items)[number]; product: SyncedShopifyProduct }> = [];
   for (const item of items) {
+    const product = synced.get(skuKey(item.sku));
+    const verdict = verdictOfShopifyStatus(product?.status);
+    if (!product || verdict === null) continue; // not on the store (yet): looked at again next run
     result.checked += 1;
-    const handle = handles.get(skuKey(item.sku)) ?? null;
-    const status = handle ? statuses.get(handle) : undefined;
-    if (verdictOfShopifyStatus(status) !== "PASS") {
-      notDraft.push(item.id);
-      continue;
-    }
+    if (verdict === "PASS") drafted.push({ item, product });
+    else notDraft.push(item.id);
+  }
+
+  const complete = async ({ item, product }: (typeof drafted)[number]) => {
     const draftedDate = item.approvedDate ?? now;
-    const done = await prisma.$transaction(async (tx) => {
+    return prisma.$transaction(async (tx) => {
       // Conditional, so a Draft click or another run at the same moment cannot double up.
       const claim = await tx.discontinuedItem.updateMany({
         where: { id: item.id, stage: "SHOPIFY_DRAFT", draftClickedDate: null, alreadyDraftCheckedAt: null },
@@ -96,15 +95,18 @@ export async function completeAlreadyDraftedItems(
           clickedAt: draftedDate,
           clickedBy: ALREADY_DRAFTED_BY,
           result: "PASS",
-          shopifyStatus: status ?? null,
-          handle,
+          shopifyStatus: product.status,
+          handle: product.handle,
           checkedAt: now,
           checkCount: 1,
         },
       });
       return true;
     });
-    if (done) result.completed += 1;
+  };
+  for (let i = 0; i < drafted.length; i += PARALLEL) {
+    const done = await Promise.all(drafted.slice(i, i + PARALLEL).map(complete));
+    result.completed += done.filter(Boolean).length;
   }
   if (notDraft.length > 0) {
     await prisma.discontinuedItem.updateMany({
