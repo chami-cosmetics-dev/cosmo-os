@@ -51,6 +51,7 @@ export type TaskReminderCategory =
   | "purchasing_rop_threshold"
   | "stock_request_restocked"
   | "item_creation"
+  | "grn_storage_cleanup"
   | "shop_to_main";
 
 export type TaskReminder = {
@@ -1153,6 +1154,54 @@ export async function fetchTaskReminders(
     const itemCreation = await fetchItemCreationReminders(companyId, context, now);
     reminders.push(...itemCreation.reminders);
     categoryCounts.item_creation = itemCreation.totalCount;
+  }
+  if (canSeeTaskReminderCategory(context, "grn_storage_cleanup") && context.userId &&
+      (context.permissionKeys.some((key) => key.startsWith("purchasing.grn_storage.")) ||
+       context.roleNames.includes("admin") || context.roleNames.includes("super_admin"))) {
+    const scope = await prisma.userFinanceScope.findMany({
+      where: { userId: context.userId, companyId }, select: { locationId: true },
+    });
+    const folders = await prisma.grnStorageFolder.findMany({ where: {
+      type: "PI", status: "ACTIVE", scheduledDeleteAt: { gt: now, lte: new Date(now.getTime() + 7 * 86400000) },
+      company: { companyId },
+      ...(scope.length && !context.permissionKeys.includes("purchasing.grn_storage.read_all") &&
+        !context.permissionKeys.includes("purchasing.grn_storage.manage") ?
+        { companyId: { in: scope.map((row) => row.locationId) } } : {}),
+    }, select: { id: true, companyId: true, scheduledDeleteAt: true,
+      company: { select: { erpnextCompany: true } },
+      files: { select: { sizeBytes: true } } }, take: 10000 });
+    const batches = new Map<string, { companyId: string; companyName: string; deletion: Date; count: number; files: number; bytes: bigint }>();
+    for (const folder of folders) {
+      if (!folder.scheduledDeleteAt) continue;
+      const key = `${folder.companyId}:${folder.scheduledDeleteAt.toISOString()}`;
+      const batch = batches.get(key) ?? { companyId: folder.companyId, companyName: folder.company.erpnextCompany ?? "Company",
+        deletion: folder.scheduledDeleteAt, count: 0, files: 0, bytes: BigInt(0) };
+      batch.count++;
+      batch.files += folder.files.length;
+      batch.bytes += folder.files.reduce((sum, file) => sum + file.sizeBytes, BigInt(0));
+      batches.set(key, batch);
+    }
+    const roots = await prisma.grnStorageFolder.findMany({ where: {
+      type: "COMPANY", companyId: { in: [...new Set([...batches.values()].map((row) => row.companyId))] },
+    }, select: { id: true, companyId: true } });
+    const rootIds = new Map(roots.map((root) => [root.companyId, root.id]));
+    for (const batch of batches.values()) {
+      const deletionMonth = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Colombo", year: "numeric", month: "numeric" }).formatToParts(batch.deletion);
+      const year = Number(deletionMonth.find((part) => part.type === "year")?.value);
+      const month = Number(deletionMonth.find((part) => part.type === "month")?.value);
+      const creationStart = new Date(Date.UTC(year, month - 4, 1));
+      const creationEnd = new Date(Date.UTC(year, month - 3, 0));
+      const href = new URLSearchParams({ from: creationStart.toISOString().slice(0, 10),
+        to: creationEnd.toISOString().slice(0, 10) });
+      if (rootIds.get(batch.companyId)) href.set("folderId", rootIds.get(batch.companyId)!);
+      reminders.push({ id: `grn-storage-${batch.companyId}-${batch.deletion.toISOString()}`,
+        category: "grn_storage_cleanup", title: `GRN Storage cleanup: ${batch.companyName}`,
+        body: `${batch.count} PI folders, ${batch.files} files (${Math.round(Number(batch.bytes) / 1048576)} MB) scheduled for deletion on ${batch.deletion.toLocaleDateString("en-GB", { timeZone: "Asia/Colombo" })}. Download required documents.`,
+        href: `/dashboard/purchasing/grn-storage?${href}`, invoiceLabel: batch.companyName,
+        waitingHours: Math.max(0, (now.getTime() - (batch.deletion.getTime() - 7 * 86400000)) / 3600000),
+      });
+    }
+    categoryCounts.grn_storage_cleanup = batches.size;
   }
 
   reminders.sort((a, b) => b.waitingHours - a.waitingHours);

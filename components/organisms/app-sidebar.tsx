@@ -37,6 +37,7 @@ import {
   TrendingUp,
   Scale,
   ReceiptText,
+  FolderArchive,
   ClipboardCheck,
   BellRing,
   ArrowLeftRight,
@@ -149,6 +150,9 @@ export function AppSidebar({
     hasSidebarPermission("purchasing.market_prices.read") ||
     hasSidebarPermission("purchasing.market_prices.manage");
   const canViewGrn = hasSidebarPermission("purchasing.grn.read");
+  const canViewGrnStorage = !isVaultOsDeployment() && [
+    "purchasing.grn_storage.read", "purchasing.grn_storage.read_all", "purchasing.grn_storage.manage",
+  ].some(hasSidebarPermission);
   const canAdminNewItemRequests = hasSidebarPermission("new_item_requests.admin");
   const canViewSalesBudget = hasSidebarPermission("purchasing.sales_budget.read");
   const canViewStockHealth = hasSidebarPermission("purchasing.stock_health.read");
@@ -162,6 +166,7 @@ export function AppSidebar({
     canViewItemTrends ||
     canViewMarketPrices ||
     canViewGrn ||
+    canViewGrnStorage ||
     canAdminNewItemRequests;
   const canViewStoreAllocation = hasSidebarPermission("store.allocation.read");
   const canViewStoreStockCount = hasSidebarPermission("store.stock_count.read");
@@ -763,6 +768,9 @@ export function AppSidebar({
                   label="GRN"
                   isActive={pathname === "/dashboard/purchasing/grn"}
                 />
+              )}
+              {canViewGrnStorage && (
+                <NavItem href="/dashboard/purchasing/grn-storage" icon={FolderArchive} label="GRN Storage" isActive={pathname.startsWith("/dashboard/purchasing/grn-storage")} />
               )}
               {canViewSalesBudget && (
                 <NavItem

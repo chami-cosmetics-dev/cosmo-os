@@ -1089,6 +1089,8 @@ model CompanyLocation {
   failedOrderWebhooks         FailedOrderWebhook[]
   erpGrnWebhooks              ErpGrnWebhook[]
   grnPurchaseReceipts         GrnPurchaseReceipt[]
+  grnStorageFolders           GrnStorageFolder[]
+  grnStorageCleanupRuns       GrnStorageCleanupRun[]
   grnBackfillPurchaseReceipts GrnBackfillPurchaseReceipt[]
   invites                     Invite[]
   orders                      Order[]
@@ -2971,6 +2973,8 @@ model GrnPurchaseReceipt {
   handoverReceivedById    String?
   valuationConfirmedAt    DateTime?
   valuationConfirmedById  String?
+  piSubmitError            String?
+  piSubmitErrorAt          DateTime?
   valuationConfirmRevertedAt   DateTime?
   valuationConfirmRevertedById String?
   requiresValuationConfirmation Boolean @default(false)
@@ -3493,6 +3497,113 @@ model GrnPurchaseInvoiceItem {
   @@index([companyId, itemCode])
   @@index([companyId, purchaseReceipt])
   @@index([companyId, supplierStockReturn])
+}
+
+/// Virtual folder records; Cloudinary paths never define the visible hierarchy.
+model GrnStorageFolder {
+  id                 String             @id @default(cuid())
+  companyId          String
+  parentId           String?
+  type               String
+  name               String
+  normalizedName     String
+  supplierKey        String?
+  supplierErp1Id     String?
+  supplierErp2Id     String?
+  sourceErp          String?
+  erpInvoiceId       String?
+  invoiceCreatedAt   DateTime?
+  invoicePostingDate DateTime?
+  scheduledDeleteAt  DateTime?
+  status             String             @default("ACTIVE")
+  createdById        String?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  company            CompanyLocation    @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  parent             GrnStorageFolder?  @relation("GrnStorageTree", fields: [parentId], references: [id], onDelete: Restrict)
+  children           GrnStorageFolder[] @relation("GrnStorageTree")
+  files              GrnStorageFile[]
+
+  @@unique([sourceErp, erpInvoiceId])
+  @@index([companyId, type, status])
+  @@index([parentId, type, status])
+  @@index([companyId, supplierKey])
+  @@index([erpInvoiceId])
+  @@index([invoiceCreatedAt])
+  @@index([scheduledDeleteAt, status])
+  @@map("grn_storage_folders")
+}
+
+model GrnStorageFile {
+  id                    String           @id @default(cuid())
+  folderId              String
+  originalName          String
+  displayName           String
+  normalizedName        String
+  extension             String
+  mimeType              String
+  sizeBytes             BigInt
+  cloudinaryUrl         String
+  cloudinaryPublicId    String           @unique
+  cloudinaryAssetId     String?          @unique
+  cloudinaryResourceType String
+  cloudinaryDeliveryType String           @default("authenticated")
+  cloudinaryVersion     String?
+  uploadedById          String
+  updatedById           String?
+  status                String           @default("ACTIVE")
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+  folder                GrnStorageFolder @relation(fields: [folderId], references: [id], onDelete: Restrict)
+
+  @@index([folderId, status])
+  @@index([folderId, normalizedName])
+  @@map("grn_storage_files")
+}
+
+model GrnStorageCleanupRun {
+  id                String    @id @default(cuid())
+  companyId         String
+  retentionMonth    DateTime
+  scheduledDeleteAt DateTime
+  startedAt         DateTime?
+  completedAt       DateTime?
+  foldersDeleted    Int       @default(0)
+  filesDeleted      Int       @default(0)
+  bytesRemoved      BigInt    @default(0)
+  failedDeletions   Int       @default(0)
+  retryCount        Int       @default(0)
+  status            String    @default("PENDING")
+  errorSummary      String?
+  company           CompanyLocation @relation(fields: [companyId], references: [id], onDelete: Restrict)
+
+  @@unique([companyId, retentionMonth])
+  @@index([scheduledDeleteAt, status])
+  @@map("grn_storage_cleanup_runs")
+}
+
+model GrnStorageOrphanAsset {
+  id             String   @id @default(cuid())
+  cloudinaryUrl  String   @unique
+  reason         String
+  attemptCount   Int      @default(0)
+  lastError      String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@map("grn_storage_orphan_assets")
+}
+
+model GrnStorageDeletedPi {
+  id           String   @id @default(cuid())
+  sourceErp    String
+  erpInvoiceId String
+  deletedAt    DateTime @default(now())
+  expiresAt    DateTime
+
+  @@unique([sourceErp, erpInvoiceId])
+  @@index([expiresAt])
+  @@map("grn_storage_deleted_pis")
 }
 
 /// Per-user OSF Excel column marks (company-scoped). Keys are stable access ids.

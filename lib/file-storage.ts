@@ -19,6 +19,8 @@ export type CloudinaryResourceType = "image" | "video" | "raw";
 export type StoredFile = {
   url: string;
   publicId: string;
+  assetId?: string;
+  version?: string;
   resourceType: CloudinaryResourceType;
   sizeBytes: number;
   /** Seconds, rounded — set for video and audio only. */
@@ -174,7 +176,20 @@ export async function fetchStoredFile(url: string, init?: { range?: string | nul
   if (init?.range) headers.Range = init.range;
 
   const delivery = cloudinaryDeliveryUrl(url);
-  if (delivery) return fetch(delivery, { headers });
+  if (delivery) {
+    const response = await fetch(delivery, { headers });
+    const ref = parseCloudinaryUrl(url);
+    if (response.status === 401 && ref?.resourceType === "raw" &&
+      ref.deliveryType === "authenticated" && ref.publicId.toLowerCase().endsWith(".pdf")) {
+      // Some Cloudinary accounts block PDF delivery URLs while allowing the
+      // authenticated download API. Keep the short-lived URL on the server.
+      const download = cloudinary.utils.private_download_url(ref.publicId, "pdf", {
+        resource_type: "raw", type: "authenticated", expires_at: Math.floor(Date.now() / 1000) + 120,
+      });
+      return fetch(download, { headers });
+    }
+    return response;
+  }
 
   // The Blob token is only ever sent to Blob itself.
   if (isLegacyBlobUrl(url) && process.env.BLOB_READ_WRITE_TOKEN) {
@@ -194,6 +209,8 @@ function toStoredFile(result: UploadApiResponse, resourceType: CloudinaryResourc
   return {
     url: result.secure_url,
     publicId: result.public_id,
+    assetId: result.asset_id,
+    version: String(result.version),
     resourceType,
     sizeBytes: result.bytes,
     durationSeconds: resourceType === "video" ? duration : null,

@@ -14,6 +14,7 @@ const schema = z.object({
   action: z.enum(["mark", "revert", "not_received", "handover_received", "valuation_confirmed", "valuation_unconfirmed"]).optional().default("mark"),
   companyId: z.string().min(1).optional(),
   isBackfill: z.boolean().optional().default(false),
+  purchaseInvoiceName: z.string().min(1).optional(),
 });
 
 const FIELD_PERMISSIONS: Record<z.infer<typeof schema>["field"], string> = {
@@ -207,6 +208,7 @@ export async function POST(
         take: 5,
         include: { items: true },
       },
+      companyLocation: { select: { erpnextCompany: true, erpnextInstance: { select: { baseUrl: true, apiKey: true, apiSecret: true } } } },
     },
   });
 
@@ -323,6 +325,63 @@ export async function POST(
   if (parsed.data.action === "valuation_confirmed") {
     if (requiresVerificationBeforeValuation || parsed.data.field !== "valuedAt" || !row.valuedAt || row.receivedAt) {
       return NextResponse.json({ error: "Only an unreceived valued GRN can be confirmed" }, { status: 409 });
+    }
+    const instance = row.companyLocation?.erpnextInstance;
+    if (!instance || !row.companyLocation?.erpnextCompany) {
+      return NextResponse.json({ error: "ERP connection is missing for this GRN" }, { status: 409 });
+    }
+    const authHeader = { Authorization: `token ${instance.apiKey}:${instance.apiSecret}`, "Content-Type": "application/json" };
+    const recordSubmitError = async (message: string, status = 502) => {
+      await prisma.grnPurchaseReceipt.update({
+        where: { id: row.id },
+        data: { piSubmitError: message.slice(0, 1000), piSubmitErrorAt: new Date() },
+      });
+      return NextResponse.json({ error: message }, { status });
+    };
+    const linkedInvoices = await prisma.grnPurchaseInvoice.findMany({
+      where: { companyId: targetCompanyId, purchaseReceiptId: row.id, deletedAt: null, docstatus: { not: 2 }, isReturn: { not: 1 } },
+      select: { name: true, docstatus: true },
+    });
+    const invoiceNames = parsed.data.purchaseInvoiceName
+      ? [parsed.data.purchaseInvoiceName]
+      : linkedInvoices.map((invoice) => invoice.name);
+    if (!linkedInvoices.length) return NextResponse.json({ error: "No linked Purchase Invoice found" }, { status: 409 });
+    for (const invoiceName of invoiceNames) {
+      const known = linkedInvoices.find((invoice) => invoice.name === invoiceName);
+      if (!known) return NextResponse.json({ error: `${invoiceName} is not linked to this GRN` }, { status: 409 });
+      const url = `${instance.baseUrl.replace(/\/$/, "")}/api/resource/Purchase%20Invoice/${encodeURIComponent(invoiceName)}`;
+      let response: Response;
+      try {
+        response = await fetch(url, { headers: authHeader, cache: "no-store", signal: AbortSignal.timeout(20000) });
+      } catch (error) {
+        return recordSubmitError(`Could not load ${invoiceName} from ERP: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (!response.ok) return recordSubmitError(`Could not load ${invoiceName} from ERP (HTTP ${response.status})`);
+      const document = (await response.json() as { data?: Record<string, unknown> }).data;
+      if (!document || document.company !== row.companyLocation.erpnextCompany ||
+          !Array.isArray(document.items) ||
+          !document.items.some((item) => typeof item === "object" && item !== null && (item as { purchase_receipt?: string }).purchase_receipt === row.name)) {
+        return NextResponse.json({ error: `${invoiceName} does not belong to this GRN` }, { status: 409 });
+      }
+      if (document.docstatus === 1) {
+        if (known.docstatus !== 1) await prisma.grnPurchaseInvoice.update({ where: { companyId_name: { companyId: targetCompanyId, name: invoiceName } }, data: { docstatus: 1, status: "Submitted" } });
+        continue;
+      }
+      if (document.docstatus !== 0) return NextResponse.json({ error: `${invoiceName} is not a draft in ERP` }, { status: 409 });
+      let submitted: Response;
+      try {
+        submitted = await fetch(`${instance.baseUrl.replace(/\/$/, "")}/api/method/frappe.client.submit`, {
+          method: "POST", headers: authHeader, body: JSON.stringify({ doc: { ...document, doctype: "Purchase Invoice" } }), signal: AbortSignal.timeout(30000),
+        });
+      } catch (error) {
+        return recordSubmitError(`Could not submit ${invoiceName} in ERP: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (!submitted.ok) return recordSubmitError(`ERP rejected ${invoiceName}: ${(await submitted.text()).slice(0, 700)}`);
+      await prisma.grnPurchaseInvoice.update({ where: { companyId_name: { companyId: targetCompanyId, name: invoiceName } }, data: { docstatus: 1, status: "Submitted" } });
+    }
+    await prisma.grnPurchaseReceipt.update({ where: { id: row.id }, data: { piSubmitError: null, piSubmitErrorAt: null } });
+    if (parsed.data.purchaseInvoiceName && await prisma.grnPurchaseInvoice.count({ where: { companyId: targetCompanyId, purchaseReceiptId: row.id, deletedAt: null, docstatus: 0, isReturn: { not: 1 } } })) {
+      return NextResponse.json({ ok: true, pendingDrafts: true });
     }
     await prisma.grnPurchaseReceipt.update({
       where: { companyId_name: { companyId: targetCompanyId, name: decodedName } },

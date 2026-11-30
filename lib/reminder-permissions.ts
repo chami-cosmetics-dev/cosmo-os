@@ -56,6 +56,10 @@ export const REMINDER_BUBBLE_PERMISSIONS = [
     key: "reminders.item_creation",
     category: "item_creation" as const,
   },
+  {
+    key: "reminders.grn_storage_cleanup",
+    category: "grn_storage_cleanup" as const,
+  },
 ] as const;
 
 export type ReminderBubbleCategory =
@@ -82,6 +86,7 @@ const REMINDER_BUBBLE_LABELS: Record<ReminderBubbleCategory, string> = {
   purchasing_rop_threshold: "Purchasing ROP threshold",
   stock_request_restocked: "Wishlist items back in stock",
   item_creation: "Item creation workflow",
+  grn_storage_cleanup: "GRN Storage cleanup",
 };
 
 export function buildReminderBubblePermissionDescription(

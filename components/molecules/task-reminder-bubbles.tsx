@@ -48,6 +48,7 @@ const CATEGORY_ORDER = [
   "purchasing_rop_threshold",
   "stock_request_restocked",
   "item_creation",
+  "grn_storage_cleanup",
   "shop_to_main",
 ] as const;
 
@@ -66,6 +67,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   purchasing_rop_threshold: "Purchasing ROP threshold",
   stock_request_restocked: "Wishlist items back in stock",
   item_creation: "Item creation workflow",
+  grn_storage_cleanup: "GRN Storage cleanup",
   shop_to_main: "Shop returns",
 };
 

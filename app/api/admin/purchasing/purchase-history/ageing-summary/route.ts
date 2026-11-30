@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
-import { loadInventoryAgeing } from "@/lib/inventory-ageing/load";
+import { loadInventoryAgeing } from "@/lib/inventory-ageing/load-new";
 import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";

@@ -148,6 +148,7 @@ const ALL_TASK_REMINDER_CATEGORIES = [
   "purchasing_rop_threshold",
   "stock_request_restocked",
   "item_creation",
+  "grn_storage_cleanup",
   "shop_to_main",
 ] as const satisfies readonly TaskReminderCategory[];
 
