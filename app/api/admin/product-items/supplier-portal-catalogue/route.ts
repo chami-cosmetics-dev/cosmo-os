@@ -56,6 +56,7 @@ export async function GET(request: NextRequest) {
         orderBy: { id: "asc" },
         select: {
           id: true, sku: true, productTitle: true, price: true, compareAtPrice: true,
+          inventoryQuantity: true,
           imageUrl: true, companyLocationId: true, shopifyLocationId: true, shopifyProductId: true, shopifyVariantId: true,
           companyLocation: { select: { companyId: true, shopifyLocationId: true, shopifyAdminStoreHandle: true } },
           vendor: { select: { companyId: true, name: true } },
@@ -108,6 +109,9 @@ export async function GET(request: NextRequest) {
             shopifyProductId: product.shopifyProductId, shopifyVariantId: product.shopifyVariantId, imageUrl: image,
           }
         : undefined;
+      const onHand = Number.isFinite(product.inventoryQuantity) && product.inventoryQuantity >= 0
+        ? String(product.inventoryQuantity)
+        : null;
       return [{
         cosmoProductItemId: product.id, sku, name, brand,
         prices: {
@@ -115,6 +119,7 @@ export async function GET(request: NextRequest) {
           ogf: profile?.ogfPrice?.toFixed(2) ?? null, gcc: profile?.gccPrice?.toFixed(2) ?? null,
           discount, compareAt: compareAt?.toFixed(2) ?? null,
         },
+        ...(onHand !== null ? { stock: { onHand, observedAt } } : {}),
         ...(photo ? { photo } : {}),
       }];
     });
