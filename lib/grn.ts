@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 
 import { buildGrnCompanyResolver } from "@/lib/grn-company-resolver";
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { prisma } from "@/lib/prisma";
 import type {
   ErpnextPurchaseInvoiceWebhookPayload,
@@ -1019,6 +1020,23 @@ export async function ingestPurchaseInvoiceFromWebhook(
       });
     }
   });
+
+  if (!isVaultOsDeployment() && data.docstatus === 1 && data.is_return !== 1) {
+    const activeInvoices = await prisma.grnPurchaseInvoice.findMany({
+      where: { companyId, purchaseReceiptId: purchaseReceipt.id, deletedAt: null, docstatus: { not: 2 }, isReturn: { not: 1 } },
+      select: { docstatus: true },
+    });
+    if (activeInvoices.length > 0 && activeInvoices.every((invoice) => invoice.docstatus === 1)) {
+      await prisma.grnPurchaseReceipt.updateMany({
+        where: {
+          id: purchaseReceipt.id, deletedAt: null, docstatus: { not: 2 },
+          requiresValuationConfirmation: true, handoverReceivedAt: { not: null },
+          valuedAt: { not: null }, valuationConfirmedAt: null, receivedAt: null,
+        },
+        data: { valuationConfirmedAt: new Date(), valuationConfirmedById: null, valuationConfirmRevertedAt: null, valuationConfirmRevertedById: null, piSubmitError: null, piSubmitErrorAt: null },
+      });
+    }
+  }
 
   return { ok: true as const, ignored: false as const };
 }

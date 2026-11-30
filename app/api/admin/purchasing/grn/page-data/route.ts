@@ -1118,6 +1118,8 @@ export async function GET(request: NextRequest) {
         invoice
           ? {
               name: invoice.name,
+              supplier: invoice.supplier,
+              supplierName: invoice.supplierName,
               purchaseReceiptName: invoice.purchaseReceiptName,
               supplierStockReturnName: invoice.supplierStockReturnName,
               billNo: invoice.billNo,
@@ -1192,6 +1194,8 @@ export async function GET(request: NextRequest) {
         handoverReceivedBy: row.handoverReceivedBy,
         valuationConfirmedAt: iso(row.valuationConfirmedAt),
         valuationConfirmedBy: row.valuationConfirmedBy,
+        piSubmitError: row.piSubmitError,
+        piSubmitErrorAt: iso(row.piSubmitErrorAt),
         valuationConfirmRevertedAt: iso(row.valuationConfirmRevertedAt),
         valuationConfirmRevertedBy: row.valuationConfirmRevertedBy,
         requiresValuationConfirmation: row.requiresValuationConfirmation,
@@ -1210,6 +1214,7 @@ export async function GET(request: NextRequest) {
         paymentApprovedAt: iso(paymentApprovedAtForReceipt(row, false)),
         paymentPaidAt: iso(paymentPaidAtForReceipt(row, false)),
         paymentEntryName: paymentEntryForReceipt(row, false),
+        paymentEntryUrl: paymentEntryForReceipt(row, false) ? erpDocUrl(erpBaseUrlForPayload(row.rawPayload, row.company.locations), "payment-entry", paymentEntryForReceipt(row, false)!) : null,
         isIntercompanySupplier: isIntercompanyPurchaseReceipt(row),
         canMarkReceived: true,
         status: row.status,
@@ -1284,6 +1289,8 @@ export async function GET(request: NextRequest) {
         invoice
           ? {
               name: invoice.name,
+              supplier: invoice.supplier,
+              supplierName: invoice.supplierName,
               purchaseReceiptName: invoice.purchaseReceiptName,
               supplierStockReturnName: invoice.supplierStockReturnName,
               billNo: invoice.billNo,
@@ -1355,6 +1362,8 @@ export async function GET(request: NextRequest) {
         handoverReceivedBy: row.handoverReceivedBy,
         valuationConfirmedAt: iso(row.valuationConfirmedAt),
         valuationConfirmedBy: row.valuationConfirmedBy,
+        piSubmitError: null,
+        piSubmitErrorAt: null,
         valuationConfirmRevertedAt: iso(row.valuationConfirmRevertedAt),
         valuationConfirmRevertedBy: row.valuationConfirmRevertedBy,
         requiresValuationConfirmation: row.requiresValuationConfirmation,
@@ -1373,6 +1382,7 @@ export async function GET(request: NextRequest) {
         paymentApprovedAt: iso(paymentApprovedAtForReceipt(row, true)),
         paymentPaidAt: iso(paymentPaidAtForReceipt(row, true)),
         paymentEntryName: paymentEntryForReceipt(row, true),
+        paymentEntryUrl: paymentEntryForReceipt(row, true) ? erpDocUrl(erpBaseUrlForPayload(row.rawPayload, row.company?.locations ?? []), "payment-entry", paymentEntryForReceipt(row, true)!) : null,
         isIntercompanySupplier: isIntercompanyPurchaseReceipt(row),
         canMarkReceived: true,
         status: row.status,

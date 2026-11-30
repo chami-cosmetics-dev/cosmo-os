@@ -68,6 +68,10 @@ export const REMINDER_BUBBLE_PERMISSIONS = [
     key: "reminders.discontinued_shopify_draft",
     category: "discontinued_shopify_draft" as const,
   },
+  {
+    key: "reminders.grn_storage_cleanup",
+    category: "grn_storage_cleanup" as const,
+  },
 ] as const;
 
 export type ReminderBubbleCategory =
@@ -97,6 +101,7 @@ const REMINDER_BUBBLE_LABELS: Record<ReminderBubbleCategory, string> = {
   citypak_delivery_failed: "City Pack Delivery Failed",
   discontinued_pending: "Discontinued Items pending (+ bell notification)",
   discontinued_shopify_draft: "Discontinued Items for Shopify draft (+ bell notification)",
+  grn_storage_cleanup: "GRN Storage cleanup",
 };
 
 export function buildReminderBubblePermissionDescription(

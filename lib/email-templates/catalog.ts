@@ -50,6 +50,7 @@ export const RECEIVABLE_DELIVERY_INCOMPLETE_DAILY_KEY = "receivable_delivery_inc
 export const RECEIVABLE_OPERATIONS_SUMMARY_DAILY_KEY = "receivable_operations_summary_daily";
 export const SUPPLIER_PAYABLE_OUTSTANDING_DAILY_KEY = "supplier_payable_outstanding_daily";
 export const MARGIN_ISSUES_DAILY_KEY = "margin_issues_daily";
+export const INVENTORY_AGEING_DAILY_KEY = "inventory_ageing_daily";
 export const INVENTORY_AGEING_SUMMARY_DAILY_KEY = "inventory_ageing_summary_daily";
 
 const STOCK_PRICE_MISSING_PLACEHOLDERS = [
@@ -192,6 +193,13 @@ export function stockPriceMissingBuiltinTemplate(): EmailTemplateDefinition {
 }
 
 export const BUILTIN_EMAIL_TEMPLATES: EmailTemplateDefinition[] = [
+  {
+    key: INVENTORY_AGEING_DAILY_KEY,
+    name: "Inventory ageing daily summary",
+    subject: "Inventory ageing summary — {{reportDate}}",
+    bodyHtml: `<p>Inventory ageing summary for <strong>{{companyName}}</strong> on <strong>{{reportDate}}</strong>.</p>{{summaryTableHtml}}{{warningHtml}}<p>The full item ageing report is attached as an Excel file.</p>`,
+    recipients: "", ccRecipients: "", placeholders: ["companyName", "reportDate", "summaryTableHtml", "warningHtml"], builtin: true, automated: true,
+  },
   {
     key: RESIGNATION_NOTICE_KEY,
     name: "Resignation Notice",

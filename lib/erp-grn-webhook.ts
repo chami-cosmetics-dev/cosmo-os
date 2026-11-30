@@ -9,6 +9,7 @@ import {
 } from "@/lib/grn";
 import { unwrapErpWebhookPayload } from "@/lib/erpnext-customer-display-name";
 import { prisma } from "@/lib/prisma";
+import { syncGrnStorageInvoice } from "@/lib/grn-storage/sync";
 import {
   erpnextPurchaseInvoiceWebhookSchema,
   erpnextGrnDeletionWebhookSchema,
@@ -188,6 +189,21 @@ export async function processErpGrnWebhookPayload(type: ErpGrnWebhookType, rawPa
   const parsed = erpnextPurchaseInvoiceWebhookSchema.safeParse(unwrapped);
   if (!parsed.success) {
     throw new ErpGrnWebhookError("Invalid payload", 400, parsed.error.flatten());
+  }
+  try {
+    await syncGrnStorageInvoice({
+      erpCompany: parsed.data.company,
+      invoiceId: parsed.data.name,
+      supplierId: parsed.data.supplier,
+      supplierName: parsed.data.supplier_name,
+      creation: parsed.data.creation,
+      postingDate: parsed.data.posting_date,
+      isReturn: parsed.data.is_return,
+      returnAgainst: parsed.data.return_against,
+    });
+  } catch (error) {
+    // Storage must never prevent the existing GRN ingestion path.
+    console.error("[GRN Storage] PI folder synchronisation failed", error);
   }
   const result = await ingestPurchaseInvoiceFromWebhook(parsed.data, rawPayload);
   if (!result.ok) throw new ErpGrnWebhookError(result.error, result.status);

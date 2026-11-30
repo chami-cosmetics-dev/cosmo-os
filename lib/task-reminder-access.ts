@@ -157,6 +157,7 @@ const ALL_TASK_REMINDER_CATEGORIES = [
   "purchasing_rop_threshold",
   "stock_request_restocked",
   "item_creation",
+  "grn_storage_cleanup",
   "shop_to_main",
   "citypak_delivery_failed",
   "discontinued_pending",

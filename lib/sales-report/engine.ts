@@ -1076,7 +1076,7 @@ const SaleEngine = (() => {
       const showroomTarget = row.showroomTarget || 0, onlineTarget = row.onlineTarget || 0, totalTarget = showroomTarget + onlineTarget;
       const showroom = row.showroom || 0, online = row.online || 0, sale = showroom + online;
       const forecast = sale / daysElapsed * daysInMonth;
-      return [showroomTarget || null, onlineTarget || null, totalTarget || null, showroom, online, sale, row.vat || null, row.palmers || null, showroomTarget ? showroom / showroomTarget : null, onlineTarget ? online / onlineTarget : null, totalTarget ? sale / totalTarget : null, totalTarget ? row.vat / totalTarget : null, totalTarget ? row.palmers / totalTarget : null, totalTarget ? totalTarget - sale : null, totalTarget ? totalTarget / daysInMonth : null, totalTarget ? forecast : null, totalTarget ? forecast / totalTarget : null];
+      return [showroomTarget || null, onlineTarget || null, totalTarget || null, showroom, online, sale, row.vat || null, row.palmers || null, showroomTarget ? showroom / showroomTarget : null, onlineTarget ? online / onlineTarget : null, totalTarget ? sale / totalTarget : null, totalTarget ? row.vat / totalTarget * 10 : null, totalTarget ? row.palmers / totalTarget * 20 : null, totalTarget ? totalTarget - sale : null, totalTarget ? totalTarget / daysInMonth : null, totalTarget ? forecast : null, totalTarget ? forecast / totalTarget : null];
     };
     const sheetHeaders = ['No', 'Outlet / Merchant Name', 'Merchant Name', 'Showroom Target', 'Online Target', 'Total Target', 'Showroom Sale', 'Online Sale', 'Total Sale', 'VAT Sale', 'Palmers Sale', 'Showroom Sale %', 'Online Sale %', 'Total Sale %', 'VAT Sale %', 'Palmers Sale %', 'Balance', 'Per Day Target', 'Forecast Month End Achievement', 'Forecast Achievement %'];
     const widths = [7, 22, 27, 15, 15, 15, 15, 15, 15, 14, 15, 13, 13, 13, 13, 14, 15, 16, 19, 16];
@@ -1131,20 +1131,48 @@ const SaleEngine = (() => {
             if (col === 10 || col === 11 || col === 15 || col === 16) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: VAT_SALE } };
             if (low(group.outlet) !== 'online' && col >= 17) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TOTAL } };
           }
-          if (/palmers/i.test(source.name)) row.eachCell((cell, col) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: col <= 2 ? ONLINE : SPECIAL } }; });
-          if (/staff sales/i.test(source.name)) row.eachCell((cell, col) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: col <= 2 ? ONLINE : WHITE } }; if (col === 10 || col === 11 || col === 15 || col === 16) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: VAT_SALE } }; });
+          if (/palmers/i.test(source.name)) row.eachCell({ includeEmpty: true }, (cell, col) => {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: col <= 2 ? ONLINE : SPECIAL } };
+          });
+          if (/staff sales/i.test(source.name)) row.eachCell({ includeEmpty: true }, (cell, col) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: col <= 2 ? ONLINE : WHITE } }; if (col === 10 || col === 11 || col === 15 || col === 16) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: VAT_SALE } }; });
         }
         const groupTotals = total(rows);
         if (detailed && rows.length > 1) {
           const row = ws.addRow([null, null, 'Total', ...metrics(groupTotals)]);
           applyForecastFormulas(row);
           row.font = { bold: true };
-          row.eachCell((cell, col) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TOTAL } }; if (col === 10 || col === 11 || col === 15 || col === 16) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: VAT_PERCENT } }; cell.border = { top: { style: 'thin', color: { argb: BORDER } }, bottom: { style: 'thin', color: { argb: BORDER } }, left: { style: 'thin', color: { argb: BORDER } }, right: { style: 'thin', color: { argb: BORDER } } }; if (col >= 4 && col <= 11 || col >= 17 && col <= 19) cell.numFmt = money; if (col >= 12 && col <= 16 || col === 20) cell.numFmt = percent; });
+          row.eachCell({ includeEmpty: true }, (cell, col) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TOTAL } }; cell.border = { top: { style: 'thin', color: { argb: BORDER } }, bottom: { style: 'thin', color: { argb: BORDER } }, left: { style: 'thin', color: { argb: BORDER } }, right: { style: 'thin', color: { argb: BORDER } } }; if (col >= 4 && col <= 11 || col >= 17 && col <= 19) cell.numFmt = money; if (col >= 12 && col <= 16 || col === 20) cell.numFmt = percent; });
         }
         const end = ws.rowCount;
         ws.getCell(start, 1).value = groupNo;
         ws.getCell(start, 2).value = group.outlet;
         if (end > start) { ws.mergeCells(start, 1, end, 1); ws.mergeCells(start, 2, end, 2); }
+      }
+      const onlineRows = displayedGroups
+        .filter((group) => low(group.outlet) === 'online')
+        .flatMap((group) => group.rows);
+      const showroomRows = displayedGroups
+        .filter((group) => low(group.outlet) !== 'online')
+        .flatMap((group) => group.rows);
+      const summaryRows: Array<[string, ReturnType<typeof total>]> = [
+        ['Showroom Total', total(showroomRows)],
+        ['Merchant Total', total(onlineRows.filter((row) => !/dm\s*general|palmers|staff\s*sales/i.test(row.name || '')))],
+        ['DM General Total', total(onlineRows.filter((row) => /dm\s*general/i.test(row.name || '')))],
+        ['Maheshi - Palmers', total(onlineRows.filter((row) => /palmers/i.test(row.name || '')))],
+      ];
+      ws.addRow([]).height = 10;
+      for (const [label, values] of summaryRows) {
+        const summary = ws.addRow([null, label, '', ...metrics(values)]);
+        applyForecastFormulas(summary);
+        summary.font = { bold: true };
+        summary.eachCell((cell, col) => {
+          cell.border = {
+            top: { style: 'thin', color: { argb: BORDER } },
+            bottom: { style: 'thin', color: { argb: BORDER } },
+          };
+          if ((col >= 4 && col <= 11) || (col >= 17 && col <= 19)) cell.numFmt = money;
+          if ((col >= 12 && col <= 16) || col === 20) cell.numFmt = percent;
+        });
       }
       const all = total(displayedGroups.flatMap((group) => group.rows));
       const grand = ws.addRow([null, 'Grand Total', '', ...metrics(all)]);

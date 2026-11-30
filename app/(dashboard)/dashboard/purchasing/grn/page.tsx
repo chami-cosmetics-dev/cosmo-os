@@ -44,6 +44,8 @@ export default async function GrnPage() {
         canMarkPaid:
           hasPermission(context, "purchasing.grn.payment_approval.read") ||
           hasPermission(context, "purchasing.grn.payment_approval.manage"),
+        canViewStorage: ["purchasing.grn_storage.read", "purchasing.grn_storage.read_all", "purchasing.grn_storage.manage"].some((permission) => hasPermission(context, permission)),
+        canManageStorage: hasPermission(context, "purchasing.grn_storage.manage"),
       }}
     />
   );
