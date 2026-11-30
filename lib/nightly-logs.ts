@@ -1,10 +1,14 @@
 import { z } from "zod";
 
+import { CALL_FOLLOW_UP_SUMMARY_GROUP } from "@/lib/call-follow-up-mail/constants";
+
 export const NIGHTLY_LOGS_DEFAULT_LIMIT = 20;
 export const NIGHTLY_LOGS_LIMIT_OPTIONS = [10, 20, 50] as const;
 
 export const nightlyLogsQuerySchema = z.object({
-  kind: z.enum(["ogf", "sms"]).default("ogf"),
+  kind: z.enum(["ogf", "sms", "call_follow_up"]).default("ogf"),
+  /** Call Follow-up Mail tab only: all rows, merchant mails or summary mails. */
+  type: z.enum(["all", "merchant", "summary", "followup", "followup_summary"]).default("all"),
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce
     .number()
@@ -54,4 +58,92 @@ export function parseBatchDate(batchCode: string): string {
 export function clampPage(page: number, limit: number, total: number): number {
   const totalPages = Math.max(1, Math.ceil(total / limit));
   return Math.min(Math.max(1, page), totalPages);
+}
+
+export type CallFollowUpMailLogType = "all" | "merchant" | "summary" | "followup" | "followup_summary";
+
+/** Log rows of the Call Follow-up Mail tab, optionally one mail type only. */
+export function callFollowUpLogWhere(companyId: string, type: CallFollowUpMailLogType) {
+  const summary = CALL_FOLLOW_UP_SUMMARY_GROUP;
+  if (type === "merchant") return { companyId, mailKind: "first", merchantGroup: { not: summary } };
+  if (type === "summary") return { companyId, mailKind: "first", merchantGroup: summary };
+  if (type === "followup") return { companyId, mailKind: "followup", merchantGroup: { not: summary } };
+  if (type === "followup_summary") return { companyId, mailKind: "followup", merchantGroup: summary };
+  return { companyId };
+}
+
+export type CallFollowUpMailLogDto = {
+  id: string;
+  /** merchant / summary: first mails; followup / followup_summary: the follow-up mails. */
+  mailType: Exclude<CallFollowUpMailLogType, "all">;
+  status: string;
+  source: string;
+  createdAt: string;
+  merchantName: string;
+  merchantGroup: string;
+  purchaseMonth: string;
+  sendingDate: string;
+  /** Total phone numbers (Grand Total). */
+  grandTotal: number | null;
+  /** Rows in the Excel (N/A, Not Responding, Busy). */
+  followUpCount: number | null;
+  to: string | null;
+  cc: string[];
+  errorSummary: string | null;
+  /** Resend refused for good (e.g. no customers any more): shown on the row, no Resend button. */
+  resendBlockedReason: string | null;
+};
+
+type CallFollowUpMailLogRow = {
+  id: string;
+  status: string;
+  source: string;
+  createdAt: Date;
+  merchantLabel: string;
+  merchantGroup: string;
+  mailKind: string;
+  purchaseMonth: string;
+  sendingDate: string;
+  summaryJson: unknown;
+  toEmail: string | null;
+  ccEmails: unknown;
+  errorSummary: string | null;
+};
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+export function toCallFollowUpMailLogDto(row: CallFollowUpMailLogRow): CallFollowUpMailLogDto {
+  const summary =
+    row.summaryJson && typeof row.summaryJson === "object"
+      ? (row.summaryJson as Record<string, unknown>)
+      : {};
+  return {
+    id: row.id,
+    mailType:
+      row.mailKind === "followup"
+        ? row.merchantGroup === CALL_FOLLOW_UP_SUMMARY_GROUP
+          ? "followup_summary"
+          : "followup"
+        : row.merchantGroup === CALL_FOLLOW_UP_SUMMARY_GROUP
+          ? "summary"
+          : "merchant",
+    status: row.status,
+    source: row.source,
+    createdAt: row.createdAt.toISOString(),
+    merchantName: row.merchantLabel,
+    merchantGroup: row.merchantGroup,
+    purchaseMonth: row.purchaseMonth,
+    sendingDate: row.sendingDate,
+    grandTotal: numberOrNull(summary.grandTotal),
+    followUpCount: numberOrNull(summary.followUpCount),
+    to: row.toEmail,
+    cc: Array.isArray(row.ccEmails) ? row.ccEmails.filter((e): e is string => typeof e === "string") : [],
+    errorSummary: row.errorSummary,
+    resendBlockedReason:
+      typeof summary.resendBlockedReason === "string" && summary.resendBlockedReason.trim()
+        ? summary.resendBlockedReason
+        : null,
+  };
 }

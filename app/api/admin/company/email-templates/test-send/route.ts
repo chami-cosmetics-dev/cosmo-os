@@ -22,6 +22,8 @@ import { requirePermission } from "@/lib/rbac";
 import { loadStockHealthMailTestPlaceholders } from "@/lib/stock-health/summary-mail";
 import { loadNewlyAddedReviewTestPlaceholders } from "@/lib/newly-added-review/send";
 import { loadActiveAgainTestPlaceholders } from "@/lib/discontinued-items/active-again.server";
+import { loadCallFollowUpTemplateTestPlaceholders } from "@/lib/call-follow-up-mail/send";
+import { loadCallFollowUpFollowUpTestPlaceholders } from "@/lib/call-follow-up-mail/follow-up";
 import { LIMITS, trimmedString } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -187,6 +189,18 @@ export async function POST(request: NextRequest) {
     // Discontinued Items "active again": real flagged items (or a sample row); nothing marked as mailed.
     const activeAgain = await loadActiveAgainTestPlaceholders(user.companyId, parsed.data.key);
     if (activeAgain) placeholders = { ...SAMPLE_PLACEHOLDERS, ...activeAgain };
+    // Call Follow-up Mail: real summary + Excel for the first merchant with an email (sent to the To typed here).
+    const callFollowUp = await loadCallFollowUpTemplateTestPlaceholders(user.companyId, parsed.data.key);
+    if (callFollowUp) {
+      placeholders = { ...SAMPLE_PLACEHOLDERS, ...callFollowUp.placeholders };
+      attachments = callFollowUp.attachments;
+    }
+    // Call Follow-up follow-ups: latest run's saved first-mail counts vs today (+ Excel).
+    const callFollowUpFollowUp = await loadCallFollowUpFollowUpTestPlaceholders(user.companyId, parsed.data.key);
+    if (callFollowUpFollowUp) {
+      placeholders = { ...SAMPLE_PLACEHOLDERS, ...callFollowUpFollowUp.placeholders };
+      attachments = callFollowUpFollowUp.attachments;
+    }
   }
   const templateSubject = parsed.data.key === GRN_PENDING_DAILY_KEY
     ? normalizeGrnPendingTemplateSubject(parsed.data.subject)

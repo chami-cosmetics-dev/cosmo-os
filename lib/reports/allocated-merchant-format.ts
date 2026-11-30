@@ -78,26 +78,37 @@ export function formatStoredAllocatedMerchant(
   const trimmed = (raw ?? "").trim();
   if (!trimmed) return "";
 
+  const match = resolveStoredAllocatedMerchant(trimmed, aliasToRoster);
+  if (match) return formatAllocatedMerchantExport(match.label, match.value);
+
+  return formatAllocatedMerchantExport(trimmed, trimmed);
+}
+
+/** Roster entry a stored assignedMerchant label belongs to (same rules as the display format). */
+export function resolveStoredAllocatedMerchant(
+  raw: string | null | undefined,
+  aliasToRoster?: Map<string, AllocatedMerchantRosterMatch> | null
+): AllocatedMerchantRosterMatch | null {
+  const trimmed = (raw ?? "").trim();
+  if (!trimmed) return null;
+
   const lookup = (key: string) => aliasToRoster?.get(key.trim().toLowerCase());
   const direct = lookup(trimmed);
-  if (direct) return formatAllocatedMerchantExport(direct.label, direct.value);
+  if (direct) return direct;
 
   const mer = merCodeInText(trimmed);
   if (mer) {
     const byMer = lookup(mer);
-    if (byMer) return formatAllocatedMerchantExport(byMer.label, byMer.value);
+    if (byMer) return byMer;
   }
 
   const beforeParen = trimmed.replace(/\s*\([^)]*\)\s*$/, "").trim();
   if (beforeParen && beforeParen !== trimmed) {
     const byName = lookup(beforeParen);
-    if (byName) return formatAllocatedMerchantExport(byName.label, byName.value);
+    if (byName) return byName;
   }
 
-  const byPrefix = matchRosterByLeadingName(trimmed, aliasToRoster);
-  if (byPrefix) return formatAllocatedMerchantExport(byPrefix.label, byPrefix.value);
-
-  return formatAllocatedMerchantExport(trimmed, trimmed);
+  return matchRosterByLeadingName(trimmed, aliasToRoster);
 }
 
 function rosterDisplayName(match: AllocatedMerchantRosterMatch): string {
