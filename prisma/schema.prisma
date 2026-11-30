@@ -27,6 +27,9 @@ model Company {
   designations                    Designation[]
   suppliers                       Supplier[]
   emailTemplates                  EmailTemplate[]
+  smsTemplates                    SmsTemplate[]
+  loyaltySmsConfig                LoyaltySmsConfig?
+  loyaltyWishSends                LoyaltyWishSend[]
   employeeProfiles                EmployeeProfile[]
   failedOrderWebhooks             FailedOrderWebhook[]
   erpGrnWebhooks                  ErpGrnWebhook[]
@@ -82,6 +85,9 @@ model Company {
   dailySalesSmsSendLogs           DailySalesSmsSendLog[]
   erpSyncFailureEmailConfig       ErpSyncFailureEmailConfig?
   erpSyncFailureEmailSendLogs     ErpSyncFailureEmailSendLog[]
+  callFollowUpMailConfig          CallFollowUpMailConfig?
+  callFollowUpMailSendLogs        CallFollowUpMailSendLog[]
+  callFollowUpMailRuns            CallFollowUpMailRun[]
   receivableEmailSendLogs         ReceivableEmailSendLog[]
   grnPendingEmailConfig           GrnPendingEmailConfig?
   grnPendingEmailSendLogs         GrnPendingEmailSendLog[]
@@ -193,6 +199,8 @@ model ErpnextInstance {
   mintpayMop            String?
   /// ERP Mode of Payment for Citypak/City Pack courier collections (e.g. "City Pak").
   citypakMop            String?
+  /// ERP Mode of Payment for AMEX card collections (e.g. "AMEX").
+  amexMop               String?
   taxesAndCharges       String?
   shippingRule          String?
   shippingItem          String?
@@ -1871,17 +1879,18 @@ model EmployeeProfileOutlet {
 }
 
 model StickerBatch {
-  id         String             @id @default(cuid())
-  companyId  String
-  supplierId String
-  batchName  String
-  batchDate  DateTime
-  remark     String?
-  createdAt  DateTime           @default(now())
-  updatedAt  DateTime           @updatedAt
-  company    Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  supplier   Supplier           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  items      StickerBatchItem[]
+  id                  String             @id @default(cuid())
+  companyId           String
+  supplierId          String
+  batchName           String
+  batchDate           DateTime
+  remark              String?
+  printCosmeticsLogo  Boolean            @default(true)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  company             Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  supplier            Supplier           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  items               StickerBatchItem[]
 
   @@unique([companyId, batchName])
   @@index([companyId, createdAt])
@@ -2017,6 +2026,57 @@ model EmailTemplate {
   @@unique([companyId, key])
 }
 
+/// Reusable SMS body (EmailTemplate analogue). Builtin keys merge from catalog.
+model SmsTemplate {
+  id        String   @id @default(cuid())
+  companyId String
+  key       String
+  name      String
+  /// gold_wish | platinum_wish | custom
+  purpose   String
+  body      String
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  company   Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, key])
+  @@index([companyId, purpose, active])
+}
+
+/// Company office phone for loyalty-wish {{officePhone}}.
+model LoyaltySmsConfig {
+  id                 String   @id @default(cuid())
+  companyId          String   @unique
+  officeContactPhone String   @default("")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  company            Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+/// One row per contact+tier wish attempt (dedupe on success).
+model LoyaltyWishSend {
+  id           String        @id @default(cuid())
+  companyId    String
+  contactId    String
+  /// gold | platinum
+  tier         String
+  templateKey  String?
+  phoneNumber  String?
+  messageBody  String?
+  /// success | skipped_no_phone | skipped_no_template | skipped_already_sent | failed
+  status       String
+  errorMessage String?
+  smsLogId     String?
+  sentAt       DateTime      @default(now())
+  createdAt    DateTime      @default(now())
+  company      Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  contact      ContactMaster @relation(fields: [contactId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, contactId, tier])
+  @@index([companyId, sentAt(sort: Desc)])
+}
+
 model SmsPortalConfig {
   id           String   @id @default(cuid())
   companyId    String   @unique
@@ -2133,6 +2193,93 @@ model ErpSyncFailureEmailSendLog {
 
   @@index([companyId, createdAt(sort: Desc)])
   @@index([companyId, reportDate, status])
+}
+
+/// Call Follow-up Mail (Settings → Email Templates card). Subject / body come from the
+/// built-in Email Template "call_follow_up_mail"; To / CC / dates live here.
+model CallFollowUpMailConfig {
+  id             String   @id @default(cuid())
+  companyId      String   @unique
+  enabled        Boolean  @default(false)
+  /// Asia/Colombo calendar day (YYYY-MM-DD) the mails go out. Set manually each time.
+  sendingDate    String?
+  /// Last purchase month (YYYY-MM). Set manually each time.
+  purchaseMonth  String?
+  /// { [roster merchant value]: email } — blank / missing = that merchant gets no mail.
+  merchantEmails Json     @default("{}")
+  ccOnline       String   @default("")
+  ccShop         String   @default("")
+  /// ERROR NUMBER, not-allocated and unlisted-merchant numbers go here in one mail (To).
+  fixedEmail     String   @default("")
+  /// CC of the fixed-email mail.
+  fixedCc        String   @default("")
+  /// Asia/Colombo time of day (HH:mm) the mails go out on the Sending date.
+  sendTime       String?
+  /// Cron run lock so overlapping runs never send the same merchant twice.
+  runLockedUntil DateTime?
+  /// "Send follow-up mail" — saved with each run when the run is first calculated.
+  followUpEnabled Boolean @default(false)
+  /// Follow-up goes out this many days after the run's earliest successful send.
+  followUpDays   Int      @default(14)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+/// One row per scheduled merchant mail attempt. Read by the future send-log screen.
+model CallFollowUpMailSendLog {
+  id            String   @id @default(cuid())
+  companyId     String
+  sendingDate   String
+  purchaseMonth String
+  /// Roster merchant value, or "__fixed__" for the fixed-email mail.
+  merchantKey   String
+  merchantLabel String
+  /// online | shop | fixed
+  merchantGroup String
+  status        String
+  source        String   @default("cron")
+  toEmail       String?
+  ccEmails      Json     @default("[]")
+  subject       String?
+  summaryJson   Json?
+  errorSummary  String?
+  /// CallFollowUpMailRun this mail belongs to (null for rows logged before runs existed).
+  runId         String?
+  /// first | followup
+  mailKind      String   @default("first")
+  createdAt     DateTime @default(now())
+  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, createdAt(sort: Desc)])
+  @@index([companyId, sendingDate, purchaseMonth, merchantKey, status])
+  @@index([runId, mailKind])
+}
+
+/// One scheduled Call Follow-up Mail run (company + Sending date + month), saved when first
+/// calculated: follow-up setting, recipients and first-mail counts. Later card changes never touch it.
+model CallFollowUpMailRun {
+  id                  String    @id @default(cuid())
+  companyId           String
+  sendingDate         String
+  purchaseMonth       String
+  followUpEnabled     Boolean
+  followUpDays        Int
+  /// HH:mm (Asia/Colombo) — the follow-up goes out from this time on its date.
+  sendTime            String
+  /// Recipients + first-mail counts per merchant (see lib/call-follow-up-mail/runs.ts).
+  snapshotJson        Json
+  /// YYYY-MM-DD of the earliest successful send of the run (cron or Resend).
+  firstSentDate       String?
+  /// Set when every follow-up mail of the run is sent or gave up.
+  followUpDoneAt      DateTime?
+  followUpLockedUntil DateTime?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+  company             Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@unique([companyId, sendingDate, purchaseMonth])
+  @@index([followUpEnabled, followUpDoneAt])
 }
 
 model ReceivableEmailSendLog {
@@ -2384,6 +2531,7 @@ model ContactMaster {
   removedEmails            ContactRemovedEmail[]
   callQueueItems           ContactInsightCallQueue[]
   osRegistrationCaptures   OsRegistrationCapture[]
+  loyaltyWishSends         LoyaltyWishSend[]
 
   @@index([companyId, lastPurchaseAt])
   @@index([companyId, updatedAt(sort: Desc)])
@@ -3776,7 +3924,7 @@ model StockHealthSummaryMail {
   mailDate   String
   /// weekly (mail 1, Weekly Summary) | rop (mail 2, ROP Status).
   part       String
-  /// sending | sent | failed (only a failed send is tried again).
+  /// sending | sent | failed (only a failed send is tried again). Latest attempt's outcome.
   status     String
   /// Comma-separated recipients the mail went to.
   recipients String
@@ -3784,8 +3932,30 @@ model StockHealthSummaryMail {
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
   company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  attempts   StockHealthSummaryMailAttempt[]
 
   @@unique([companyId, mailDate, part])
+}
+
+/// Every send attempt of a StockHealthSummaryMail (scheduled send, then each Resend), shown as
+/// its history on OGF & Sales Logs → Stock Health Mails. Rows logged before this existed have none.
+model StockHealthSummaryMailAttempt {
+  id          String                 @id @default(cuid())
+  mailId      String
+  /// sent | failed
+  status      String
+  /// cron | resend
+  source      String
+  /// To / CC used for this attempt.
+  recipients  String
+  /// Why it failed (or, for a sent attempt, e.g. "sent without Excel attachments").
+  error       String?
+  /// Who clicked Resend; null for the scheduled send.
+  triggeredBy String?
+  createdAt   DateTime               @default(now())
+  mail        StockHealthSummaryMail @relation(fields: [mailId], references: [id], onDelete: Cascade)
+
+  @@index([mailId, createdAt])
 }
 
 /// Common SKUs left out of Stock Health (gift vouchers, ERP test items). Edited on the screen.
@@ -4280,4 +4450,157 @@ model OrderAvailabilityPriorityWarehouse {
   @@unique([companyId, priority])
   @@unique([companyId, warehouse])
   @@index([companyId])
+}
+
+enum DiscontinuedItemPresence {
+  BOTH
+  ERP1_ONLY
+  ERP2_ONLY
+}
+
+enum DiscontinuedItemVerification {
+  PASS
+  FAIL
+}
+
+/// Purchasing Approval status. PENDING = in both ERPs, only one disabled. SHOPIFY_DRAFT = every
+/// applicable ERP disabled and on ERP 1 (goes to the Shopify Draft tab). DONE = finished
+/// (ERP 2 only items finish at approval; nothing goes to SEO).
+enum DiscontinuedItemStage {
+  AWAITING_APPROVAL
+  PENDING
+  SHOPIFY_DRAFT
+  DONE
+}
+
+/// Discontinued Items history: one row per variant SKU, tracking it from ERP disabling through
+/// Shopify drafting, verification and (optionally) reactivation. "*By" fields hold the user's
+/// display name, like ItemCreation.
+model DiscontinuedItem {
+  id               String                        @id @default(cuid())
+  sku              String                        @unique
+  productTitle     String?
+  priorityStatus   String?
+  maxSaleQty       Int?
+  impressions      Int?
+  clicks           Int?
+  ctr              Decimal?                      @db.Decimal(7, 4)
+  avgPosition      Decimal?                      @db.Decimal(8, 2)
+  presentIn        DiscontinuedItemPresence?
+  erp1DisabledDate DateTime?
+  erp1DisabledBy   String?
+  erp2DisabledDate DateTime?
+  erp2DisabledBy   String?
+  /// The ERP 1 / ERP 2 click ran in test mode (dry run): nothing was changed in that ERP.
+  erp1DryRun       Boolean                       @default(false)
+  erp2DryRun       Boolean                       @default(false)
+  stage            DiscontinuedItemStage         @default(AWAITING_APPROVAL)
+  /// When every applicable ERP was disabled.
+  approvedDate     DateTime?
+  /// When the SEO "approved for drafting" notification counted this item (sent once per item).
+  seoNotifiedAt    DateTime?
+  /// When Shopify was read (once, after approval) to see if the product was already Draft. Draft
+  /// → completed by the system ("Already drafted in Shopify"); null = not checked yet (retried).
+  alreadyDraftCheckedAt DateTime?
+  disableReason    String?
+  redirectionLink  String?
+  draftClickedDate DateTime?
+  draftClickedBy   String?
+  verification     DiscontinuedItemVerification?
+  /// When `verification` was set (the Shopify check of the latest Draft click).
+  verifiedAt       DateTime?
+  /// The weekly "active again" mail included this item (set only after the mail was sent).
+  activeAgainNotifiedAt DateTime?
+  doneDate         DateTime?
+  madeActiveAgain  Boolean                       @default(false)
+  activeDate       DateTime?
+  createdAt        DateTime                      @default(now())
+  updatedAt        DateTime                      @updatedAt
+
+  draftAttempts    DiscontinuedItemDraftAttempt[]
+
+  @@index([stage])
+  @@index([presentIn])
+  @@index([doneDate])
+  @@index([createdAt])
+}
+
+/// Result of the Shopify check of one Draft click.
+enum DiscontinuedDraftCheckResult {
+  /// Waiting for the check (daily at 5:30 PM).
+  AWAITING
+  /// Shopify status Draft.
+  PASS
+  /// Shopify status Active or Archived (mismatch).
+  FAIL
+  /// Could not check (no handle, product not found, Shopify error): retried every run.
+  CHECK_FAILED
+}
+
+/// Every Draft click on a Discontinued Item and its Shopify check — earlier attempts are kept.
+model DiscontinuedItemDraftAttempt {
+  id                    String                       @id @default(cuid())
+  itemId                String
+  clickedAt             DateTime
+  clickedBy             String
+  result                DiscontinuedDraftCheckResult @default(AWAITING)
+  /// Shopify status read (DRAFT / ACTIVE / ARCHIVED), when found.
+  shopifyStatus         String?
+  /// Product handle used for the check.
+  handle                String?
+  checkedAt             DateTime?
+  checkCount            Int                          @default(0)
+  /// Why the last check could not be done (CHECK_FAILED).
+  lastError             String?
+  /// "Check failed" notification sent for this attempt (once).
+  checkFailedNotifiedAt DateTime?
+  createdAt             DateTime                     @default(now())
+  updatedAt             DateTime                     @updatedAt
+  item                  DiscontinuedItem             @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([result, clickedAt])
+  @@index([itemId, clickedAt])
+}
+
+/// Discontinued Items notifications: when each one was last sent, so it is not repeated.
+/// key = "pending" (Purchasing: first send, then weekly while any remain; removed at 0).
+model DiscontinuedItemReminderState {
+  key        String   @id
+  lastSentAt DateTime
+  lastCount  Int
+  updatedAt  DateTime @updatedAt
+}
+
+/// Discontinued Items → Shopify Draft: an uploaded Search Console "Pages" export (latest one is
+/// used). Metrics are merged per product handle: { handle: [clicks, impressions, Σ(impressions ×
+/// position)] }.
+model DiscontinuedSearchConsoleReport {
+  id           String   @id @default(cuid())
+  fileName     String
+  /// The file's own "created" date (workbook properties); must be today (Sri Lanka) to upload.
+  fileCreatedAt DateTime?
+  uploadedBy   String
+  uploadedAt   DateTime @default(now())
+  /// Rows on the Pages sheet / product-page rows used / rows skipped (not a product page, bad numbers).
+  pagesRead    Int
+  productRows  Int
+  skippedRows  Int
+  /// Distinct product handles in the file.
+  handleCount  Int
+  /// The Filters sheet as read ({ "Search type": "...", ... }).
+  filters      Json
+  /// Messages shown with the report (e.g. a filter that differs from the expected one).
+  warnings     Json
+  metrics      Json
+
+  @@index([uploadedAt])
+}
+
+/// Discontinued Items settings, editable on the screen (not hard-coded). key → JSON value, e.g.
+/// "active_again_mail" = { weekday, time, lastRunWeek } for the weekly "active again" mail.
+model DiscontinuedItemSetting {
+  key       String   @id
+  value     Json
+  updatedBy String?
+  updatedAt DateTime @updatedAt
 }

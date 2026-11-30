@@ -9,7 +9,16 @@ import {
   STOCK_AVAILABILITY_STATUS_WEEKLY_TEMPLATE,
   STOCK_HEALTH_WEEKLY_SUMMARY_TEMPLATE,
 } from "@/lib/stock-health/mail-templates";
+import { ACTIVE_AGAIN_MAIL_TEMPLATE } from "@/lib/discontinued-items/active-again-mail-template";
 import { NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE } from "@/lib/newly-added-review/mail-templates";
+import {
+  CALL_FOLLOW_UP_FIXED_MAIL_TEMPLATE,
+  CALL_FOLLOW_UP_MAIL_TEMPLATE,
+  CALL_FOLLOW_UP_FIXED_FOLLOWUP_MAIL_TEMPLATE,
+  CALL_FOLLOW_UP_FOLLOWUP_MAIL_TEMPLATE,
+  CALL_FOLLOW_UP_SUMMARY_FOLLOWUP_MAIL_TEMPLATE,
+  CALL_FOLLOW_UP_SUMMARY_MAIL_TEMPLATE,
+} from "@/lib/call-follow-up-mail/constants";
 
 export const EMAIL_TEMPLATE_KEY_RE = /^[a-z][a-z0-9_]{1,63}$/;
 
@@ -42,6 +51,7 @@ export const RECEIVABLE_OPERATIONS_SUMMARY_DAILY_KEY = "receivable_operations_su
 export const SUPPLIER_PAYABLE_OUTSTANDING_DAILY_KEY = "supplier_payable_outstanding_daily";
 export const MARGIN_ISSUES_DAILY_KEY = "margin_issues_daily";
 export const INVENTORY_AGEING_DAILY_KEY = "inventory_ageing_daily";
+export const INVENTORY_AGEING_SUMMARY_DAILY_KEY = "inventory_ageing_summary_daily";
 
 const STOCK_PRICE_MISSING_PLACEHOLDERS = [
   "companyName",
@@ -285,10 +295,25 @@ export const BUILTIN_EMAIL_TEMPLATES: EmailTemplateDefinition[] = [
     builtin: true,
     automated: true,
   },
+  {
+    key: INVENTORY_AGEING_SUMMARY_DAILY_KEY,
+    name: "Inventory ageing summary",
+    subject: "Inventory ageing summary — {{reportDate}}",
+    bodyHtml: `<p>Inventory ageing summary for <strong>{{reportDate}}</strong>.</p>{{summaryTableHtml}}<p style="color:#666;font-size:12px;margin-top:24px;">The full item-level report and reconciliation are attached as an Excel file.</p>`,
+    recipients: "",
+    ccRecipients: "",
+    placeholders: ["companyName", "reportDate", "generatedAt", "summaryTableHtml", "itemCount", "eligibleStock", "openingStock", "unallocatedStock"],
+    builtin: true,
+    automated: true,
+  },
   // Stock Health weekly mails: Monday (Stock Availability Status) and Tuesday (Weekly Summary).
   // The tables fill the {{…Html}} placeholders; no recipients until someone adds them.
   // Newly Added Priority Review: first Tuesday of each month (generated parts fill {{…Html}}).
-  ...[STOCK_AVAILABILITY_STATUS_WEEKLY_TEMPLATE, STOCK_HEALTH_WEEKLY_SUMMARY_TEMPLATE, NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE].map((t) => ({
+  // Discontinued Items: weekly "active again" mail (day / time set on Item Drafting).
+  // Call Follow-up Mail: subject / body here; To / CC per merchant come from its own card.
+  // Call Follow-up Summary: subject / body / To / CC all here (no card fields).
+  // Follow-ups: merchant / fixed use the run's To / CC; the summary follow-up uses its own To / CC here.
+  ...[STOCK_AVAILABILITY_STATUS_WEEKLY_TEMPLATE, STOCK_HEALTH_WEEKLY_SUMMARY_TEMPLATE, NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE, ACTIVE_AGAIN_MAIL_TEMPLATE, CALL_FOLLOW_UP_MAIL_TEMPLATE, CALL_FOLLOW_UP_FIXED_MAIL_TEMPLATE, CALL_FOLLOW_UP_SUMMARY_MAIL_TEMPLATE, CALL_FOLLOW_UP_FOLLOWUP_MAIL_TEMPLATE, CALL_FOLLOW_UP_FIXED_FOLLOWUP_MAIL_TEMPLATE, CALL_FOLLOW_UP_SUMMARY_FOLLOWUP_MAIL_TEMPLATE].map((t) => ({
     ...t,
     recipients: "",
     ccRecipients: "",

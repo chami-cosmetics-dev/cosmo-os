@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { HeartPulse } from "lucide-react";
 
 import { StockHealthDashboardCard } from "@/components/organisms/stock-health-dashboard";
-import { StockHealthExcludedSkusCard } from "@/components/organisms/stock-health-excluded-skus";
 import {
   StockHealthOutOfStockCard,
   type StockHealthOutOfStockFilter,
@@ -25,10 +25,11 @@ import {
   type RopDetailsFilters,
 } from "@/lib/stock-health/rop-details";
 
-export function StockHealthPanel({ canManageExcludedSkus }: { canManageExcludedSkus: boolean }) {
+export function StockHealthPanel() {
   const [tab, setTab] = useState<StockHealthTab>("dashboard");
-  // Bumped when the excluded SKUs change, so the tables reload.
-  const [reloadKey, setReloadKey] = useState(0);
+  // Excluded SKUs are edited on their own screen (Discontinued Items → Excluded SKUs); the
+  // tables read the list on every load, so Refresh picks up a change.
+  const reloadKey = 0;
   // Bumped after one table's Refresh rebuilt the shared ERP data, so the other shows it too.
   const [weeklyReloadKey, setWeeklyReloadKey] = useState(0);
   const [ropReloadKey, setRopReloadKey] = useState(0);
@@ -111,10 +112,13 @@ export function StockHealthPanel({ canManageExcludedSkus }: { canManageExcludedS
             onOpenOutOfStock={openOutOfStock}
             onOpenRopDetails={openRopDetails}
           />
-          <StockHealthExcludedSkusCard
-            canManage={canManageExcludedSkus}
-            onChange={() => setReloadKey((key) => key + 1)}
-          />
+          <p className="text-xs text-muted-foreground">
+            Common SKUs left out of these tables are managed on{" "}
+            <Link href="/dashboard/discontinued-items/excluded-skus" className="font-medium text-primary underline-offset-4 hover:underline">
+              Discontinued Items → Excluded SKUs
+            </Link>
+            .
+          </p>
         </TabsContent>
 
         <TabsContent value="out_of_stock" forceMount className="mt-4 data-[state=inactive]:hidden">

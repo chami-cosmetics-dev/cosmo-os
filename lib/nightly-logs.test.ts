@@ -20,13 +20,18 @@ describe("nightly-logs helpers", () => {
   it("validates query defaults", () => {
     expect(nightlyLogsQuerySchema.parse({})).toEqual({
       kind: "ogf",
+      type: "all",
       page: 1,
       limit: 20,
     });
     expect(nightlyLogsQuerySchema.parse({ kind: "sms", page: "2", limit: "10" })).toEqual({
       kind: "sms",
+      type: "all",
       page: 2,
       limit: 10,
     });
+    expect(nightlyLogsQuerySchema.parse({ kind: "call_follow_up", type: "followup_summary" }).type).toBe(
+      "followup_summary",
+    );
   });
 });

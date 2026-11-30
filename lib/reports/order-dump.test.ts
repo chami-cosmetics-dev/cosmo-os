@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  countCsvDataRows,
   createCsvRowCounter,
+  dumpPageIncludesHeader,
+  nextDumpPageHref,
   dumpExposeHeaders,
   dumpProgressPercent,
   parseContentDispositionFilename,
@@ -10,12 +13,14 @@ import {
   parseDumpTotalHeader,
 } from "@/lib/reports/dump-download";
 import {
+  createOrderInvoiceItemRow,
   createOrderInvoiceRow,
   getOrderInvoiceCsvHeaders,
   getOrderInvoiceItemCsvHeaders,
   joinDumpCouponCodes,
   resolveDumpCompletedAt,
   resolveDumpMerchantName,
+  resolveDumpPaymentGateway,
 } from "@/lib/reports/order-dump";
 import { getOrderDiscountCouponCode } from "@/lib/order-discount-coupon";
 import { getMerchantCouponCode } from "@/lib/order-merchant-coupon";
@@ -117,6 +122,37 @@ describe("resolveDumpMerchantName", () => {
         userToGroup,
       }),
     ).toBe("sandali");
+  });
+});
+
+describe("resolveDumpPaymentGateway", () => {
+  it("falls back to OrderPaymentEntry mode when gateway columns are empty", () => {
+    expect(
+      resolveDumpPaymentGateway({
+        paymentGatewayPrimary: null,
+        paymentGatewayNames: [],
+        paymentEntryModes: ["Credit Card", "Credit Card"],
+      }),
+    ).toBe("Credit Card");
+  });
+
+  it("skips None / N/A placeholders before payment entry modes", () => {
+    expect(
+      resolveDumpPaymentGateway({
+        paymentGatewayPrimary: "None",
+        paymentGatewayNames: ["N/A"],
+        paymentEntryModes: ["Cash"],
+      }),
+    ).toBe("Cash");
+  });
+
+  it("reads Adapt cash/card context when paymentMethod is blank", () => {
+    expect(
+      resolveDumpPaymentGateway({
+        paymentMethod: "N/A",
+        rawPaymentContext: { cash: 1000, card: 0 },
+      }),
+    ).toBe("Cash");
   });
 });
 
@@ -309,6 +345,92 @@ describe("dump cancel_reason column", () => {
   });
 });
 
+describe("createOrderInvoiceItemRow completed_date", () => {
+  it("uses delivery date when present (OSF month rule)", () => {
+    const row = createOrderInvoiceItemRow({
+      invoiceNo: "6001",
+      erpInvoiceId: null,
+      sourceName: "web",
+      merchantCouponCode: null,
+      couponCode: null,
+      createdAt: new Date("2026-09-28T10:00:00+05:30"),
+      locationName: "Online",
+      customerName: "Ada",
+      customerEmail: null,
+      customerPhone: null,
+      sku: "ALT02_1",
+      barcode: null,
+      brand: null,
+      productTitle: "Item",
+      quantity: 1,
+      unitPrice: "100",
+      discountedPrice: null,
+      afterDiscountTotal: null,
+      lineTotal: "100",
+      fulfillmentStage: "invoice_complete",
+      financialStatus: "paid",
+      deliveryCompleteAt: new Date("2026-10-02T10:00:00+05:30"),
+      deliveryCompleteBy: "Rider",
+      invoiceCompleteAt: new Date("2026-10-15T10:00:00+05:30"),
+      fulfillmentStatus: "fulfilled",
+      paymentGateway: "cod",
+      merchantName: "",
+      createdBy: "",
+    });
+
+    expect(row.invoice_date).toBe("2026-09-28");
+    expect(row.delivery_completed_date).toBe("2026-10-02");
+    expect(row.invoice_complete_date).toBe("2026-10-15");
+    expect(row.completed_date).toBe("2026-10-02");
+    expect(row.status).toBe("Completed");
+  });
+
+  it("falls back to invoice complete when delivery is blank", () => {
+    const row = createOrderInvoiceItemRow({
+      invoiceNo: "100-000191",
+      erpInvoiceId: null,
+      sourceName: "erpnext-pos",
+      merchantCouponCode: null,
+      couponCode: null,
+      createdAt: new Date("2026-07-14T10:00:00+05:30"),
+      locationName: "POS",
+      customerName: "Ada",
+      customerEmail: null,
+      customerPhone: null,
+      sku: "ALT02_1",
+      barcode: null,
+      brand: null,
+      productTitle: "Item",
+      quantity: 1,
+      unitPrice: "100",
+      discountedPrice: null,
+      afterDiscountTotal: null,
+      lineTotal: "100",
+      fulfillmentStage: "invoice_complete",
+      financialStatus: "paid",
+      deliveryCompleteAt: null,
+      deliveryCompleteBy: "",
+      invoiceCompleteAt: new Date("2026-10-08T10:00:00+05:30"),
+      fulfillmentStatus: "fulfilled",
+      paymentGateway: "cash",
+      merchantName: "",
+      createdBy: "",
+    });
+
+    expect(row.delivery_completed_date).toBe("");
+    expect(row.invoice_complete_date).toBe("2026-10-08");
+    expect(row.completed_date).toBe("2026-10-08");
+    expect(row.status).toBe("Completed");
+  });
+
+  it("exposes completed_date before pos_sale on item dump headers", () => {
+    const item = getOrderInvoiceItemCsvHeaders();
+    expect(item).toContain("invoice_complete_date");
+    expect(item).toContain("completed_date");
+    expect(item.indexOf("completed_date")).toBeLessThan(item.indexOf("pos_sale"));
+  });
+});
+
 describe("dump download progress", () => {
   it("counts CSV data rows ignoring quoted newlines", () => {
     const counter = createCsvRowCounter();
@@ -336,5 +458,22 @@ describe("dump page headers", () => {
     expect(parseDumpCountHeader("-1")).toBe(0);
     expect(dumpExposeHeaders()).toContain("X-Dump-Has-More");
     expect(dumpExposeHeaders()).toContain("X-Dump-Page-Contacts");
+  });
+
+  it("counts continuation pages that have no header row", () => {
+    expect(countCsvDataRows("6001,a\r\n6002,b\r\n", false)).toBe(2);
+    expect(countCsvDataRows("INVOICE_NO,ADDRESS\r\n6001,a\r\n", true)).toBe(1);
+  });
+
+  it("builds the next dump page without dropping report filters", () => {
+    const href = "/api/admin/reports/orders?report=invoice&range=last-90&omit_customer_phone=1";
+    expect(dumpPageIncludesHeader(href)).toBe(true);
+    const next = nextDumpPageHref(href, "ord_123");
+    expect(next).toContain("report=invoice");
+    expect(next).toContain("range=last-90");
+    expect(next).toContain("omit_customer_phone=1");
+    expect(next).toContain("after=ord_123");
+    expect(next).toContain("header=0");
+    expect(dumpPageIncludesHeader(next)).toBe(false);
   });
 });

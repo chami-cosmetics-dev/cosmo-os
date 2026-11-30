@@ -7,6 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  CALL_FOLLOW_UP_FIXED_FOLLOWUP_MAIL_KEY,
+  CALL_FOLLOW_UP_FIXED_MAIL_KEY,
+  CALL_FOLLOW_UP_FOLLOWUP_MAIL_KEY,
+  CALL_FOLLOW_UP_MAIL_KEY,
+} from "@/lib/call-follow-up-mail/constants";
 import { notify } from "@/lib/notify";
 
 export type EmailTemplateDto = {
@@ -333,57 +339,60 @@ export function EmailTemplatesSettingsForm({
       </CardHeader>
       <CardContent className="space-y-6">
         <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-          <div className="space-y-3 rounded-2xl border border-border/70 p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="text-muted-foreground text-[11px] font-semibold tracking-[0.18em] uppercase">
-                Templates
-              </p>
-              {canEdit && (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={isBusy}
-                  onClick={startCreate}
-                >
-                  <Plus className="size-3.5" aria-hidden />
-                  New
-                </Button>
-              )}
-            </div>
-            <ul className="space-y-1">
-              {templates.map((t) => {
-                const active = !creating && selectedKey === t.key;
-                return (
-                  <li key={t.key}>
-                    <button
-                      type="button"
-                      disabled={isBusy}
-                      onClick={() => selectTemplate(t)}
-                      className={`w-full rounded-xl px-3 py-2 text-left text-sm transition-colors ${
-                        active
-                          ? "bg-primary/10 font-medium text-foreground"
-                          : "hover:bg-secondary/40 text-muted-foreground"
-                      }`}
-                    >
-                      <span className="block truncate">{t.name}</span>
-                      <span className="text-muted-foreground block truncate text-[11px]">
-                        {t.key}
-                        {t.automated ? " · daily" : ""}
-                        {!t.saved && t.builtin ? " · default" : ""}
-                      </span>
-                    </button>
+          {/* lg: the list takes the editor column's height (down to the Save bar) and scrolls inside. */}
+          <div className="relative">
+            <div className="flex max-h-96 flex-col gap-3 rounded-2xl border border-border/70 p-3 lg:absolute lg:inset-0 lg:max-h-none">
+              <div className="flex shrink-0 items-center justify-between gap-2">
+                <p className="text-muted-foreground text-[11px] font-semibold tracking-[0.18em] uppercase">
+                  Templates
+                </p>
+                {canEdit && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={isBusy}
+                    onClick={startCreate}
+                  >
+                    <Plus className="size-3.5" aria-hidden />
+                    New
+                  </Button>
+                )}
+              </div>
+              <ul className="-mr-1 min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
+                {templates.map((t) => {
+                  const active = !creating && selectedKey === t.key;
+                  return (
+                    <li key={t.key}>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => selectTemplate(t)}
+                        className={`w-full rounded-xl px-3 py-2 text-left text-sm transition-colors ${
+                          active
+                            ? "bg-primary/10 font-medium text-foreground"
+                            : "hover:bg-secondary/40 text-muted-foreground"
+                        }`}
+                      >
+                        <span className="block truncate">{t.name}</span>
+                        <span className="text-muted-foreground block truncate text-[11px]">
+                          {t.key}
+                          {t.automated ? " · daily" : ""}
+                          {!t.saved && t.builtin ? " · default" : ""}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+                {creating && (
+                  <li>
+                    <div className="bg-primary/10 rounded-xl px-3 py-2 text-sm font-medium">
+                      New template
+                    </div>
                   </li>
-                );
-              })}
-              {creating && (
-                <li>
-                  <div className="bg-primary/10 rounded-xl px-3 py-2 text-sm font-medium">
-                    New template
-                  </div>
-                </li>
-              )}
-            </ul>
+                )}
+              </ul>
+            </div>
           </div>
 
           <form
@@ -474,6 +483,17 @@ export function EmailTemplatesSettingsForm({
                     disabled={!canEdit || isBusy}
                     placeholder="asitha@cosmetics.lk"
                   />
+                  {(draft.key === CALL_FOLLOW_UP_MAIL_KEY ||
+                    draft.key === CALL_FOLLOW_UP_FIXED_MAIL_KEY ||
+                    draft.key === CALL_FOLLOW_UP_FOLLOWUP_MAIL_KEY ||
+                    draft.key === CALL_FOLLOW_UP_FIXED_FOLLOWUP_MAIL_KEY) && (
+                    <p className="text-muted-foreground text-xs">
+                      Live mails use the To / CC on the Call Follow-up Mail card below (merchant
+                      email + Online / Shop CC, or the Fixed mail To / CC); follow-ups use the To / CC
+                      saved when the first mail was sent. To / CC here are only for &quot;Send test
+                      mail&quot;.
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2">

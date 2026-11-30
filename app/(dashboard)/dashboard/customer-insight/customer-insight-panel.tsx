@@ -242,8 +242,8 @@ function formatMemberSince(iso: string | null | undefined) {
 }
 
 /**
- * `contact.lastPurchaseAt` is the newest completed Cosmo order or Adapt invoice
- * on this page, not the drifting ContactMaster stamp.
+ * `contact.lastPurchaseAt` is newest completed Cosmo/Adapt invoice created date
+ * (same as Invoice history Date), not delivery-complete or ContactMaster stamp.
  */
 function formatLastPurchased(lastPurchaseAt: string | null, emptyLabel: string) {
   return lastPurchaseAt ? formatAppDate(lastPurchaseAt, "—") : emptyLabel;
@@ -2063,12 +2063,16 @@ export function CustomerInsightPanel({
       const res = await fetch(`/api/admin/customer-insight/filter?${params}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        setFilterResults(null);
+        setFilterTotal(0);
         notify.error(data.error ?? "Filter failed.");
         return;
       }
       setFilterResults((data.items ?? []) as AllocatedFilterItemDto[]);
       setFilterTotal(data.pagination?.total ?? 0);
     } catch {
+      setFilterResults(null);
+      setFilterTotal(0);
       notify.error("Filter failed.");
     } finally {
       setBusyKey(null);
@@ -2729,8 +2733,9 @@ export function CustomerInsightPanel({
                 Purchased from
               </legend>
               <p className="text-muted-foreground text-xs">
-                Contacts whose last purchase falls on these dates. Results include
-                phone numbers. Same day in both fields = that date only.
+                Contacts whose last completed invoice date falls here (Cosmo
+                created / Adapt invoice). Same day in both fields = that date
+                only.
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1 text-sm">
@@ -2759,8 +2764,8 @@ export function CustomerInsightPanel({
                 No purchase
               </legend>
               <p className="text-muted-foreground text-xs">
-                Last purchase not in this range. Never bought counts. Same day
-                in both fields = that date only.
+                Last completed invoice date not in this range. Never bought
+                counts. Same day in both fields = that date only.
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1 text-sm">

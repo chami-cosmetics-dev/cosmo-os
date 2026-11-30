@@ -5,12 +5,13 @@ import {
   EmailTemplatesSettingsForm,
   type EmailTemplateDto,
 } from "@/components/molecules/email-templates-settings-form";
+import { CallFollowUpMailSettingsForm } from "@/components/molecules/call-follow-up-mail-settings-form";
 import { ErpSyncFailureEmailSettingsForm } from "@/components/molecules/erp-sync-failure-email-settings-form";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { BUILTIN_EMAIL_TEMPLATES, GRN_PENDING_DAILY_KEY, RECEIVABLE_DELIVERY_PAYMENT_PENDING_DAILY_KEY } from "@/lib/email-templates/catalog";
 import { prisma } from "@/lib/prisma";
-import { hasPermission, requirePermission } from "@/lib/rbac";
+import { hasAnyPermission, hasPermission, requireAnyPermission } from "@/lib/rbac";
 import { ChevronLeft, Mail } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -72,7 +73,10 @@ function mergeTemplates(
 }
 
 export default async function EmailTemplatesSettingsPage() {
-  const auth = await requirePermission("settings.email_templates");
+  const auth = await requireAnyPermission([
+    "settings.email_templates",
+    "settings.call_follow_up_mail",
+  ]);
   if (!auth.ok) {
     if (auth.status === 401) redirect("/login");
     return (
@@ -99,11 +103,16 @@ export default async function EmailTemplatesSettingsPage() {
     );
   }
   const canManageEmailTemplates = hasPermission(auth.context, "settings.email_templates");
+  // settings.call_follow_up_mail alone: this page shows only the Call Follow-up Mail card.
+  const canManageCallFollowUpMail = hasAnyPermission(auth.context, [
+    "settings.email_templates",
+    "settings.call_follow_up_mail",
+  ]);
 
   const companyId = auth.context!.user!.companyId;
   let initialTemplates: { templates: EmailTemplateDto[] } | null = null;
 
-  if (companyId) {
+  if (companyId && canManageEmailTemplates) {
     const templates = await prisma.emailTemplate.findMany({
       where: { companyId },
       select: {
@@ -139,15 +148,21 @@ export default async function EmailTemplatesSettingsPage() {
           Email Templates
         </h1>
         <p className="text-muted-foreground mt-2 max-w-3xl text-sm sm:text-base">
-          Multiple templates per company — edit subject, To, CC, and HTML. Built-in keys power
-          automated reports; create custom keys for other mails.
+          {canManageEmailTemplates
+            ? "Multiple templates per company — edit subject, To, CC, and HTML. Built-in keys power automated reports; create custom keys for other mails."
+            : "Call Follow-up Mail settings."}
         </p>
       </section>
-      <EmailTemplatesSettingsForm
-        canEdit={canManageEmailTemplates}
-        initialTemplates={initialTemplates}
-      />
-      <ErpSyncFailureEmailSettingsForm canEdit={canManageEmailTemplates} />
+      {canManageEmailTemplates && (
+        <>
+          <EmailTemplatesSettingsForm
+            canEdit={canManageEmailTemplates}
+            initialTemplates={initialTemplates}
+          />
+          <ErpSyncFailureEmailSettingsForm canEdit={canManageEmailTemplates} />
+        </>
+      )}
+      <CallFollowUpMailSettingsForm canEdit={canManageCallFollowUpMail} />
     </div>
   );
 }

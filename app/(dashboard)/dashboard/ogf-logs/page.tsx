@@ -10,7 +10,7 @@ import {
   type OgfEmailLogDto,
 } from "@/lib/nightly-logs";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/rbac";
+import { hasPermission, requireAnyPermission } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
 
@@ -70,12 +70,27 @@ async function loadSmsPage(companyId: string): Promise<{
   };
 }
 
-export default async function OgfLogsPage() {
-  const auth = await requirePermission("settings.manage");
+const LOG_TABS = ["ogf", "sms"] as const;
+/** Tabs that moved to Email Logs: old links (bookmarks, reminders) are sent there. */
+const EMAIL_LOG_TABS = ["stock-health", "call-follow-up"];
+
+export default async function OgfLogsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string }>;
+}) {
+  const { tab } = await searchParams;
+  const auth = await requireAnyPermission(["settings.manage", "logs.call_follow_up_mail"]);
   if (!auth.ok) {
     if (auth.status === 401) redirect("/login");
     return <PermissionDeniedCard />;
   }
+  // Call Follow-up Mail / Stock Health Mails now live on Email Logs; logs.call_follow_up_mail
+  // alone sees nothing here.
+  if (EMAIL_LOG_TABS.includes(tab ?? "") || !hasPermission(auth.context, "settings.manage")) {
+    redirect(`/dashboard/email-logs${tab && EMAIL_LOG_TABS.includes(tab) ? `?tab=${tab}` : ""}`);
+  }
+  const initialTab = (LOG_TABS as readonly string[]).includes(tab ?? "") ? (tab as string) : "ogf";
 
   const isOgfConfigured = Boolean(process.env.OGF_LOCATION_ID);
   const companyId = auth.context?.user?.companyId;
@@ -85,19 +100,11 @@ export default async function OgfLogsPage() {
     : [
         {
           logs: [] as OgfEmailLogDto[],
-          pagination: {
-            page: 1,
-            limit: NIGHTLY_LOGS_DEFAULT_LIMIT,
-            total: 0,
-          },
+          pagination: { page: 1, limit: NIGHTLY_LOGS_DEFAULT_LIMIT, total: 0 },
         },
         {
           logs: [] as DailySalesSmsLogDto[],
-          pagination: {
-            page: 1,
-            limit: NIGHTLY_LOGS_DEFAULT_LIMIT,
-            total: 0,
-          },
+          pagination: { page: 1, limit: NIGHTLY_LOGS_DEFAULT_LIMIT, total: 0 },
         },
       ];
 
@@ -110,8 +117,8 @@ export default async function OgfLogsPage() {
         </p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">OGF &amp; Daily Sales Logs</h1>
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground sm:text-base">
-          Review OGF email and daily sales SMS history in separate tabs. Use Resend on a failed
-          row, or Send for date on the SMS tab when a day was missed.
+          Review OGF email and daily sales SMS history in separate tabs. Use Resend on a failed row, or Send
+          for date on the SMS tab when a day was missed. Stock Health and Call Follow-up mails are on Email Logs.
         </p>
       </section>
 
@@ -121,6 +128,7 @@ export default async function OgfLogsPage() {
         ogfPagination={ogf.pagination}
         smsLogs={sms.logs}
         smsPagination={sms.pagination}
+        initialTab={initialTab}
       />
     </div>
   );

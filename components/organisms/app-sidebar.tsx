@@ -10,6 +10,8 @@ import {
   MessageSquare,
   Package,
   PackageCheck,
+  ListX,
+  PackageX,
   Plus,
   Settings,
   ShoppingBag,
@@ -180,7 +182,9 @@ export function AppSidebar({
     hasOutlet;
   const canViewCompanySettings = hasSidebarPermission("settings.company");
   const canViewSuppliersSettings = hasSidebarPermission("settings.suppliers");
-  const canViewEmailTemplates = hasSidebarPermission("settings.email_templates");
+  const canViewEmailTemplates =
+    hasSidebarPermission("settings.email_templates") ||
+    hasSidebarPermission("settings.call_follow_up_mail");
   const canViewSmsSettings = hasSidebarPermission("settings.sms_portal");
   const canViewFulfillmentSettings = hasSidebarPermission("settings.fulfillment");
   const canViewContactAllocationSettings = hasSidebarPermission(
@@ -201,6 +205,7 @@ export function AppSidebar({
     hasSidebarPermission(REPORT_DUMP_PERMISSIONS.utilityInvoice90) ||
     hasSidebarPermission(REPORT_DUMP_PERMISSIONS.utilityInvoiceItem90);
   const canViewAudit = canViewUsers;
+  const canViewCallFollowUpLogs = hasSidebarPermission("logs.call_follow_up_mail");
   const canViewComplaints =
     hasSidebarPermission("complaints.create") ||
     hasSidebarPermission("complaints.read") ||
@@ -283,6 +288,12 @@ export function AppSidebar({
     canViewNewItemRequests ||
     Boolean(fulfillmentHref);
   const canViewStickers = canStickerBatch || canStickerPrint;
+  const canViewDiscontinuedItems =
+    hasSidebarPermission("discontinued_items.purchasing_approval.read") ||
+    hasSidebarPermission("discontinued_items.shopify_draft.read") ||
+    hasSidebarPermission("discontinued_items.manager");
+  // Shared list (Stock Health, Shop Stock Status, Item Drafting): either screen's users see it.
+  const canViewExcludedSkus = canViewDiscontinuedItems || canViewStockHealth;
   const canViewSeoContent = hasSidebarPermission("products.seo.read");
   const canViewProductManagement = canViewProducts || canViewVatStatus || canViewSeoContent;
   const pathname = usePathname();
@@ -549,7 +560,7 @@ export function AppSidebar({
             </SidebarGroupContent>
           </SidebarGroup>
         )}
-        {(canViewReports || canViewUtilityDumps || canViewAudit || canViewFailedWebhooks || canViewStockComparer) && (
+        {(canViewReports || canViewUtilityDumps || canViewAudit || canViewFailedWebhooks || canViewStockComparer || canViewCallFollowUpLogs) && (
           <SidebarGroup>
             <SidebarGroupLabel>Reports</SidebarGroupLabel>
             <SidebarGroupContent>
@@ -641,6 +652,14 @@ export function AppSidebar({
                   isActive={pathname === "/dashboard/ogf-logs"}
                 />
               )}
+              {(canViewAudit || canViewCallFollowUpLogs) && (
+                <NavItem
+                  href="/dashboard/email-logs"
+                  icon={Mail}
+                  label={canViewAudit ? "Email Logs" : "Call Follow-up Mail Logs"}
+                  isActive={pathname === "/dashboard/email-logs"}
+                />
+              )}
               {canViewAudit && !hasOgf && (
                 <NavItem
                   href="/dashboard/sales-sms-logs"
@@ -664,6 +683,9 @@ export function AppSidebar({
               )}
               {canViewEmailTemplates && (
                 <NavItem href="/dashboard/settings/email-templates" icon={Mail} label="Email Templates" isActive={pathname === "/dashboard/settings/email-templates"} />
+              )}
+              {canViewSmsSettings && (
+                <NavItem href="/dashboard/settings/sms-templates" icon={MessageSquare} label="SMS Templates" isActive={pathname === "/dashboard/settings/sms-templates"} />
               )}
               {canViewSmsSettings && (
                 <NavItem href="/dashboard/settings/sms-notifications" icon={MessageSquare} label="SMS Notifications" isActive={pathname === "/dashboard/settings/sms-notifications"} />
@@ -723,6 +745,29 @@ export function AppSidebar({
               )}
               {canViewProducts && (
                 <NavItem href="/dashboard/products/vendors-categories" icon={Tags} label="Vendors & Categories" isActive={pathname === "/dashboard/products/vendors-categories"} />
+              )}
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+        {(canViewDiscontinuedItems || canViewExcludedSkus) && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Discontinued Items</SidebarGroupLabel>
+            <SidebarGroupContent>
+              {canViewDiscontinuedItems && (
+                <NavItem
+                  href="/dashboard/discontinued-items/item-drafting"
+                  icon={PackageX}
+                  label="Item Drafting"
+                  isActive={pathname === "/dashboard/discontinued-items/item-drafting"}
+                />
+              )}
+              {canViewExcludedSkus && (
+                <NavItem
+                  href="/dashboard/discontinued-items/excluded-skus"
+                  icon={ListX}
+                  label="Excluded SKUs"
+                  isActive={pathname === "/dashboard/discontinued-items/excluded-skus"}
+                />
               )}
             </SidebarGroupContent>
           </SidebarGroup>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { loadCallFollowUpMailLogPage } from "@/lib/call-follow-up-mail/log-groups";
 import {
   clampPage,
   nightlyLogsQuerySchema,
@@ -8,10 +9,11 @@ import {
   type OgfEmailLogDto,
 } from "@/lib/nightly-logs";
 import { prisma } from "@/lib/prisma";
-import { requirePermission } from "@/lib/rbac";
+import { hasPermission, requireAnyPermission } from "@/lib/rbac";
+import { loadStockHealthMailLogPage } from "@/lib/stock-health/mail-logs";
 
 export async function GET(request: NextRequest) {
-  const auth = await requirePermission("settings.manage");
+  const auth = await requireAnyPermission(["settings.manage", "logs.call_follow_up_mail"]);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -25,6 +27,7 @@ export async function GET(request: NextRequest) {
     kind: request.nextUrl.searchParams.get("kind") ?? undefined,
     page: request.nextUrl.searchParams.get("page") ?? undefined,
     limit: request.nextUrl.searchParams.get("limit") ?? undefined,
+    type: request.nextUrl.searchParams.get("type") ?? undefined,
   });
   if (!parsed.success) {
     return NextResponse.json(
@@ -34,7 +37,22 @@ export async function GET(request: NextRequest) {
   }
 
   const { kind, limit } = parsed.data;
+  // logs.call_follow_up_mail alone may read only the Call Follow-up Mail log.
+  if (kind !== "call_follow_up" && !hasPermission(auth.context, "settings.manage")) {
+    return NextResponse.json({ error: "Permission denied" }, { status: 403 });
+  }
   let page = parsed.data.page;
+
+  if (kind === "call_follow_up") {
+    // One entry per mail, with its attempt history (cron tries + Resends).
+    const { logs, pagination } = await loadCallFollowUpMailLogPage(companyId, parsed.data.type, page, limit);
+    return NextResponse.json({ kind, logs, pagination });
+  }
+
+  if (kind === "stock_health") {
+    const { logs, pagination } = await loadStockHealthMailLogPage(companyId, page, limit);
+    return NextResponse.json({ kind, logs, pagination });
+  }
 
   if (kind === "sms") {
     const total = await prisma.dailySalesSmsSendLog.count({

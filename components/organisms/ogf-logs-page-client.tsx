@@ -15,17 +15,21 @@ type Props = {
   ogfPagination: NightlyLogsPagination;
   smsLogs: DailySalesSmsLogDto[];
   smsPagination: NightlyLogsPagination;
+  /** ?tab= from the URL. */
+  initialTab?: string;
 };
 
+/** OGF & Sales Logs: OGF email + daily sales SMS (mail logs are on Email Logs). */
 export function OgfLogsPageClient({
   ogfConfigured,
   ogfLogs,
   ogfPagination,
   smsLogs,
   smsPagination,
+  initialTab = "ogf",
 }: Props) {
   return (
-    <Tabs defaultValue="ogf" className="gap-5">
+    <Tabs defaultValue={initialTab} className="gap-5">
       <TabsList className="h-auto w-full justify-start gap-1 sm:w-fit">
         <TabsTrigger value="ogf" className="px-3 py-1.5">
           OGF email

@@ -30,7 +30,7 @@ export default async function SettingsPage() {
     ? hasPermission(context, "settings.company")
     : false;
   const canManageEmailTemplates = context
-    ? hasPermission(context, "settings.email_templates")
+    ? hasAnyPermission(context, ["settings.email_templates", "settings.call_follow_up_mail"])
     : false;
   const canManageSmsPortal = context
     ? hasPermission(context, "settings.sms_portal")
@@ -116,6 +116,15 @@ export default async function SettingsPage() {
             description:
               "Configure order lifecycle SMS (order received, package ready, dispatched, delivery complete).",
             href: "/dashboard/settings/sms-notifications",
+            icon: MessageSquare,
+          },
+          {
+            key: "sms-templates",
+            group: "Communication" as const,
+            title: "SMS Templates",
+            description:
+              "Loyalty wish SMS for Gold/Platinum upgrades — edit templates, office number, and random variants.",
+            href: "/dashboard/settings/sms-templates",
             icon: MessageSquare,
           },
         ]

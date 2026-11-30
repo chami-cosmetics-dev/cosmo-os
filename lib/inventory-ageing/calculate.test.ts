@@ -97,6 +97,27 @@ describe("inventory ageing allocation", () => {
     expect(report.items[0]?.buckets.above_150.qty).toBe(30);
     expect(report.reconciliation.discrepancies).toHaveLength(0);
   });
+  it("returns stock to the original Sales Invoice FIFO layer", () => {
+    const report = calculateAgeing({ reportDate: date, metadata: new Map(), receipts: [receipt("PR1", "I1", false, "2026-05-01 10:00:00", 5)], movements: [
+      movement("1", 5, "Purchase Receipt", "PR1", "I1", "2026-05-01", "Main", 5),
+      movement("2", -5, "Sales Invoice", "SI-ORIGINAL", "SI-ITEM", "2026-06-01", "Main", 0),
+      movement("3", 2, "Sales Invoice", "SI-RETURN", "RETURN-ITEM", "2026-06-02", "Main", 2),
+    ], stockReturnLinks: [{ erp: "ERP1", company: "COS", returnVoucherType: "Sales Invoice", returnVoucher: "SI-RETURN", returnItem: "RETURN-ITEM", originalVoucherType: "Sales Invoice", originalVoucher: "SI-ORIGINAL", originalItem: "SI-ITEM" }] });
+    expect(report.items[0]?.totalStockLeft).toBe(2);
+    expect(report.items[0]?.totalCost).toBe(20);
+    expect(report.items[0]?.buckets.above_150.qty).toBe(2);
+    expect(report.reconciliation.unallocatedStockQty).toBe(0);
+  });
+  it("returns Delivery Note stock to the original FIFO layer", () => {
+    const report = calculateAgeing({ reportDate: date, metadata: new Map(), receipts: [receipt("PR1", "I1", false, "2026-05-01 10:00:00", 5)], movements: [
+      movement("1", 5, "Purchase Receipt", "PR1", "I1", "2026-05-01", "Main", 5),
+      movement("2", -5, "Delivery Note", "DN-ORIGINAL", "DN-ITEM", "2026-06-01", "Main", 0),
+      movement("3", 2, "Delivery Note", "DN-RETURN", "RETURN-ITEM", "2026-06-02", "Main", 2),
+    ], stockReturnLinks: [{ erp: "ERP1", company: "COS", returnVoucherType: "Delivery Note", returnVoucher: "DN-RETURN", returnItem: "RETURN-ITEM", originalVoucherType: "Delivery Note", originalVoucher: "DN-ORIGINAL", originalItem: "DN-ITEM" }] });
+    expect(report.items[0]?.totalStockLeft).toBe(2);
+    expect(report.items[0]?.totalCost).toBe(20);
+    expect(report.reconciliation.unallocatedStockQty).toBe(0);
+  });
   it("shows remaining opening reconciliation stock separately even when actual quantity is zero", () => {
     const report = run([{ ...movement("1", 0, "Stock Reconciliation", "SR1", null, "2026-07-01", "Main", 10), valuationRate: 25 }], []);
     expect(report.items[0]?.openingStock).toBe(10);

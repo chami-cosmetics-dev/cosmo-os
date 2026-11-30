@@ -16,6 +16,12 @@ import {
 } from "@/lib/fulfillment-queue-filters";
 import { getLegacyAccSinvFulfillmentWhere } from "@/lib/legacy-acc-sinv";
 import {
+  CITYPAK_WAYBILL_SOURCE,
+  readCitypakWaybillStatus,
+} from "@/lib/citypak-api";
+import {
+  isDmCouponCode,
+  isDmOnlyMerchantTracking,
   isMerchantTrackingCode,
   parseOrderCouponList,
 } from "@/lib/merchant-dm-sales";
@@ -26,12 +32,14 @@ import { prisma } from "@/lib/prisma";
 import {
   canSeeTaskReminderCategory,
   listVisibleTaskReminderCategories,
+  resolveTaskReminderAudiences,
   shouldScopeSampleRemindersToMerchant,
   type TaskReminderAccessContext,
 } from "@/lib/task-reminder-access";
 import { taskReminderHref } from "@/lib/task-reminder-links";
 import { TASK_REMINDER_SLA_MS } from "@/lib/task-reminder-sla";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
+import { listUnresolvedCallFollowUpFailures } from "@/lib/call-follow-up-mail/failures";
 
 export { TASK_REMINDER_SLA_HOURS, TASK_REMINDER_SLA_MS } from "@/lib/task-reminder-sla";
 const REMINDER_LIMIT_PER_CATEGORY = 20;
@@ -51,8 +59,12 @@ export type TaskReminderCategory =
   | "purchasing_rop_threshold"
   | "stock_request_restocked"
   | "item_creation"
-  | "grn_storage_cleanup"
-  | "shop_to_main";
+  | "shop_to_main"
+  | "citypak_delivery_failed"
+  | "discontinued_pending"
+  | "discontinued_shopify_draft"
+  | "call_follow_up_mail_failed"
+  | "grn_storage_cleanup";
 
 export type TaskReminder = {
   id: string;
@@ -1054,6 +1066,298 @@ async function fetchShopToMainReminders(companyId: string, now: Date): Promise<C
   return { reminders, totalCount };
 }
 
+/** Exact CityPak stored status that qualifies for City Pack Delivery Failed. */
+export function isCitypakDeliveryFailedStatus(
+  status: string | null | undefined,
+): boolean {
+  return status === "attempt_failed";
+}
+
+export function resolveCitypakDeliveryFailedSince(input: {
+  rawPayload: unknown;
+  updatedAt?: Date | null;
+  uploadedAt?: Date | null;
+}): Date | null {
+  const snapshot = readCitypakWaybillStatus(input.rawPayload);
+  if (snapshot.checkedAt) {
+    const checked = new Date(snapshot.checkedAt);
+    if (!Number.isNaN(checked.getTime())) return checked;
+  }
+  return input.updatedAt ?? input.uploadedAt ?? null;
+}
+
+/** Coupon strings on the order for DM/MER ownership (ERP may omit DM_General from MER-only extract). */
+export function collectOrderCouponCodesForReminder(order: {
+  sourceName?: string | null;
+  discountCodes?: unknown;
+  rawPayload?: unknown;
+}): string[] {
+  const codes = new Set<string>();
+  const joined = getMerchantCouponCode({
+    sourceName: order.sourceName,
+    discountCodes: order.discountCodes,
+    rawPayload: order.rawPayload,
+    joinAllDiscountCodes: true,
+  });
+  for (const code of parseOrderCouponList(joined)) {
+    codes.add(code);
+  }
+  if (Array.isArray(order.discountCodes)) {
+    for (const entry of order.discountCodes) {
+      if (entry == null || typeof entry !== "object") continue;
+      const code = (entry as Record<string, unknown>).code;
+      if (typeof code !== "string" || !code.trim()) continue;
+      codes.add(code.trim().toLowerCase());
+    }
+  }
+  return [...codes];
+}
+
+/**
+ * Personal MER ownership, or DM-only orders for viewers who hold DM coupon codes
+ * (Sandali / MER115 family — no hardcoded user id).
+ */
+export function merchantOwnsCitypakDeliveryFailedOrder(
+  order: {
+    assignedMerchantId?: string | null;
+    sourceName?: string | null;
+    discountCodes?: unknown;
+    rawPayload?: unknown;
+  },
+  merchantUserId: string,
+  merchantCouponCodes: string[],
+): boolean {
+  if (merchantOwnsReminderOrder(order, merchantUserId, merchantCouponCodes)) {
+    return true;
+  }
+  const orderCoupons = collectOrderCouponCodesForReminder(order);
+  if (!isDmOnlyMerchantTracking(orderCoupons)) return false;
+  return merchantCouponCodes.some((code) => isDmCouponCode(code));
+}
+
+export function mapCitypakDeliveryFailedReminder(
+  waybill: {
+    id: string;
+    waybillNo: string;
+    invoiceNumber: string;
+    rawPayload: unknown;
+    updatedAt?: Date | null;
+    uploadedAt?: Date | null;
+    order: {
+      id: string;
+      name: string | null;
+      orderNumber: string | null;
+      shopifyOrderId: string | null;
+    } | null;
+  },
+  now: Date,
+): TaskReminder | null {
+  if (!isCitypakDeliveryFailedStatus(readCitypakWaybillStatus(waybill.rawPayload).status)) {
+    return null;
+  }
+  const invoiceLabel = waybill.order
+    ? orderInvoiceLabel(waybill.order)
+    : waybill.invoiceNumber || waybill.waybillNo;
+  const since =
+    resolveCitypakDeliveryFailedSince(waybill) ?? now;
+  const waitingHours = waitingHoursSince(since, now);
+  return {
+    id: `citypak_delivery_failed:${waybill.id}`,
+    category: "citypak_delivery_failed",
+    title: "City Pack delivery failed",
+    body: `${invoiceLabel} · ${waybill.waybillNo} — delivery attempt failed (${waitingHours}h).`,
+    href: taskReminderHref("/dashboard/fulfillment/waybill-lookup", {
+      waybillId: waybill.id,
+      orderId: waybill.order?.id,
+    }),
+    waitingHours,
+    orderId: waybill.order?.id,
+    invoiceLabel,
+  };
+}
+
+const CITYPAK_DELIVERY_FAILED_FETCH_CAP = 500;
+
+async function fetchCitypakDeliveryFailedReminders(
+  companyId: string,
+  context: PermissionContext,
+  now: Date,
+): Promise<CappedReminders> {
+  const audiences = resolveTaskReminderAudiences(context);
+  const scopeToMerchant =
+    audiences.has("merchant") && !audiences.has("admin");
+
+  let merchantCouponCodes: string[] = [];
+  if (scopeToMerchant) {
+    if (!context.userId) {
+      return { reminders: [], totalCount: 0 };
+    }
+    const merchant = await prisma.user.findFirst({
+      where: { id: context.userId, companyId },
+      select: { couponCodes: true, wholesaleCouponCodes: true },
+    });
+    merchantCouponCodes = [
+      ...(merchant?.couponCodes ?? []),
+      ...(merchant?.wholesaleCouponCodes ?? []),
+    ];
+  }
+
+  const rows = await prisma.orderWaybill.findMany({
+    where: {
+      companyId,
+      source: CITYPAK_WAYBILL_SOURCE,
+      orderId: { not: null },
+      rawPayload: {
+        path: ["citypakStatus"],
+        equals: "attempt_failed",
+      },
+    },
+    orderBy: { updatedAt: "asc" },
+    take: CITYPAK_DELIVERY_FAILED_FETCH_CAP,
+    select: {
+      id: true,
+      waybillNo: true,
+      invoiceNumber: true,
+      rawPayload: true,
+      uploadedAt: true,
+      updatedAt: true,
+      order: {
+        select: {
+          id: true,
+          name: true,
+          orderNumber: true,
+          shopifyOrderId: true,
+          assignedMerchantId: true,
+          sourceName: true,
+          discountCodes: true,
+          rawPayload: true,
+        },
+      },
+    },
+  });
+
+  const eligible = rows.filter((row) => {
+    if (!row.order) return false;
+    if (!isCitypakDeliveryFailedStatus(readCitypakWaybillStatus(row.rawPayload).status)) {
+      return false;
+    }
+    if (!scopeToMerchant || !context.userId) return true;
+    return merchantOwnsCitypakDeliveryFailedOrder(
+      row.order,
+      context.userId,
+      merchantCouponCodes,
+    );
+  });
+
+  const mapped = compactReminders(
+    eligible.map((row) => mapCitypakDeliveryFailedReminder(row, now)),
+  );
+  return toCappedReminders(mapped);
+}
+
+/**
+ * Discontinued Items bubbles, from the saved Purchasing Approval status:
+ * - discontinued_pending: in both ERPs, only one disabled (Inoka);
+ * - discontinued_shopify_draft: approved for Shopify draft, not drafted yet (Nipun). That status
+ *   only exists for ERP 1 only / both, so ERP 2 only items never count.
+ */
+async function fetchDiscontinuedItemReminders(
+  category: "discontinued_pending" | "discontinued_shopify_draft",
+  now: Date,
+): Promise<CappedReminders> {
+  const { discontinuedReminderWhere, ITEM_DRAFTING_HREF } = await import(
+    "@/lib/discontinued-items/notifications"
+  );
+  try {
+    const { clearTestDataIfLive } = await import("@/lib/discontinued-items/purchasing-approval.server");
+    await clearTestDataIfLive();
+    const where = discontinuedReminderWhere(category);
+    const pending = category === "discontinued_pending";
+    const [totalCount, rows] = await Promise.all([
+      prisma.discontinuedItem.count({ where }),
+      prisma.discontinuedItem.findMany({
+        where,
+        orderBy: pending ? { updatedAt: "asc" } : { approvedDate: "asc" },
+        take: REMINDER_LIMIT_PER_CATEGORY,
+        select: {
+          sku: true,
+          productTitle: true,
+          erp1DisabledDate: true,
+          erp2DisabledDate: true,
+          approvedDate: true,
+          updatedAt: true,
+          verification: true,
+          verifiedAt: true,
+        },
+      }),
+    ]);
+    const reminders = rows.map((row) => {
+      const since = pending
+        ? (row.erp1DisabledDate ?? row.erp2DisabledDate ?? row.updatedAt)
+        : (row.approvedDate ?? row.updatedAt);
+      const missing = row.erp1DisabledDate ? "ERP 2" : "ERP 1";
+      // Marked drafted but the Shopify check found it not Draft: pending work again.
+      const mismatch = !pending && row.verification === "FAIL";
+      return {
+        id: `${category}:${row.sku}`,
+        category,
+        title: pending
+          ? `${row.sku} pending in ${missing}`
+          : mismatch
+            ? `${row.sku} still active in Shopify (mismatch)`
+            : `${row.sku} approved for Shopify draft`,
+        body: pending
+          ? `${row.productTitle ?? row.sku}: disabled in one ERP, still to disable in ${missing}.`
+          : mismatch
+            ? `${row.productTitle ?? row.sku} was marked as drafted, but Shopify still shows it as not Draft. Draft it again.`
+            : `${row.productTitle ?? row.sku} is approved and not drafted on Shopify yet.`,
+        href: `${ITEM_DRAFTING_HREF}?tab=${pending ? "purchasing_approval" : "shopify_draft"}`,
+        waitingHours: waitingHoursSince(since, now),
+        invoiceLabel: row.sku,
+      };
+    });
+    return { reminders, totalCount };
+  } catch (err) {
+    console.error(`[reminders] ${category}`, err);
+    return { reminders: [], totalCount: 0 };
+  }
+}
+
+/**
+ * Call Follow-up Mails whose latest attempt failed (cleared by a successful cron retry or Resend).
+ * Users who can open the logs (settings.manage / logs.call_follow_up_mail) go to the Call Follow-up Mail log tab to Resend;
+ * others go to the card on Email Templates.
+ */
+async function fetchCallFollowUpMailFailedReminders(
+  companyId: string,
+  context: PermissionContext,
+  now: Date,
+): Promise<CappedReminders> {
+  try {
+    const failures = await listUnresolvedCallFollowUpFailures(companyId, now);
+    const href =
+      context.permissionKeys.includes("settings.manage") ||
+      context.permissionKeys.includes("logs.call_follow_up_mail")
+      ? "/dashboard/email-logs?tab=call-follow-up"
+      : "/dashboard/settings/email-templates";
+    const reminders = failures.slice(0, REMINDER_LIMIT_PER_CATEGORY).map((failure) => ({
+      id: `call_follow_up_mail_failed:${failure.logId}`,
+      category: "call_follow_up_mail_failed" as const,
+      title: `Call Follow-up Mail failed: ${failure.merchantName}`,
+      body: `${failure.purchaseMonth} mail (sending date ${failure.sendingDate}) was not sent${
+        failure.errorSummary ? `: ${failure.errorSummary}` : "."
+      } Resend it from Email Logs → Call Follow-up Mail.`,
+      href,
+      waitingHours: waitingHoursSince(failure.failedAt, now),
+      invoiceLabel: failure.merchantName,
+    }));
+    return { reminders, totalCount: failures.length };
+  } catch (err) {
+    console.error("[reminders] call_follow_up_mail_failed", err);
+    return { reminders: [], totalCount: 0 };
+  }
+}
+
 export async function fetchTaskReminders(
   companyId: string,
   context: PermissionContext,
@@ -1155,6 +1459,23 @@ export async function fetchTaskReminders(
     reminders.push(...itemCreation.reminders);
     categoryCounts.item_creation = itemCreation.totalCount;
   }
+  if (canSeeTaskReminderCategory(context, "citypak_delivery_failed")) {
+    const citypakFailed = await fetchCitypakDeliveryFailedReminders(companyId, context, now);
+    reminders.push(...citypakFailed.reminders);
+    categoryCounts.citypak_delivery_failed = citypakFailed.totalCount;
+  }
+  for (const category of ["discontinued_pending", "discontinued_shopify_draft"] as const) {
+    if (!canSeeTaskReminderCategory(context, category)) continue;
+    const discontinued = await fetchDiscontinuedItemReminders(category, now);
+    reminders.push(...discontinued.reminders);
+    categoryCounts[category] = discontinued.totalCount;
+  }
+  if (canSeeTaskReminderCategory(context, "call_follow_up_mail_failed")) {
+    const callFollowUp = await fetchCallFollowUpMailFailedReminders(companyId, context, now);
+    reminders.push(...callFollowUp.reminders);
+    categoryCounts.call_follow_up_mail_failed = callFollowUp.totalCount;
+  }
+
   if (canSeeTaskReminderCategory(context, "grn_storage_cleanup") && context.userId &&
       (context.permissionKeys.some((key) => key.startsWith("purchasing.grn_storage.")) ||
        context.roleNames.includes("admin") || context.roleNames.includes("super_admin"))) {
@@ -1219,6 +1540,10 @@ export async function fetchTaskReminders(
     "stock_request_restocked",
     "shop_to_main",
     "item_creation",
+    "citypak_delivery_failed",
+    "discontinued_pending",
+    "discontinued_shopify_draft",
+    "call_follow_up_mail_failed",
   ]);
 
   for (const reminder of reminders) {

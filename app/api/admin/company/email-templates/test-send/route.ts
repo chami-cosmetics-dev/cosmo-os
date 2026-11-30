@@ -10,7 +10,9 @@ import { prisma } from "@/lib/prisma";
 import { buildGrnPendingReportSnapshot, buildSummaryTableHtml, getCurrentColomboReportDate, normalizeGrnPendingTemplateBody, normalizeGrnPendingTemplateSubject } from "@/lib/grn-pending-email";
 import { buildReceivableEmailPreview } from "@/lib/receivable-outstanding-email";
 import { loadCachedReceivables, refreshReceivables } from "@/lib/receivable-outstanding";
-import { GRN_PENDING_DAILY_KEY, SUPPLIER_PAYABLE_OUTSTANDING_DAILY_KEY } from "@/lib/email-templates/catalog";
+import { GRN_PENDING_DAILY_KEY, INVENTORY_AGEING_SUMMARY_DAILY_KEY, SUPPLIER_PAYABLE_OUTSTANDING_DAILY_KEY } from "@/lib/email-templates/catalog";
+import { buildInventoryAgeingEmailPreview, buildInventoryAgeingWorkbook } from "@/lib/inventory-ageing-email";
+import { loadInventoryAgeing } from "@/lib/inventory-ageing/load";
 import { buildSupplierPayablesEmailPreview, buildSupplierPayablesEmailWorkbook } from "@/lib/supplier-payables-email";
 import { loadCachedSupplierPayables, refreshSupplierPayables } from "@/lib/supplier-payables";
 import { MARGIN_ISSUES_DAILY_KEY } from "@/lib/email-templates/catalog";
@@ -19,6 +21,9 @@ import { loadMarginIssuesReport } from "@/lib/margin-issues";
 import { requirePermission } from "@/lib/rbac";
 import { loadStockHealthMailTestPlaceholders } from "@/lib/stock-health/summary-mail";
 import { loadNewlyAddedReviewTestPlaceholders } from "@/lib/newly-added-review/send";
+import { loadActiveAgainTestPlaceholders } from "@/lib/discontinued-items/active-again.server";
+import { loadCallFollowUpTemplateTestPlaceholders } from "@/lib/call-follow-up-mail/send";
+import { loadCallFollowUpFollowUpTestPlaceholders } from "@/lib/call-follow-up-mail/follow-up";
 import { LIMITS, trimmedString } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -153,6 +158,20 @@ export async function POST(request: NextRequest) {
     const actual = buildMarginIssuesEmailPreview(report);
     placeholders = { ...SAMPLE_PLACEHOLDERS, reportDate, summaryTableHtml: actual.summaryTableHtml, skuCount: actual.skuCount, stockAvailable: actual.stockAvailable };
     attachments = [{ fileName: `margin-issues-${reportDate}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contentBase64: buildMarginIssuesWorkbook(report).toString("base64") }];
+  } else if (parsed.data.key === INVENTORY_AGEING_SUMMARY_DAILY_KEY) {
+    const reportDate = getCurrentColomboReportDate();
+    const report = await loadInventoryAgeing(user.companyId, reportDate);
+    const openingStock = report.items.reduce((sum, item) => sum + item.openingStock, 0);
+    placeholders = {
+      ...SAMPLE_PLACEHOLDERS,
+      reportDate,
+      summaryTableHtml: buildInventoryAgeingEmailPreview(report),
+      itemCount: report.items.length,
+      eligibleStock: report.reconciliation.eligibleStockQty,
+      openingStock,
+      unallocatedStock: report.reconciliation.unallocatedStockQty,
+    };
+    attachments = [{ fileName: `ageing-summary-${reportDate}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contentBase64: buildInventoryAgeingWorkbook(report).toString("base64") }];
   } else {
     // Stock Health weekly mails: today's real tables (Stock Health screen data) in the template,
     // with the same Excel attachments as the scheduled mail.
@@ -166,6 +185,21 @@ export async function POST(request: NextRequest) {
     if (newlyAdded) {
       placeholders = { ...SAMPLE_PLACEHOLDERS, ...newlyAdded.placeholders };
       attachments = newlyAdded.attachments;
+    }
+    // Discontinued Items "active again": real flagged items (or a sample row); nothing marked as mailed.
+    const activeAgain = await loadActiveAgainTestPlaceholders(user.companyId, parsed.data.key);
+    if (activeAgain) placeholders = { ...SAMPLE_PLACEHOLDERS, ...activeAgain };
+    // Call Follow-up Mail: real summary + Excel for the first merchant with an email (sent to the To typed here).
+    const callFollowUp = await loadCallFollowUpTemplateTestPlaceholders(user.companyId, parsed.data.key);
+    if (callFollowUp) {
+      placeholders = { ...SAMPLE_PLACEHOLDERS, ...callFollowUp.placeholders };
+      attachments = callFollowUp.attachments;
+    }
+    // Call Follow-up follow-ups: latest run's saved first-mail counts vs today (+ Excel).
+    const callFollowUpFollowUp = await loadCallFollowUpFollowUpTestPlaceholders(user.companyId, parsed.data.key);
+    if (callFollowUpFollowUp) {
+      placeholders = { ...SAMPLE_PLACEHOLDERS, ...callFollowUpFollowUp.placeholders };
+      attachments = callFollowUpFollowUp.attachments;
     }
   }
   const templateSubject = parsed.data.key === GRN_PENDING_DAILY_KEY

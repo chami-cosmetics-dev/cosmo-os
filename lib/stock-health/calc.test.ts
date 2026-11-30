@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  markErpDisabledCommonSkus,
+  notCountedReasonOf,
   buildCommonSkuRows,
   commonSkuOf,
   excludingRuleOf,
@@ -167,5 +169,30 @@ describe("website status", () => {
     expect(stockHealthSkipReason(items[1], none, 0)).toBe("Draft on website (no stock)");
     expect(stockHealthSkipReason(items[1], none, 5)).toBeNull();
     expect(stockHealthSkipReason(items[2], none, 0)).toBeNull();
+  });
+});
+
+describe("ERP-disabled Common SKUs", () => {
+  const item = (sku: string) => ({ sku, brand: null, priority: "Top", siteStatus: "active", itemName: null });
+  const none = parseExcludedSkus([]);
+
+  it("leaves out a Common SKU only when every item of it is disabled", () => {
+    const disabled = new Set(["OFF_1", "OFF_2", "HALF_1"]);
+    const items = markErpDisabledCommonSkus(
+      [item("OFF_1"), item("OFF_2"), item("HALF_1"), item("HALF_2"), item("ON_1")],
+      (i) => disabled.has(i.sku),
+    );
+    const stock = new Map([["OFF_1", 5], ["HALF_1", 3], ["HALF_2", 1], ["ON_1", 2]]);
+    const rows = buildCommonSkuRows(items, stock, none);
+    expect(rows.map((r) => r.commonSku).sort()).toEqual(["HALF", "ON"]);
+    // HALF keeps its disabled item's stock (the Common SKU still has an enabled item).
+    expect(rows.find((r) => r.commonSku === "HALF")!.stock).toBe(4);
+    expect(stockHealthSkipReason(items[0], none, 5)).toBe("Disabled in ERP");
+    expect(notCountedReasonOf("OFF", items, stock, none)).toBe("erp_disabled");
+  });
+
+  it("an Excluded SKU keeps that reason", () => {
+    const items = markErpDisabledCommonSkus([item("OFF_1")], () => true);
+    expect(stockHealthSkipReason(items[0], parseExcludedSkus(["OFF"]), 0)).toBe("Excluded SKU");
   });
 });
