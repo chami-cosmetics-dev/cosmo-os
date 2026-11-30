@@ -496,6 +496,7 @@ ${rows}
 /** Remarks for Discontinue items that are no longer counted, by reason. */
 const NOT_COUNTED_REMARKS: Array<{ reason: NotCountedReason; remark: string }> = [
   { reason: "excluded", remark: "Discontinue, added to Excluded SKUs" },
+  { reason: "erp_disabled", remark: "Discontinue, disabled in the ERP" },
   { reason: "draft_no_stock", remark: "Discontinue, website draft with no stock" },
   { reason: "regrouped", remark: "Discontinue, now under another Common SKU" },
   { reason: "not_in_erp", remark: "Discontinue, removed from the ERP" },

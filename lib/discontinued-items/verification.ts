@@ -14,8 +14,3 @@ export function verdictOfShopifyStatus(status: string | null | undefined): "PASS
   if (value === "ACTIVE" || value === "ARCHIVED") return "FAIL";
   return null;
 }
-
-/** Shopify search query for a batch of handles (exact handles are re-checked on the results). */
-export function handlesQuery(handles: string[]): string {
-  return handles.map((handle) => `handle:"${handle.replace(/["\\]/g, "")}"`).join(" OR ");
-}
