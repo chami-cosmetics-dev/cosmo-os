@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { loadAssignedMerchantAliasMap } from "@/lib/customer-insight/allocation-summary";
-import { firstPurchaseAtByContactIds } from "@/lib/customer-insight/first-purchase";
 import { prisma } from "@/lib/prisma";
 import { logReportDownload } from "@/lib/report-download-log";
 import {
@@ -57,23 +56,13 @@ export async function GET(request: NextRequest) {
     select: CONTACT_LIST_DUMP_SELECT,
   });
 
-  const [firstPurchaseById, aliasToRoster] = await Promise.all([
-    firstPurchaseAtByContactIds(
-      companyId,
-      contacts.map((contact) => contact.id)
-    ),
-    loadAssignedMerchantAliasMap(companyId),
-  ]);
-  const withFirstPurchase = contacts.map((contact) => ({
-    ...contact,
-    firstPurchaseAt: firstPurchaseById.get(contact.id) ?? null,
-  }));
+  const aliasToRoster = await loadAssignedMerchantAliasMap(companyId);
   const payload =
     report === "log"
-      ? buildContactLogDumpCsv(withFirstPurchase, aliasToRoster)
+      ? buildContactLogDumpCsv(contacts, aliasToRoster)
       : report === "loyalty"
-        ? buildLoyaltyDumpCsv(withFirstPurchase, aliasToRoster)
-        : buildLastPurchasedDumpCsv(withFirstPurchase, aliasToRoster);
+        ? buildLoyaltyDumpCsv(contacts, aliasToRoster)
+        : buildLastPurchasedDumpCsv(contacts, aliasToRoster);
 
   const fileName =
     report === "log"

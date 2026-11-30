@@ -69,8 +69,8 @@ const TEXT_COLUMNS = new Set([
   "BARCODE",
 ]);
 
-const PAGE_SIZE = 40;
-const HISTORY_PAGE_SIZE = 80;
+const PAGE_SIZE = 200;
+const HISTORY_PAGE_SIZE = 200;
 
 const HISTORY_ORDER_BY = [
   { invoiceDate: "desc" as const },
