@@ -2734,7 +2734,8 @@ export function CustomerInsightPanel({
               </legend>
               <p className="text-muted-foreground text-xs">
                 Contacts whose last completed invoice date falls here (Cosmo
-                created / Adapt invoice). Same day in both fields = that date
+                created / Adapt invoice). Brand selected → that brand&apos;s
+                last buy, not overall. Same day in both fields = that date
                 only.
               </p>
               <div className="grid grid-cols-2 gap-2">
@@ -2765,7 +2766,8 @@ export function CustomerInsightPanel({
               </legend>
               <p className="text-muted-foreground text-xs">
                 Last completed invoice date not in this range. Never bought
-                counts. Same day in both fields = that date only.
+                counts. Brand selected → that brand&apos;s last buy, not
+                overall. Same day in both fields = that date only.
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1 text-sm">
