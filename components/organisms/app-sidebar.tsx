@@ -647,12 +647,12 @@ export function AppSidebar({
                   isActive={pathname === "/dashboard/ogf-logs"}
                 />
               )}
-              {canViewCallFollowUpLogs && !(canViewAudit && hasOgf) && (
+              {(canViewAudit || canViewCallFollowUpLogs) && (
                 <NavItem
-                  href="/dashboard/ogf-logs?tab=call-follow-up"
-                  icon={SendHorizonal}
-                  label="Call Follow-up Mail Logs"
-                  isActive={pathname === "/dashboard/ogf-logs"}
+                  href="/dashboard/email-logs"
+                  icon={Mail}
+                  label={canViewAudit ? "Email Logs" : "Call Follow-up Mail Logs"}
+                  isActive={pathname === "/dashboard/email-logs"}
                 />
               )}
               {canViewAudit && !hasOgf && (

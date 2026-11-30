@@ -10,7 +10,7 @@ export const maxDuration = 300;
 
 const bodySchema = z.object({ mailId: z.string().trim().min(1).max(64) });
 
-/** OGF & Sales Logs → Stock Health Mails tab: send a failed mail again (same log row). */
+/** Email Logs → Stock Health Mails tab: send a failed mail again (same log row). */
 export async function POST(request: NextRequest) {
   const auth = await requireAnyPermission(["settings.manage"]);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });

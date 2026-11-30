@@ -2,18 +2,15 @@ import { redirect } from "next/navigation";
 
 import { PermissionDeniedCard } from "@/components/molecules/permission-denied-card";
 import { OgfLogsPageClient } from "@/components/organisms/ogf-logs-page-client";
-import { loadCallFollowUpMailLogPage } from "@/lib/call-follow-up-mail/log-groups";
 import {
   clampPage,
   NIGHTLY_LOGS_DEFAULT_LIMIT,
-  type CallFollowUpMailLogDto,
   type DailySalesSmsLogDto,
   type NightlyLogsPagination,
   type OgfEmailLogDto,
 } from "@/lib/nightly-logs";
 import { prisma } from "@/lib/prisma";
 import { hasPermission, requireAnyPermission } from "@/lib/rbac";
-import { loadStockHealthMailLogPage, type StockHealthMailLogDto } from "@/lib/stock-health/mail-logs";
 
 export const dynamic = "force-dynamic";
 
@@ -73,12 +70,9 @@ async function loadSmsPage(companyId: string): Promise<{
   };
 }
 
-/** One entry per mail, with its attempt history. */
-function loadCallFollowUpPage(companyId: string) {
-  return loadCallFollowUpMailLogPage(companyId, "all", 1, NIGHTLY_LOGS_DEFAULT_LIMIT);
-}
-
-const LOG_TABS = ["ogf", "sms", "stock-health", "call-follow-up"] as const;
+const LOG_TABS = ["ogf", "sms"] as const;
+/** Tabs that moved to Email Logs: old links (bookmarks, reminders) are sent there. */
+const EMAIL_LOG_TABS = ["stock-health", "call-follow-up"];
 
 export default async function OgfLogsPage({
   searchParams,
@@ -91,50 +85,26 @@ export default async function OgfLogsPage({
     if (auth.status === 401) redirect("/login");
     return <PermissionDeniedCard />;
   }
-  // logs.call_follow_up_mail alone: this screen shows only the Call Follow-up Mail tab.
-  const callFollowUpOnly = !hasPermission(auth.context, "settings.manage");
-  const initialTab = callFollowUpOnly
-    ? "call-follow-up"
-    : (LOG_TABS as readonly string[]).includes(tab ?? "")
-      ? (tab as string)
-      : "ogf";
+  // Call Follow-up Mail / Stock Health Mails now live on Email Logs; logs.call_follow_up_mail
+  // alone sees nothing here.
+  if (EMAIL_LOG_TABS.includes(tab ?? "") || !hasPermission(auth.context, "settings.manage")) {
+    redirect(`/dashboard/email-logs${tab && EMAIL_LOG_TABS.includes(tab) ? `?tab=${tab}` : ""}`);
+  }
+  const initialTab = (LOG_TABS as readonly string[]).includes(tab ?? "") ? (tab as string) : "ogf";
 
   const isOgfConfigured = Boolean(process.env.OGF_LOCATION_ID);
   const companyId = auth.context?.user?.companyId;
 
-  const emptyCallFollowUp = {
-    logs: [] as CallFollowUpMailLogDto[],
-    pagination: { page: 1, limit: NIGHTLY_LOGS_DEFAULT_LIMIT, total: 0 },
-  };
-  const callFollowUp = companyId ? await loadCallFollowUpPage(companyId) : emptyCallFollowUp;
-
-  const emptyStockHealth = {
-    logs: [] as StockHealthMailLogDto[],
-    pagination: { page: 1, limit: NIGHTLY_LOGS_DEFAULT_LIMIT, total: 0 },
-  };
-  const stockHealth =
-    companyId && !callFollowUpOnly
-      ? await loadStockHealthMailLogPage(companyId, 1, NIGHTLY_LOGS_DEFAULT_LIMIT)
-      : emptyStockHealth;
-
-  const [ogf, sms] = companyId && !callFollowUpOnly
+  const [ogf, sms] = companyId
     ? await Promise.all([loadOgfPage(companyId), loadSmsPage(companyId)])
     : [
         {
           logs: [] as OgfEmailLogDto[],
-          pagination: {
-            page: 1,
-            limit: NIGHTLY_LOGS_DEFAULT_LIMIT,
-            total: 0,
-          },
+          pagination: { page: 1, limit: NIGHTLY_LOGS_DEFAULT_LIMIT, total: 0 },
         },
         {
           logs: [] as DailySalesSmsLogDto[],
-          pagination: {
-            page: 1,
-            limit: NIGHTLY_LOGS_DEFAULT_LIMIT,
-            total: 0,
-          },
+          pagination: { page: 1, limit: NIGHTLY_LOGS_DEFAULT_LIMIT, total: 0 },
         },
       ];
 
@@ -145,13 +115,10 @@ export default async function OgfLogsPage({
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
           Nightly notifications
         </p>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          {callFollowUpOnly ? "Call Follow-up Mail Logs" : <>OGF &amp; Daily Sales Logs</>}
-        </h1>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight">OGF &amp; Daily Sales Logs</h1>
         <p className="mt-2 max-w-3xl text-sm text-muted-foreground sm:text-base">
-          {callFollowUpOnly
-            ? "Review Call Follow-up Mail history. Use Resend on a failed row."
-            : "Review OGF email, daily sales SMS, Stock Health mails and Call Follow-up Mail history in separate tabs. Use Resend on a failed row, or Send for date on the SMS tab when a day was missed."}
+          Review OGF email and daily sales SMS history in separate tabs. Use Resend on a failed row, or Send
+          for date on the SMS tab when a day was missed. Stock Health and Call Follow-up mails are on Email Logs.
         </p>
       </section>
 
@@ -161,12 +128,7 @@ export default async function OgfLogsPage({
         ogfPagination={ogf.pagination}
         smsLogs={sms.logs}
         smsPagination={sms.pagination}
-        stockHealthLogs={stockHealth.logs}
-        stockHealthPagination={stockHealth.pagination}
-        callFollowUpLogs={callFollowUp.logs}
-        callFollowUpPagination={callFollowUp.pagination}
         initialTab={initialTab}
-        callFollowUpOnly={callFollowUpOnly}
       />
     </div>
   );

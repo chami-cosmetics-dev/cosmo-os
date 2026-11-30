@@ -91,7 +91,7 @@ const DEFAULT_PERMISSIONS = [
   {
     key: "logs.call_follow_up_mail",
     description:
-      "View the Call Follow-up Mail send log and Resend only (OGF & Daily Sales Logs shows just that tab)",
+      "View the Call Follow-up Mail send log and Resend only (Email Logs shows just that tab)",
   },
   {
     key: "settings.sms_portal",

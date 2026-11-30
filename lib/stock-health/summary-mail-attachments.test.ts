@@ -203,7 +203,7 @@ describe("scheduled send fallback when the Excel files are rejected", () => {
   });
 });
 
-describe("failure log + Resend (OGF & Sales Logs → Stock Health Mails)", () => {
+describe("failure log + Resend (Email Logs → Stock Health Mails)", () => {
   const mocks = prisma as unknown as {
     emailTemplate: { findUnique: ReturnType<typeof vi.fn> };
     stockHealthSummaryMail: Record<string, ReturnType<typeof vi.fn>>;

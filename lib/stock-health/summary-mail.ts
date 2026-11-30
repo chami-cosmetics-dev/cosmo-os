@@ -469,7 +469,7 @@ async function deliverClaimedMail(input: {
  * that mail's Email Template To / CC (Settings → Email Templates). When mail 1 goes out, this week's Weekly Summary (totals + each
  * item's priority) is saved as the snapshot next week's mail 1 compares against.
  *
- * Every outcome on the right day is logged (OGF & Sales Logs → Stock Health Mails): no / invalid
+ * Every outcome on the right day is logged (Email Logs → Stock Health Mails): no / invalid
  * recipients and an ERP load error count as failed, with the reason, so the mail can be resent.
  */
 export async function sendScheduledStockHealthMail(
@@ -543,7 +543,7 @@ function isStockHealthMailPart(part: string): part is StockHealthMailPart {
 }
 
 /**
- * OGF & Sales Logs → Stock Health Mails → Resend: sends a failed mail (or one stuck at
+ * Email Logs → Stock Health Mails → Resend: sends a failed mail (or one stuck at
  * "sending") again on the same log row, rebuilt with today's ERP stock under its original mail
  * date, to its Email Template's current To / CC. Each try adds an attempt; once one succeeds the
  * row is sent (read-only). Mail 1 saves its weekly snapshot only when resent within 7 days of its

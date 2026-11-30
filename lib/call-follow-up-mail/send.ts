@@ -1048,7 +1048,7 @@ async function sendAndLogMerchantMail(input: {
 }
 
 // ---------------------------------------------------------------------------
-// Resend (OGF & Daily Sales Logs → Call Follow-up Mail tab)
+// Resend (Email Logs → Call Follow-up Mail tab)
 // ---------------------------------------------------------------------------
 
 /**

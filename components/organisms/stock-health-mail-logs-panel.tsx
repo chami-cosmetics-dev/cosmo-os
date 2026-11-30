@@ -65,7 +65,7 @@ type Props = {
 };
 
 /**
- * OGF & Sales Logs → Stock Health Mails: one row per scheduled mail (Stock Availability Status on
+ * Email Logs → Stock Health Mails: one row per scheduled mail (Stock Availability Status on
  * Monday, Weekly Summary on Tuesday). Sent → read-only; failed → reason + Resend on the same row.
  */
 export function StockHealthMailLogsPanel({ initialLogs, initialPagination }: Props) {

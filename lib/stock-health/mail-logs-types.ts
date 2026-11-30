@@ -1,4 +1,4 @@
-/** OGF & Sales Logs → Stock Health Mails: DTOs shared by the server loader and the client tab. */
+/** Email Logs → Stock Health Mails: DTOs shared by the server loader and the client tab. */
 
 export type StockHealthMailAttemptDto = {
   id: string;

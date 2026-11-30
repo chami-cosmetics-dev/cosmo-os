@@ -1337,7 +1337,7 @@ async function fetchCallFollowUpMailFailedReminders(
     const href =
       context.permissionKeys.includes("settings.manage") ||
       context.permissionKeys.includes("logs.call_follow_up_mail")
-      ? "/dashboard/ogf-logs?tab=call-follow-up"
+      ? "/dashboard/email-logs?tab=call-follow-up"
       : "/dashboard/settings/email-templates";
     const reminders = failures.slice(0, REMINDER_LIMIT_PER_CATEGORY).map((failure) => ({
       id: `call_follow_up_mail_failed:${failure.logId}`,
@@ -1345,7 +1345,7 @@ async function fetchCallFollowUpMailFailedReminders(
       title: `Call Follow-up Mail failed: ${failure.merchantName}`,
       body: `${failure.purchaseMonth} mail (sending date ${failure.sendingDate}) was not sent${
         failure.errorSummary ? `: ${failure.errorSummary}` : "."
-      } Resend it from OGF & Daily Sales Logs → Call Follow-up Mail.`,
+      } Resend it from Email Logs → Call Follow-up Mail.`,
       href,
       waitingHours: waitingHoursSince(failure.failedAt, now),
       invoiceLabel: failure.merchantName,
