@@ -128,7 +128,10 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     console.error("[osf generate/send-to-portal] snapshot", err);
     return NextResponse.json(
-      { error: "Could not compute OSF reorder quantities from ERP/ROP." },
+      {
+        error:
+          "Could not load Cosmo ROP and ERP stock to compute reorder qty. ROP is not taken from ERP — set it in Maintain products / ROP import.",
+      },
       { status: 502 },
     );
   }
