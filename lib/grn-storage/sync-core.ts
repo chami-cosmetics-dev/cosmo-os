@@ -1,5 +1,6 @@
 import type { PrismaClient } from "@prisma/client";
 import { deletionDateForPurchaseInvoice, isPurchaseInvoiceRetained } from "@/lib/grn-storage/retention";
+import { ensureIntercompanyStorageFolders } from "@/lib/grn-storage/intercompany";
 
 export function normalizeGrnStorageSupplierKey(value: string) {
   return value.trim().replace(/\s+/g, " ").toLocaleLowerCase("en");
@@ -78,10 +79,11 @@ export async function syncGrnStorageInvoiceCore(prisma: PrismaClient, input: {
       ...(erp2 ? { supplierErp2Id: input.supplierId } : { supplierErp1Id: input.supplierId }),
     } });
   }
+  const sections = await ensureIntercompanyStorageFolders(prisma, supplier);
   await prisma.grnStorageFolder.upsert({
       where: { sourceErp_erpInvoiceId: { sourceErp, erpInvoiceId: input.invoiceId } },
       create: {
-        companyId: location.id, parentId: supplier.id, type: "PI",
+        companyId: location.id, parentId: sections?.invoices.id || supplier.id, type: "PI",
         name: input.invoiceId, normalizedName: normalizeGrnStorageSupplierKey(input.invoiceId), sourceErp,
         erpInvoiceId: input.invoiceId, invoiceCreatedAt: creation,
         invoicePostingDate: postingDate && !Number.isNaN(postingDate.getTime()) ? postingDate : null,
