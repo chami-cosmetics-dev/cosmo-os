@@ -20,7 +20,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 /** Keep in sync with Supplier Portal COSMO_OSF_MAX_ITEMS. */
-const PORTAL_MAX_ITEMS = 2000;
+const PORTAL_MAX_ITEMS = 5000;
 
 const bodySchema = z.object({
   osfVariant: z.enum(["main", "vat", "non_vat"]).optional().default("main"),
@@ -51,7 +51,8 @@ function matchesVariant(
 }
 
 /**
- * Push reorder-positive OSF lines to Supplier Portal (cosmo-osf-push.v1).
+ * Push the full filtered OSF working set to Supplier Portal (cosmo-osf-push.v1),
+ * including zero TOTAL ORDER QTY lines — Portal filters and acts.
  * Does not require supplier allocations — fills Portal OSF board / Draft import.
  * One-shot: does not schedule future automatic sync.
  */
@@ -145,8 +146,8 @@ export async function POST(request: NextRequest) {
     const sku = product.sku?.trim();
     if (!sku || rowsBySku.has(sku)) continue;
     const qty = Math.trunc(Number(snapshot.totalOrderQty.get(sku) ?? 0));
-    if (!(qty > 0)) continue;
     const coverage = snapshot.snapshots.get(sku);
+    // Optional Cosmo-side stock% filter only; zero order qty is still sent for Portal filtering.
     if (maxStockPctOfRop != null) {
       const stock = coverage?.totalStock != null ? Number(coverage.totalStock) : null;
       const rop = coverage?.totalRop != null ? Number(coverage.totalRop) : null;
@@ -155,7 +156,7 @@ export async function POST(request: NextRequest) {
     rowsBySku.set(sku, {
       sku,
       description: (product.productTitle ?? sku).slice(0, 2000),
-      reorderQty: qty,
+      reorderQty: Number.isFinite(qty) ? Math.max(0, qty) : 0,
       allocations: [],
     });
   }
@@ -166,8 +167,8 @@ export async function POST(request: NextRequest) {
       {
         error:
           maxStockPctOfRop != null
-            ? `No SKUs with reorder qty and stock below ${maxStockPctOfRop}% of ROP.`
-            : "No SKUs with TOTAL ORDER QTY greater than zero for these filters.",
+            ? `No SKUs with stock below ${maxStockPctOfRop}% of ROP for these filters.`
+            : "No products match these filters.",
       },
       { status: 400 },
     );
@@ -176,7 +177,7 @@ export async function POST(request: NextRequest) {
   if (rows.length > PORTAL_MAX_ITEMS) {
     return NextResponse.json(
       {
-        error: `Too many reorder lines (${rows.length}). Portal accepts at most ${PORTAL_MAX_ITEMS}. Narrow brand, priority, SKU prefix, or stock % filter.`,
+        error: `Too many OSF lines (${rows.length}). Portal accepts at most ${PORTAL_MAX_ITEMS}. Narrow brand, priority, SKU prefix, or stock % filter.`,
         count: rows.length,
         max: PORTAL_MAX_ITEMS,
       },

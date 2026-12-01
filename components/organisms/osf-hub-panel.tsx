@@ -120,7 +120,7 @@ export function OsfHubPanel({
         description={
           vault
             ? "Download the SV / ORI / AE order support file. Missing ERP figures stay blank."
-            : "Generate OSF downloads a workbook. Send to Supplier Portal pushes live reorder lines only (no download). Missing ERP stock/cost stays blank."
+            : "Generate OSF downloads a workbook. Send to Supplier Portal pushes the full filtered OSF set (no download). Missing ERP stock/cost stays blank."
         }
         defaultOpen
       >

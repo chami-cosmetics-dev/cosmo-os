@@ -72,6 +72,7 @@ export async function buildOsfPortalPushPayload(args: {
         sku: true,
         productTitle: true,
         barcode: true,
+        imageUrl: true,
         vendorId: true,
         erp1ProductPriority: true,
         erp2ProductPriority: true,
@@ -154,6 +155,9 @@ export async function buildOsfPortalPushPayload(args: {
       quantity: { totalOrderQty: Number.isFinite(totalOrderQty) ? Math.max(0, totalOrderQty) : 0 },
       ...(snapshotPayload && Object.keys(snapshotPayload).length > 0
         ? { snapshot: snapshotPayload }
+        : {}),
+      ...(product?.imageUrl?.trim()
+        ? { imageUrl: product.imageUrl.trim().slice(0, 2000) }
         : {}),
     };
   });
@@ -288,8 +292,8 @@ export async function pushPreparedOsfToSupplierPortal(ticket: string, actor: Tra
 
   async function postOnce(): Promise<Response> {
     const controller = new AbortController();
-    // Portal ingest txn allows up to 120s; leave headroom for TLS + response body.
-    const timeout = setTimeout(() => controller.abort(), 180_000);
+    // Portal ingest txn allows up to 180s for full OSF (~3k lines); leave headroom.
+    const timeout = setTimeout(() => controller.abort(), 240_000);
     try {
       return await fetch(`${baseUrl}/api/integrations/cosmo/v1/requirement-imports`, {
         method: "POST",
