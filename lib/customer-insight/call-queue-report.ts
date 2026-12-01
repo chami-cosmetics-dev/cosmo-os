@@ -201,7 +201,14 @@ export async function listCallQueueSalesReport(input: {
         })
       : Promise.resolve([]),
     contactIds.length === 0
-      ? Promise.resolve([])
+      ? Promise.resolve(
+          [] as Array<{
+            contactId: string;
+            createdAt: Date;
+            remark: string | null;
+            outcome: string | null;
+          }>
+        )
       : prisma.contactAllocationUpdate.findMany({
           where: {
             companyId: input.companyId,
@@ -259,7 +266,7 @@ export async function listCallQueueSalesReport(input: {
     return Math.round(sum * 100) / 100;
   }
 
-  const updatesByContactId = new Map<string, typeof updates>();
+  const updatesByContactId = new Map<string, (typeof updates)[number][]>();
   for (const update of updates) {
     const list = updatesByContactId.get(update.contactId);
     if (list) list.push(update);
