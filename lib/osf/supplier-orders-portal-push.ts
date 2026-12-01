@@ -72,6 +72,7 @@ export async function buildOsfPortalPushPayload(args: {
         sku: true,
         productTitle: true,
         barcode: true,
+        imageUrl: true,
         vendorId: true,
         erp1ProductPriority: true,
         erp2ProductPriority: true,
@@ -154,6 +155,9 @@ export async function buildOsfPortalPushPayload(args: {
       quantity: { totalOrderQty: Number.isFinite(totalOrderQty) ? Math.max(0, totalOrderQty) : 0 },
       ...(snapshotPayload && Object.keys(snapshotPayload).length > 0
         ? { snapshot: snapshotPayload }
+        : {}),
+      ...(product?.imageUrl?.trim()
+        ? { imageUrl: product.imageUrl.trim().slice(0, 2000) }
         : {}),
     };
   });
