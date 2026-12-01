@@ -68,49 +68,131 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
       .catch(() => undefined);
   }, []);
 
+  function parseMaxStockPct(): number | undefined {
+    const pctTrim = historicalAsOf ? "" : maxStockPct.trim();
+    if (!pctTrim) return undefined;
+    const n = Number(pctTrim);
+    if (!Number.isFinite(n) || n < 1 || n > 100) {
+      throw new Error("Stock below % of ROP must be 1–100 or blank");
+    }
+    return n;
+  }
+
+  function osfLabel(): string {
+    if (osfVariant === "vat") return "VAT Items OSF";
+    if (osfVariant === "non_vat") return "Others (Non-VAT) OSF";
+    return "Main OSF";
+  }
+
+  /** Same generate API as the Generate OSF button (workbook download). */
+  async function runGenerateWorkbook(belowThresholdOnly: boolean): Promise<number> {
+    const maxStockPctOfRop = parseMaxStockPct();
+    const res = await fetch("/api/admin/osf/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        salesMonth,
+        asOfDate,
+        osfVariant,
+        includeInactive: false,
+        belowThresholdOnly,
+        ...(skuPrefix.trim() ? { skuPrefix: skuPrefix.trim() } : {}),
+        ...(vendorId ? { vendorIds: [vendorId] } : {}),
+        ...(!variantDrivesMembership && itemStatus
+          ? { itemStatusCategories: [itemStatus] }
+          : {}),
+        ...(!historicalAsOf && maxStockPctOfRop != null ? { maxStockPctOfRop } : {}),
+      }),
+    });
+
+    if (!res.ok) {
+      const json = await res.json().catch(() => ({}));
+      const code = json.code as string | undefined;
+      let message = json.error ?? `Generate failed (${res.status})`;
+      if (code === "HISTORICAL_ROP_UNAVAILABLE") {
+        message =
+          "Past as-of date has no ROP history, so stock % of ROP and reorder-only stay off.";
+      }
+      if (code === "ERP_UNAVAILABLE") {
+        message =
+          "ERP is unreachable or credentials are missing. Stock and cost were not invented — fix ERP, then retry. ROP/OGF can still be set in the editor independently.";
+      }
+      setErrorDetail(json.detail ?? null);
+      throw new Error(message);
+    }
+
+    const rowCount = Number(res.headers.get("X-OSF-Row-Count") ?? "0");
+    const pctFilter = historicalAsOf ? "" : maxStockPct.trim();
+    if (rowCount === 0 && (belowThresholdOnly || pctFilter)) {
+      throw new Error(
+        pctFilter
+          ? `No SKUs with assigned ROP and stock below ${pctFilter}% of ROP.`
+          : "No SKUs below reorder threshold — set warehouse ROPs first; only SKUs with stock/ROP under the threshold % are included.",
+      );
+    }
+
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download =
+      filenameFromContentDisposition(res.headers.get("Content-Disposition")) ??
+      fallbackFilename(osfVariant, asOfDate, belowThresholdOnly);
+    a.click();
+    URL.revokeObjectURL(url);
+    return rowCount;
+  }
+
+  async function pushToSupplierPortal(): Promise<{ count: number; link: string | null; replay: boolean }> {
+    const maxStockPctOfRop = parseMaxStockPct();
+    const priorityName =
+      !variantDrivesMembership && itemStatus
+        ? priorities.find((p) => p.id === itemStatus)?.name ?? itemStatus
+        : undefined;
+    const res = await fetch("/api/admin/osf/generate/send-to-portal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        osfVariant,
+        ...(skuPrefix.trim() ? { skuPrefix: skuPrefix.trim() } : {}),
+        ...(vendorId ? { vendorId } : {}),
+        ...(priorityName ? { priority: priorityName } : {}),
+        ...(maxStockPctOfRop != null ? { maxStockPctOfRop } : {}),
+      }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      setErrorDetail(typeof json.detail === "string" ? json.detail : null);
+      throw new Error(json.error ?? `Send failed (${res.status})`);
+    }
+    return {
+      count: Number(json.itemCount ?? 0),
+      link: typeof json.deepLinkUrl === "string" ? json.deepLinkUrl : null,
+      replay: Boolean(json.replay),
+    };
+  }
+
   async function sendToSupplierPortal() {
     setBusy(true);
-    setBusyMode("portal");
     setErrorDetail(null);
     setPortalLink(null);
     try {
       if (historicalAsOf) {
         throw new Error("Past as-of date cannot send live reorder qty to Supplier Portal.");
       }
-      const pctTrim = maxStockPct.trim();
-      let maxStockPctOfRop: number | undefined;
-      if (pctTrim) {
-        const n = Number(pctTrim);
-        if (!Number.isFinite(n) || n < 1 || n > 100) {
-          throw new Error("Stock below % of ROP must be 1–100 or blank");
-        }
-        maxStockPctOfRop = n;
+      if (!salesMonth) {
+        throw new Error("Sales month is required to generate OSF before send.");
       }
-      const priorityName =
-        !variantDrivesMembership && itemStatus
-          ? priorities.find((p) => p.id === itemStatus)?.name ?? itemStatus
-          : undefined;
-      const res = await fetch("/api/admin/osf/generate/send-to-portal", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          osfVariant,
-          ...(skuPrefix.trim() ? { skuPrefix: skuPrefix.trim() } : {}),
-          ...(vendorId ? { vendorId } : {}),
-          ...(priorityName ? { priority: priorityName } : {}),
-          ...(maxStockPctOfRop != null ? { maxStockPctOfRop } : {}),
-        }),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setErrorDetail(typeof json.detail === "string" ? json.detail : null);
-        throw new Error(json.error ?? `Send failed (${res.status})`);
-      }
-      const count = Number(json.itemCount ?? 0);
-      const link = typeof json.deepLinkUrl === "string" ? json.deepLinkUrl : null;
+
+      setBusyMode("full");
+      await runGenerateWorkbook(false);
+      notify.success(`${osfLabel()} generated — sending to Supplier Portal…`);
+
+      setBusyMode("portal");
+      const { count, link, replay } = await pushToSupplierPortal();
       setPortalLink(link);
       notify.success(
-        json.replay
+        replay
           ? `Already on Supplier Portal (${count} lines) — open the import link`
           : `Sent ${count} reorder line${count === 1 ? "" : "s"} to Supplier Portal`,
       );
@@ -127,77 +209,10 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
     setBusyMode(belowThresholdOnly ? "reorder" : "full");
     setErrorDetail(null);
     try {
-      const pctTrim = historicalAsOf ? "" : maxStockPct.trim();
-      let maxStockPctOfRop: number | undefined;
-      if (pctTrim) {
-        const n = Number(pctTrim);
-        if (!Number.isFinite(n) || n < 1 || n > 100) {
-          throw new Error("Stock below % of ROP must be 1–100 or blank");
-        }
-        maxStockPctOfRop = n;
-      }
-      const res = await fetch("/api/admin/osf/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          salesMonth,
-          asOfDate,
-          osfVariant,
-          includeInactive: false,
-          belowThresholdOnly,
-          ...(skuPrefix.trim() ? { skuPrefix: skuPrefix.trim() } : {}),
-          ...(vendorId ? { vendorIds: [vendorId] } : {}),
-          ...(!variantDrivesMembership && itemStatus
-            ? { itemStatusCategories: [itemStatus] }
-            : {}),
-          ...(!historicalAsOf && maxStockPctOfRop != null ? { maxStockPctOfRop } : {}),
-        }),
-      });
-
-      if (!res.ok) {
-        const json = await res.json().catch(() => ({}));
-        const code = json.code as string | undefined;
-        let message = json.error ?? `Generate failed (${res.status})`;
-        if (code === "HISTORICAL_ROP_UNAVAILABLE") {
-          message =
-            "Past as-of date has no ROP history, so stock % of ROP and reorder-only stay off.";
-        }
-        if (code === "ERP_UNAVAILABLE") {
-          message =
-            "ERP is unreachable or credentials are missing. Stock and cost were not invented — fix ERP, then retry. ROP/OGF can still be set in the editor independently.";
-        }
-        setErrorDetail(json.detail ?? null);
-        throw new Error(message);
-      }
-
-      const rowCount = Number(res.headers.get("X-OSF-Row-Count") ?? "0");
-      const pctFilter = historicalAsOf ? "" : maxStockPct.trim();
-      if (rowCount === 0 && (belowThresholdOnly || pctFilter)) {
-        notify.error(
-          pctFilter
-            ? `No SKUs with assigned ROP and stock below ${pctFilter}% of ROP.`
-            : "No SKUs below reorder threshold — set warehouse ROPs first; only SKUs with stock/ROP under the threshold % are included.",
-        );
-      }
-
-      const blob = await res.blob();
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download =
-        filenameFromContentDisposition(res.headers.get("Content-Disposition")) ??
-        fallbackFilename(osfVariant, asOfDate, belowThresholdOnly);
-      a.click();
-      URL.revokeObjectURL(url);
-      if (!(rowCount === 0 && (belowThresholdOnly || pctFilter))) {
-        const label =
-          osfVariant === "vat"
-            ? "VAT Items OSF"
-            : osfVariant === "non_vat"
-              ? "Others (Non-VAT) OSF"
-              : "Main OSF";
-        notify.success(belowThresholdOnly ? `Reorder-only ${label} downloaded` : `${label} downloaded`);
-      }
+      await runGenerateWorkbook(belowThresholdOnly);
+      notify.success(
+        belowThresholdOnly ? `Reorder-only ${osfLabel()} downloaded` : `${osfLabel()} downloaded`,
+      );
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Generate failed");
     } finally {
@@ -354,21 +369,25 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
           type="button"
           variant="secondary"
           onClick={() => void sendToSupplierPortal()}
-          disabled={busy || historicalAsOf}
+          disabled={busy || historicalAsOf || !salesMonth}
         >
-          {busyMode === "portal" ? (
+          {busyMode === "full" || busyMode === "portal" ? (
             <Loader2 className="size-4 animate-spin" aria-hidden />
           ) : (
             <Send className="size-4" />
           )}
-          {busyMode === "portal" ? "Sending…" : "Send to Supplier Portal"}
+          {busyMode === "full"
+            ? "Generating OSF…"
+            : busyMode === "portal"
+              ? "Sending…"
+              : "Send to Supplier Portal"}
         </Button>
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Send to Supplier Portal pushes SKUs with TOTAL ORDER QTY &gt; 0 (same filters as above)
-        into the Portal OSF board and Draft import. This is a one-time push — later OSF changes
-        are not automatic until always-on Cosmo sync is turned on separately.
+        Send to Supplier Portal first generates the OSF workbook (same as Generate OSF — download),
+        then pushes SKUs with TOTAL ORDER QTY &gt; 0 into the Portal OSF board and Draft import.
+        One-time push — later OSF changes are not automatic until always-on Cosmo sync is turned on.
       </p>
       {portalLink ? (
         <p className="text-sm" role="status">
