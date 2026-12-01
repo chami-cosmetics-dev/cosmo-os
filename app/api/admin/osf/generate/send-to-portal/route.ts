@@ -18,7 +18,8 @@ import { cuidSchema, trimmedString } from "@/lib/validation";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const PORTAL_MAX_ITEMS = 500;
+/** Keep in sync with Supplier Portal COSMO_OSF_MAX_ITEMS. */
+const PORTAL_MAX_ITEMS = 2000;
 
 const bodySchema = z.object({
   osfVariant: z.enum(["main", "vat", "non_vat"]).optional().default("main"),
