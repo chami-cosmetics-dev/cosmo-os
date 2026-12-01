@@ -233,30 +233,53 @@ export async function pushPreparedOsfToSupplierPortal(ticket: string, actor: Tra
   const { baseUrl, token } = config;
   const built = openPreparedPush(ticket, config, actor);
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 55_000);
+  const body = JSON.stringify(built.payload);
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+    "Idempotency-Key": built.idempotencyKey,
+    "X-Contract-Version": COSMO_OSF_CONTRACT_VERSION,
+  };
+
+  async function postOnce(): Promise<Response> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 120_000);
+    try {
+      return await fetch(`${baseUrl}/api/integrations/cosmo/v1/requirement-imports`, {
+        method: "POST",
+        headers,
+        body,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   let response: Response;
   try {
-    response = await fetch(`${baseUrl}/api/integrations/cosmo/v1/requirement-imports`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        "Idempotency-Key": built.idempotencyKey,
-        "X-Contract-Version": COSMO_OSF_CONTRACT_VERSION,
-      },
-      body: JSON.stringify(built.payload),
-      signal: controller.signal,
-    });
+    response = await postOnce();
   } catch (err) {
-    throw new SupplierPortalPushError(
-      err instanceof Error && err.name === "AbortError"
-        ? "Supplier Portal request timed out."
-        : "Could not reach Supplier Portal.",
-      502,
-    );
-  } finally {
-    clearTimeout(timeout);
+    const transient =
+      err instanceof Error &&
+      (err.name === "AbortError" ||
+        /fetch failed|UND_ERR_SOCKET|other side closed|ECONNRESET/i.test(
+          `${err.message} ${err.cause ?? ""}`,
+        ));
+    if (transient) {
+      try {
+        response = await postOnce();
+      } catch (retryErr) {
+        throw new SupplierPortalPushError(
+          retryErr instanceof Error && retryErr.name === "AbortError"
+            ? "Supplier Portal request timed out."
+            : "Could not reach Supplier Portal (connection closed during transfer).",
+          502,
+        );
+      }
+    } else {
+      throw new SupplierPortalPushError("Could not reach Supplier Portal.", 502);
+    }
   }
 
   const json = (await response.json().catch(() => null)) as Record<string, unknown> | null;
