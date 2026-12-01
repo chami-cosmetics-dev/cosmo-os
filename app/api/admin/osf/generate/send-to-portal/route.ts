@@ -16,7 +16,7 @@ import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
 import { cuidSchema, trimmedString } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 60;
+export const maxDuration = 180;
 
 /** Keep in sync with Supplier Portal COSMO_OSF_MAX_ITEMS. */
 const PORTAL_MAX_ITEMS = 2000;
