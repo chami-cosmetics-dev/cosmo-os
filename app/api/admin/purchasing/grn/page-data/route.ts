@@ -1418,6 +1418,7 @@ export async function GET(request: NextRequest) {
       const { recommendation, conflict, conflictMatches } = recommendationForStockReturn(row, linkedPurchaseReceipts);
       return {
         companyId: row.companyId,
+        erpCompany: erpCompanyFromPayload(row.rawPayload),
         companyName: companyResolver.displayName({
           documentName: row.name,
           rawCompany: erpCompanyFromPayload(row.rawPayload),
@@ -1479,6 +1480,7 @@ export async function GET(request: NextRequest) {
       const { recommendation, conflict, conflictMatches } = recommendationForStockReturn(row, linkedPurchaseReceipts);
       return {
         companyId: row.companyId,
+        erpCompany: erpCompanyFromPayload(row.rawPayload),
         companyName: companyResolver.displayName({
           documentName: row.name,
           rawCompany: erpCompanyFromPayload(row.rawPayload),

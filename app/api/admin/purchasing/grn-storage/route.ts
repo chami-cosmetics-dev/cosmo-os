@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getGrnStorageAccess, locationWhere } from "@/lib/grn-storage/access";
 import { deleteStoredFile, isStoredFileInFolder, storageFolder } from "@/lib/file-storage";
 import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
+import { ensureIntercompanyStorageFolders } from "@/lib/grn-storage/intercompany";
+import { syncGrnStorageStockReturn } from "@/lib/grn-storage/sync-return";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +69,35 @@ export async function GET(request: NextRequest) {
       erpInvoiceId: true, sourceErp: true, scheduledDeleteAt: true },
   }) : null;
   if (folderId && !parent) return jsonError("Folder not found", 404);
+  if (parent?.type === "SUPPLIER") {
+    const supplier = await prisma.grnStorageFolder.findUniqueOrThrow({ where: { id: parent.id } });
+    const sections = await ensureIntercompanyStorageFolders(prisma, supplier);
+    if (sections) {
+      const location = await prisma.companyLocation.findUnique({ where: { id: supplier.companyId },
+        select: { erpnextCompany: true } });
+      const ids = [supplier.supplierErp1Id, supplier.supplierErp2Id].filter((id): id is string => Boolean(id));
+      if (location?.erpnextCompany && ids.length) {
+        const returnWhere = {
+          companyId: access.tenantId, supplier: { in: ids }, deletedAt: null, docstatus: { not: 2 },
+        };
+        const returnSelect = { name: true, supplier: true, supplierName: true, creation: true, rawPayload: true } as const;
+        const [liveReturns, backfillReturns] = await Promise.all([
+          prisma.grnSupplierStockReturn.findMany({ where: returnWhere, select: returnSelect }),
+          prisma.grnBackfillSupplierStockReturn.findMany({ where: returnWhere, select: returnSelect }),
+        ]);
+        const returns = [...liveReturns, ...backfillReturns];
+        for (const row of returns) {
+          const payload = row.rawPayload as Record<string, unknown>;
+          const company = typeof payload.company === "string" ? payload.company :
+            (payload.data as Record<string, unknown> | undefined)?.company;
+          if (company !== location.erpnextCompany) continue;
+          await syncGrnStorageStockReturn({ erpCompany: location.erpnextCompany,
+            returnId: row.name, supplierId: row.supplier, supplierName: row.supplierName,
+            creation: row.creation?.toISOString() });
+        }
+      }
+    }
+  }
   const breadcrumbs: Array<{ id: string; name: string; type: string }> = [];
   let current = parent;
   for (let depth = 0; current && depth < 4; depth++) {
@@ -81,7 +112,7 @@ export async function GET(request: NextRequest) {
     ...locationWhere(access), status: "ACTIVE",
     ...(search ? { type: "PI", erpInvoiceId: { contains: search, mode: "insensitive" as const } }
       : { parentId: folderId || null }),
-    ...((search || parent?.type === "SUPPLIER") ? { OR: [
+    ...((search || parent?.type === "INVOICES") ? { OR: [
       { type: "MANUAL", createdAt: dates }, { type: "PI", invoiceCreatedAt: dates },
     ] } : {}),
   };
@@ -91,26 +122,28 @@ export async function GET(request: NextRequest) {
         erpInvoiceId: true, sourceErp: true, invoiceCreatedAt: true, scheduledDeleteAt: true,
         createdAt: true, _count: { select: { files: true, children: true } } } }),
     prisma.grnStorageFolder.count({ where }),
-    parent && (parent.type === "PI" || parent.type === "MANUAL")
+    parent && (["PI", "MANUAL", "SSR"].includes(parent.type))
       ? prisma.grnStorageFile.findMany({ where: { folderId: parent.id, status: { in: ["ACTIVE", "DELETE_FAILED"] } },
           orderBy: { createdAt: "desc" }, skip: (page - 1) * take, take,
           select: { id: true, displayName: true, extension: true, mimeType: true, sizeBytes: true, status: true,
             uploadedById: true, createdAt: true, updatedAt: true } })
       : Promise.resolve([]),
-    parent && (parent.type === "PI" || parent.type === "MANUAL")
+    parent && (["PI", "MANUAL", "SSR"].includes(parent.type))
       ? prisma.grnStorageFile.count({ where: { folderId: parent.id, status: { in: ["ACTIVE", "DELETE_FAILED"] } } })
       : Promise.resolve(0),
   ]);
   type Stats = { groupId: string; piFolders: bigint; fileCount: bigint; bytes: bigint };
   const aggregate = async (column: "companyId" | "parentId", ids: string[]): Promise<Stats[]> => {
     if (ids.length === 0) return [];
-    const group = column === "companyId" ? Prisma.raw('f."companyId"') : Prisma.raw('f."parentId"');
+    const group = column === "companyId" ? Prisma.raw('f."companyId"') :
+      Prisma.raw('CASE WHEN p."type" IN (\'INVOICES\', \'CREDIT_NOTES\') THEN p."parentId" ELSE f."parentId" END');
     return prisma.$queryRaw<Stats[]>(Prisma.sql`
       SELECT ${group} AS "groupId",
         COUNT(DISTINCT f."id") FILTER (WHERE f."type" = 'PI' AND f."invoiceCreatedAt" >= ${dates.gte} AND f."invoiceCreatedAt" < ${dates.lt}) AS "piFolders",
         COUNT(sf."id") FILTER (WHERE (f."type" = 'PI' AND f."invoiceCreatedAt" >= ${dates.gte} AND f."invoiceCreatedAt" < ${dates.lt}) OR (f."type" = 'MANUAL' AND f."createdAt" >= ${dates.gte} AND f."createdAt" < ${dates.lt})) AS "fileCount",
         COALESCE(SUM(sf."sizeBytes") FILTER (WHERE (f."type" = 'PI' AND f."invoiceCreatedAt" >= ${dates.gte} AND f."invoiceCreatedAt" < ${dates.lt}) OR (f."type" = 'MANUAL' AND f."createdAt" >= ${dates.gte} AND f."createdAt" < ${dates.lt})), 0) AS "bytes"
-      FROM "grn_storage_folders" f LEFT JOIN "grn_storage_files" sf ON sf."folderId" = f."id" AND sf."status" = 'ACTIVE'
+      FROM "grn_storage_folders" f LEFT JOIN "grn_storage_folders" p ON p."id" = f."parentId"
+      LEFT JOIN "grn_storage_files" sf ON sf."folderId" = f."id" AND sf."status" = 'ACTIVE'
       WHERE ${group} IN (${Prisma.join(ids)}) AND f."status" = 'ACTIVE' AND f."type" IN ('PI', 'MANUAL')
       GROUP BY ${group}`);
   };
@@ -162,9 +195,12 @@ export async function POST(request: NextRequest) {
   const body = await request.json().catch(() => null) as { parentId?: string; name?: string } | null;
   if (!body?.parentId || !validFolderName(body.name)) return jsonError("Invalid folder name or parent", 400);
   const parent = await prisma.grnStorageFolder.findFirst({ where: {
-    id: body.parentId, type: "SUPPLIER", status: "ACTIVE", ...locationWhere(access),
-  }, select: { id: true, companyId: true } });
+    id: body.parentId, type: { in: ["SUPPLIER", "INVOICES"] }, status: "ACTIVE", ...locationWhere(access),
+  }, select: { id: true, companyId: true, type: true } });
   if (!parent) return jsonError("Supplier folder not found", 404);
+  if (parent.type === "SUPPLIER" && await prisma.grnStorageFolder.count({ where: {
+    parentId: parent.id, type: "INVOICES", status: "ACTIVE",
+  } })) return jsonError("Create invoice folders inside Invoices", 409);
   const name = body.name.trim();
   const duplicate = await prisma.grnStorageFolder.findFirst({ where: {
     parentId: parent.id, normalizedName: normalized(name), status: "ACTIVE",

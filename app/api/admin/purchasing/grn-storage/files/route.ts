@@ -46,7 +46,7 @@ export async function GET(request: NextRequest) {
   const folderId = request.nextUrl.searchParams.get("folderId");
   if (folderId) {
     const folder = await prisma.grnStorageFolder.findFirst({ where: {
-      id: folderId, type: "PI", status: "ACTIVE", ...locationWhere(access),
+      id: folderId, type: { in: ["PI", "SSR"] }, status: "ACTIVE", ...locationWhere(access),
     }, select: { id: true } });
     if (!folder) return error("Folder not found", 404);
     const files = await prisma.grnStorageFile.findMany({ where: { folderId, status: "ACTIVE" },
@@ -88,7 +88,7 @@ export async function POST(request: NextRequest) {
   const replaceId = form?.get("replaceId");
   if (typeof folderId !== "string" || !(upload instanceof File)) return error("Folder and file required", 400);
   const folder = await prisma.grnStorageFolder.findFirst({ where: {
-    id: folderId, type: { in: ["PI", "MANUAL"] }, status: "ACTIVE", ...locationWhere(access),
+    id: folderId, type: { in: ["PI", "MANUAL", "SSR"] }, status: "ACTIVE", ...locationWhere(access),
   }, select: { id: true, companyId: true, parentId: true, scheduledDeleteAt: true } });
   if (!folder) return error("Folder not found", 404);
   if (folder.scheduledDeleteAt && folder.scheduledDeleteAt <= new Date()) return error("PI folder has expired", 409);

@@ -38,13 +38,21 @@ export async function GET(request: NextRequest) {
   const supplierNames = new Map(suppliers.map((supplier) => [supplier.id,
     `${supplier.parentId ? `${companyNames.get(supplier.parentId) || "Company"}/` : ""}${safe(supplier.name)}`]));
   const supplierIds = suppliers.map((supplier) => supplier.id);
+  const sections = supplierIds.length ? await prisma.grnStorageFolder.findMany({ where: {
+    parentId: { in: supplierIds }, type: { in: ["INVOICES", "CREDIT_NOTES"] },
+    status: "ACTIVE", ...locationWhere(access),
+  }, select: { id: true, name: true, parentId: true } }) : [];
+  const sectionNames = new Map(sections.map((section) => [section.id,
+    `${supplierNames.get(section.parentId || "") || "Supplier"}/${safe(section.name)}`]));
+  const parentIds = [...supplierIds, ...sections.map((section) => section.id)];
   let cursor: string | undefined;
   const folders: Array<{ id: string; name: string; parentId: string | null }> = [];
-  while (supplierIds.length) {
+  while (parentIds.length) {
     const page = await prisma.grnStorageFolder.findMany({ where: {
-      parentId: { in: supplierIds }, status: "ACTIVE", ...locationWhere(access),
+      parentId: { in: parentIds }, status: "ACTIVE", ...locationWhere(access),
       OR: [{ type: "PI", invoiceCreatedAt: { gte: start, lt: end } },
-        { type: "MANUAL", createdAt: { gte: start, lt: end } }],
+        { type: "MANUAL", createdAt: { gte: start, lt: end } },
+        { type: "SSR", createdAt: { gte: start, lt: end } }],
     }, select: { id: true, name: true, parentId: true }, orderBy: { id: "asc" }, take: 500,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}) });
     folders.push(...page);
@@ -52,7 +60,7 @@ export async function GET(request: NextRequest) {
     cursor = page.at(-1)!.id;
   }
   const folderNames = new Map(folders.map((folder) => [folder.id,
-    `${supplierNames.get(folder.parentId || "") || "Supplier"}/${safe(folder.name)}/`]));
+    `${sectionNames.get(folder.parentId || "") || supplierNames.get(folder.parentId || "") || "Supplier"}/${safe(folder.name)}/`]));
   const archiver = (await import("archiver")).default;
   const archive = archiver("zip", { zlib: { level: 0 } });
   for (const folder of folders) {

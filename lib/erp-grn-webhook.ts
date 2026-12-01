@@ -10,6 +10,7 @@ import {
 import { unwrapErpWebhookPayload } from "@/lib/erpnext-customer-display-name";
 import { prisma } from "@/lib/prisma";
 import { syncGrnStorageInvoice } from "@/lib/grn-storage/sync";
+import { syncGrnStorageStockReturn } from "@/lib/grn-storage/sync-return";
 import {
   erpnextPurchaseInvoiceWebhookSchema,
   erpnextGrnDeletionWebhookSchema,
@@ -184,6 +185,13 @@ export async function processErpGrnWebhookPayload(type: ErpGrnWebhookType, rawPa
     }
     const result = await ingestSupplierStockReturnFromWebhook(parsed.data, rawPayload);
     if (!result.ok) throw new ErpGrnWebhookError(result.error, result.status);
+    try {
+      await syncGrnStorageStockReturn({ erpCompany: parsed.data.company, returnId: parsed.data.name,
+        supplierId: parsed.data.supplier, supplierName: parsed.data.supplier_name,
+        creation: parsed.data.creation, docstatus: parsed.data.docstatus });
+    } catch (error) {
+      console.error("[GRN Storage] SSR folder synchronisation failed", error);
+    }
     return result;
   }
   const parsed = erpnextPurchaseInvoiceWebhookSchema.safeParse(unwrapped);
