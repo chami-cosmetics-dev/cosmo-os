@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { OsfColumnAccessPanel } from "@/components/organisms/osf-column-access-panel";
 import { OsfColumnsSettings } from "@/components/organisms/osf-columns-settings";
@@ -10,6 +10,7 @@ import { OsfRopImportPanel } from "@/components/organisms/osf-rop-import-panel";
 import { OsfSupplierOrdersPanel } from "@/components/organisms/osf-supplier-orders-panel";
 import { VaultOsfGeneratePanel } from "@/components/organisms/vault-osf-generate-panel";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
+import { cn } from "@/lib/utils";
 
 type LocationOption = { id: string; name: string; shortName: string | null };
 
@@ -25,18 +26,45 @@ function HubSection({
   title,
   description,
   children,
+  defaultOpen = false,
 }: {
   title: string;
   description?: string;
   children: ReactNode;
+  defaultOpen?: boolean;
 }) {
+  const [open, setOpen] = useState(defaultOpen);
+  const [mounted, setMounted] = useState(defaultOpen);
+
+  const handleToggle = () => {
+    setOpen((prev) => {
+      const next = !prev;
+      if (next) setMounted(true);
+      return next;
+    });
+  };
+
   return (
     <section className="space-y-3">
-      <div>
-        <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
-        {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
-      </div>
-      <div className="space-y-4">{children}</div>
+      <button
+        type="button"
+        onClick={handleToggle}
+        aria-expanded={open}
+        className="flex w-full items-start justify-between gap-3 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+          {description ? <p className="text-sm text-muted-foreground">{description}</p> : null}
+        </div>
+        <span
+          className={cn(
+            "mt-1 shrink-0 text-xs font-medium uppercase tracking-wide text-muted-foreground",
+          )}
+        >
+          {open ? "Hide" : "Show"}
+        </span>
+      </button>
+      {open && mounted ? <div className="space-y-4">{children}</div> : null}
     </section>
   );
 }
@@ -94,6 +122,7 @@ export function OsfHubPanel({
             ? "Download the SV / ORI / AE order support file. Missing ERP figures stay blank."
             : "Download Main OSF (or reorder-only when permitted), or send reorder lines to Supplier Portal. Missing ERP stock/cost stays blank."
         }
+        defaultOpen
       >
         <HubCard>
           {vault ? (
