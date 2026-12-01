@@ -187,6 +187,7 @@ type PurchaseReceiptRow = {
 type SupplierStockReturnRow = {
   companyId: string;
   companyName: string;
+  erpCompany: string | null;
   name: string;
   erpUrl: string | null;
   supplier: string;
@@ -223,6 +224,20 @@ type SupplierStockReturnRow = {
     stockUom: string | null;
   }[];
 };
+
+function SsrDetails({ stockReturn }: { stockReturn: SupplierStockReturnRow }) {
+  return <div className="space-y-4 text-sm">
+    <div><p className="text-xs text-muted-foreground">Supplier stock return</p><p className="font-semibold">{stockReturn.name}</p></div>
+    <div><p className="text-xs text-muted-foreground">Supplier</p><p>{stockReturn.supplierName || stockReturn.supplier}</p></div>
+    <div><p className="text-xs text-muted-foreground">Return date</p><p>{stockReturn.returnDate ? new Date(stockReturn.returnDate).toLocaleDateString() : "—"}</p></div>
+    <div className="overflow-auto rounded-md border"><table className="w-full text-xs"><thead className="bg-muted/60 text-left"><tr>
+      <th className="p-2">Item</th><th className="p-2 text-right">Qty</th>
+    </tr></thead><tbody>{stockReturn.items.map((item) => <tr key={item.name} className="border-t">
+      <td className="p-2"><div className="font-medium">{item.itemCode}</div>{item.itemName && <div className="text-muted-foreground">{item.itemName}</div>}</td>
+      <td className="p-2 text-right">{item.qty}</td>
+    </tr>)}</tbody></table></div>
+  </div>;
+}
 
 type DeletedGrnRecord = {
   documentType: "PR" | "SSR" | "PI";
@@ -1516,7 +1531,9 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
   });
   const [loading, setLoading] = useState(true);
   const [storageLinks, setStorageLinks] = useState<Record<string, Array<{ folderId: string; fileCount: number }>>>({});
-  const [storagePreview, setStoragePreview] = useState<{ folderId: string; invoice: PurchaseInvoiceRef } | null>(null);
+  const [storageLinksStatus, setStorageLinksStatus] = useState<"loading" | "ready" | "error">("loading");
+  const [storagePreview, setStoragePreview] = useState<{ folderId: string; document: PurchaseInvoiceRef | SupplierStockReturnRow;
+    type: "PI" | "SSR" } | null>(null);
   const [previewFiles, setPreviewFiles] = useState<Array<{ id: string; displayName: string; mimeType: string; extension: string }>>([]);
   const [previewFileId, setPreviewFileId] = useState<string | null>(null);
   const [previewLoading, setPreviewLoading] = useState(false);
@@ -1616,36 +1633,55 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
       row.companyLocationId ? row.purchaseInvoices
         .map((invoice) => ({ name: invoice.name, companyLocationId: row.companyLocationId! })) : []);
     const unique = [...new Map(invoices.map((invoice) => [`${invoice.companyLocationId}:${invoice.name}`, invoice])).values()];
+    const returnNames = new Set(data.purchaseReceipts.flatMap((row) => row.adjustmentNos));
+    const returns = data.supplierStockReturns.filter((row) => returnNames.has(row.name) && row.erpCompany)
+      .map((row) => ({ name: row.name, companyName: row.erpCompany! }));
+    const uniqueReturns = [...new Map(returns.map((row) => [`${row.companyName}:${row.name}`, row])).values()];
     let pending = unique;
+    let pendingReturns = uniqueReturns;
     let timer: ReturnType<typeof setTimeout> | undefined;
     setStorageLinks({});
+    setStorageLinksStatus("loading");
     async function loadLinks() {
       try {
         const next: Record<string, Array<{ folderId: string; fileCount: number }>> = {};
-        for (let i = 0; i < pending.length; i += 500) {
+        const batches = [
+          ...Array.from({ length: Math.ceil(pending.length / 500) }, (_, i) => ({
+            invoices: pending.slice(i * 500, i * 500 + 500), stockReturns: [] as typeof pendingReturns,
+          })),
+          ...Array.from({ length: Math.ceil(pendingReturns.length / 500) }, (_, i) => ({
+            invoices: [] as typeof pending, stockReturns: pendingReturns.slice(i * 500, i * 500 + 500),
+          })),
+        ];
+        for (const batch of batches) {
           const response = await fetch("/api/admin/purchasing/grn-storage/grn-links", {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ invoices: pending.slice(i, i + 500) }), signal: controller.signal,
+            body: JSON.stringify(batch), signal: controller.signal,
           });
           if (!response.ok) throw new Error("Failed to load storage links");
-          const result = await response.json() as { links: Array<{ folderId: string; companyLocationId: string; name: string; fileCount: number }> };
+          const result = await response.json() as { links: Array<{ folderId: string; companyLocationId: string;
+            companyName?: string; name: string; type: "PI" | "SSR"; fileCount: number }> };
           for (const link of result.links) {
-            const key = `${link.companyLocationId}:${link.name}`;
+            const key = link.type === "SSR" ? `SSR:${link.companyName}:${link.name}` : `${link.companyLocationId}:${link.name}`;
             (next[key] ??= []).push({ folderId: link.folderId, fileCount: link.fileCount });
           }
+          if (!controller.signal.aborted) setStorageLinks((current) => ({ ...current, ...next }));
         }
         if (!controller.signal.aborted) {
           setStorageLinks((current) => ({ ...current, ...next }));
           pending = pending.filter((invoice) => !next[`${invoice.companyLocationId}:${invoice.name}`]);
+          pendingReturns = pendingReturns.filter((row) => !next[`SSR:${row.companyName}:${row.name}`]);
+          setStorageLinksStatus("ready");
         }
-      } catch { /* Storage failures must not block GRN. */ }
-      if (!controller.signal.aborted && pending.length) {
+      } catch { if (!controller.signal.aborted) setStorageLinksStatus("error"); }
+      if (!controller.signal.aborted && (pending.length || pendingReturns.length)) {
         timer = setTimeout(() => { void loadLinks(); }, 60_000);
       }
     }
-    if (pending.length) void loadLinks();
+    if (pending.length || pendingReturns.length) void loadLinks();
+    else setStorageLinksStatus("ready");
     return () => { controller.abort(); if (timer) clearTimeout(timer); };
-  }, [data.purchaseReceipts, permissions.canViewStorage]);
+  }, [data.purchaseReceipts, data.supplierStockReturns, permissions.canViewStorage]);
 
   useEffect(
     () => () => {
@@ -2787,9 +2823,10 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
     }
   }
 
-  async function openStoragePreview(folderId: string, invoice: PurchaseInvoiceRef) {
+  async function openStoragePreview(folderId: string, document: PurchaseInvoiceRef | SupplierStockReturnRow,
+    type: "PI" | "SSR" = "PI") {
     const requestId = ++previewRequestId.current;
-    setStoragePreview({ folderId, invoice });
+    setStoragePreview({ folderId, document, type });
     setPreviewFiles([]);
     setPreviewFileId(null);
     setPreviewError(null);
@@ -3126,20 +3163,31 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-col gap-1">
-                        {row.adjustmentNos.length > 0 ? row.adjustmentNos.map((name) => (
-                          <button
-                            key={name}
-                            type="button"
-                            className="w-fit text-left text-primary underline-offset-4 hover:underline"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              const stockReturn = supplierStockReturnByName.get(name);
-                              if (stockReturn) setSelectedSsr(stockReturn);
-                            }}
-                          >
-                            {name}
-                          </button>
-                        )) : (
+                        {row.adjustmentNos.length > 0 ? row.adjustmentNos.map((name) => {
+                          const stockReturn = supplierStockReturnByName.get(name);
+                          const key = stockReturn?.erpCompany ? `SSR:${stockReturn.erpCompany}:${name}` : "";
+                          const links = key ? storageLinks[key] || [] : [];
+                          return <div key={name} className="flex flex-col gap-1">
+                            <button type="button" className="w-fit text-left text-primary underline-offset-4 hover:underline"
+                              onClick={(event) => { event.stopPropagation(); if (stockReturn) setSelectedSsr(stockReturn); }}>
+                              {name}
+                            </button>
+                            {permissions.canViewStorage && stockReturn && <div className="flex flex-wrap items-center gap-2 text-xs">
+                              {links.length ? links.map((link) => <span key={link.folderId} className="flex items-center gap-2">
+                                <button type="button" className="text-primary hover:underline"
+                                  onClick={(event) => { event.stopPropagation(); void openStoragePreview(link.folderId, stockReturn, "SSR"); }}>View ({link.fileCount})</button>
+                                {permissions.canManageStorage && <label className="cursor-pointer text-primary hover:underline"
+                                  onClick={(event) => event.stopPropagation()}>Upload
+                                  <input type="file" className="hidden" accept=".pdf,.xls,.xlsx,.csv,.doc,.docx,.jpg,.jpeg,.png,.webp,.heic,.tif,.tiff" onChange={(event) => {
+                                    const file = event.target.files?.[0]; if (file) void uploadStorageDocument(link.folderId, file, key);
+                                    event.target.value = "";
+                                  }} />
+                                </label>}
+                              </span>) : <span className="text-muted-foreground">{storageLinksStatus === "loading" ? "Loading folder..." :
+                                storageLinksStatus === "error" ? "Folder lookup failed" : "No credit note folder"}</span>}
+                            </div>}
+                          </div>;
+                        }) : (
                           <span>-</span>
                         )}
                         {row.adjustmentDocstatus === 2 && <CancelledBadge />}
@@ -3168,7 +3216,8 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                                   event.target.value = "";
                                 }} />
                               </label>}
-                            </span>) : <span className="text-muted-foreground">No storage folder</span>}
+                            </span>) : <span className="text-muted-foreground">{storageLinksStatus === "loading" ? "Loading folder..." :
+                              storageLinksStatus === "error" ? "Folder lookup failed" : "No storage folder"}</span>}
                           </div>;
                         })}
                         {row.purchaseInvoices.length === 0 && <span className="text-muted-foreground">No linked PI</span>}
@@ -4236,15 +4285,16 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
       }}>
         <DialogContent className="left-0 top-0 flex h-dvh w-screen max-w-none translate-x-0 translate-y-0 flex-col gap-3 overflow-hidden border-0 p-3 sm:p-5">
           <DialogHeader className="shrink-0 pr-8">
-            <DialogTitle>{storagePreview?.invoice.name} documents</DialogTitle>
-            <DialogDescription>Files attached to this purchase invoice.</DialogDescription>
+            <DialogTitle>{storagePreview?.document.name} documents</DialogTitle>
+            <DialogDescription>Files attached to this {storagePreview?.type === "SSR" ? "supplier stock return" : "purchase invoice"}.</DialogDescription>
           </DialogHeader>
           {previewLoading ? <div className="py-10 text-center text-sm text-muted-foreground">Loading documents...</div>
             : previewError ? <div className="py-10 text-center text-sm text-destructive">{previewError}</div>
             : previewFiles.length === 0 ? <div className="py-10 text-center text-sm text-muted-foreground">No files uploaded yet.</div>
             : <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
               <aside className="flex min-h-0 shrink-0 flex-col gap-3 overflow-y-auto border-b pb-3 lg:w-[45%] lg:border-b-0 lg:border-r lg:pb-0 lg:pr-3">
-                <PiDetails invoice={storagePreview?.invoice || null} />
+                {storagePreview?.type === "SSR" ? <SsrDetails stockReturn={storagePreview.document as SupplierStockReturnRow} />
+                  : <PiDetails invoice={storagePreview?.document as PurchaseInvoiceRef || null} />}
               </aside>
               {previewFile && <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
                 <div className="flex items-center justify-between gap-2 text-sm">

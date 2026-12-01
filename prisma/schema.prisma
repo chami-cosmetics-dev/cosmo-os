@@ -3660,6 +3660,7 @@ model GrnStorageFolder {
   supplierErp2Id     String?
   sourceErp          String?
   erpInvoiceId       String?
+  erpStockReturnId   String?
   invoiceCreatedAt   DateTime?
   invoicePostingDate DateTime?
   scheduledDeleteAt  DateTime?
@@ -3673,6 +3674,7 @@ model GrnStorageFolder {
   files              GrnStorageFile[]
 
   @@unique([sourceErp, erpInvoiceId])
+  @@unique([sourceErp, erpStockReturnId])
   @@index([companyId, type, status])
   @@index([parentId, type, status])
   @@index([companyId, supplierKey])

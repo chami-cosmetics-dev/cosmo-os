@@ -70,10 +70,26 @@ export function FailedPurchaseReceipts({ source, onRetrySuccess }: {
     }
   }
 
+  async function removeAll() {
+    if (!window.confirm(`Remove all ${rows.length} failed Purchase Receipt records shown for this company? This does not delete receipts in ERPNext.`)) return;
+    setBusyId("all");
+    try {
+      const response = await fetch(base, { method: "DELETE" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error ?? "Could not remove failed records");
+      notify.success(`${data.count} failed Purchase Receipt record(s) removed`);
+      await refresh();
+    } catch (cause) {
+      notify.error(cause instanceof Error ? cause.message : "Could not remove failed records");
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   return <section className="rounded-lg border bg-card p-4">
     <div className="flex items-center justify-between gap-3">
       <div><h2 className="text-lg font-semibold">Failed Purchase Receipts</h2><p className="text-sm text-muted-foreground">Review each warehouse receipt before retrying or removing its record.</p></div>
-      <button type="button" onClick={() => void refresh()} className="rounded-md border px-3 py-2 text-sm">Refresh</button>
+      <div className="flex gap-2"><button type="button" disabled={!rows.length || busyId !== null} onClick={() => void removeAll()} className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive disabled:opacity-50">{busyId === "all" ? "Removing…" : "Remove all"}</button><button type="button" onClick={() => void refresh()} className="rounded-md border px-3 py-2 text-sm">Refresh</button></div>
     </div>
     {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
     {rows.length === 0 && !error && <p className="mt-4 text-sm text-muted-foreground">No failed Purchase Receipts.</p>}
