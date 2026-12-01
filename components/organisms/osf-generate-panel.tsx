@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Download, Loader2 } from "lucide-react";
+import { Download, Loader2, Send } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -48,8 +48,9 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
   const [vendors, setVendors] = useState<Vendor[]>([]);
   const [priorities, setPriorities] = useState<PriorityOption[]>([]);
   const [busy, setBusy] = useState(false);
-  const [busyMode, setBusyMode] = useState<"full" | "reorder" | null>(null);
+  const [busyMode, setBusyMode] = useState<"full" | "reorder" | "portal" | null>(null);
   const [errorDetail, setErrorDetail] = useState<string | null>(null);
+  const [portalLink, setPortalLink] = useState<string | null>(null);
 
   const variantDrivesMembership = osfVariant === "vat" || osfVariant === "non_vat";
   const historicalAsOf = /^\d{4}-\d{2}-\d{2}$/.test(asOfDate) && asOfDate < todayColombo();
@@ -66,6 +67,60 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
       })
       .catch(() => undefined);
   }, []);
+
+  async function sendToSupplierPortal() {
+    setBusy(true);
+    setBusyMode("portal");
+    setErrorDetail(null);
+    setPortalLink(null);
+    try {
+      if (historicalAsOf) {
+        throw new Error("Past as-of date cannot send live reorder qty to Supplier Portal.");
+      }
+      const pctTrim = maxStockPct.trim();
+      let maxStockPctOfRop: number | undefined;
+      if (pctTrim) {
+        const n = Number(pctTrim);
+        if (!Number.isFinite(n) || n < 1 || n > 100) {
+          throw new Error("Stock below % of ROP must be 1–100 or blank");
+        }
+        maxStockPctOfRop = n;
+      }
+      const priorityName =
+        !variantDrivesMembership && itemStatus
+          ? priorities.find((p) => p.id === itemStatus)?.name ?? itemStatus
+          : undefined;
+      const res = await fetch("/api/admin/osf/generate/send-to-portal", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          osfVariant,
+          ...(skuPrefix.trim() ? { skuPrefix: skuPrefix.trim() } : {}),
+          ...(vendorId ? { vendorId } : {}),
+          ...(priorityName ? { priority: priorityName } : {}),
+          ...(maxStockPctOfRop != null ? { maxStockPctOfRop } : {}),
+        }),
+      });
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorDetail(typeof json.detail === "string" ? json.detail : null);
+        throw new Error(json.error ?? `Send failed (${res.status})`);
+      }
+      const count = Number(json.itemCount ?? 0);
+      const link = typeof json.deepLinkUrl === "string" ? json.deepLinkUrl : null;
+      setPortalLink(link);
+      notify.success(
+        json.replay
+          ? `Already on Supplier Portal (${count} lines) — open the import link`
+          : `Sent ${count} reorder line${count === 1 ? "" : "s"} to Supplier Portal`,
+      );
+    } catch (err) {
+      notify.error(err instanceof Error ? err.message : "Send to Supplier Portal failed");
+    } finally {
+      setBusy(false);
+      setBusyMode(null);
+    }
+  }
 
   async function generate(belowThresholdOnly: boolean) {
     setBusy(true);
@@ -295,7 +350,33 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
             {busyMode === "reorder" ? "Generating…" : "Download reorder-only OSF"}
           </Button>
         )}
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => void sendToSupplierPortal()}
+          disabled={busy || historicalAsOf}
+        >
+          {busyMode === "portal" ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden />
+          ) : (
+            <Send className="size-4" />
+          )}
+          {busyMode === "portal" ? "Sending…" : "Send to Supplier Portal"}
+        </Button>
       </div>
+
+      <p className="text-xs text-muted-foreground">
+        Send to Supplier Portal pushes SKUs with TOTAL ORDER QTY &gt; 0 (same filters as above)
+        into the Portal OSF board and Draft import. This is a one-time push — later OSF changes
+        are not automatic until always-on Cosmo sync is turned on separately.
+      </p>
+      {portalLink ? (
+        <p className="text-sm" role="status">
+          <a className="underline" href={portalLink} target="_blank" rel="noreferrer">
+            Open Supplier Portal import
+          </a>
+        </p>
+      ) : null}
 
       {historicalAsOf ? (
         <p className="text-xs text-muted-foreground">
