@@ -1,0 +1,205 @@
+import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
+
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
+import {
+  prepareOsfPortalPush,
+  pushPreparedOsfToSupplierPortal,
+  SupplierPortalPushError,
+} from "@/lib/osf/supplier-orders-portal-push";
+import { computeSupplierOrderSnapshot } from "@/lib/osf/supplier-orders-reorder";
+import { isBelowReorderThreshold } from "@/lib/osf/threshold";
+import { isVatErpPriority, type OsfVariant } from "@/lib/osf/vat-membership";
+import { prisma } from "@/lib/prisma";
+import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
+import { cuidSchema, trimmedString } from "@/lib/validation";
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
+
+const PORTAL_MAX_ITEMS = 500;
+
+const bodySchema = z.object({
+  osfVariant: z.enum(["main", "vat", "non_vat"]).optional().default("main"),
+  skuPrefix: trimmedString(0, 40).optional(),
+  vendorId: cuidSchema.optional(),
+  /** ERP Product Priority name (same as Generate workbook dropdown). */
+  priority: trimmedString(0, 80).optional(),
+  maxStockPctOfRop: z.number().finite().min(1).max(100).optional(),
+});
+
+function canSend(context: NonNullable<Awaited<ReturnType<typeof getCurrentUserContext>>>) {
+  return (
+    hasPermission(context, "purchasing.osf.read") ||
+    hasPermission(context, "purchasing.osf.manage") ||
+    hasPermission(context, "purchasing.tools.read") ||
+    hasPermission(context, "purchasing.tools.manage")
+  );
+}
+
+function matchesVariant(
+  variant: OsfVariant,
+  erp1: string | null,
+  erp2: string | null,
+): boolean {
+  if (variant === "main") return true;
+  const isVat = isVatErpPriority(erp1) || isVatErpPriority(erp2);
+  return variant === "vat" ? isVat : !isVat;
+}
+
+/**
+ * Push reorder-positive OSF lines to Supplier Portal (cosmo-osf-push.v1).
+ * Does not require supplier allocations — fills Portal OSF board / Draft import.
+ * One-shot: does not schedule future automatic sync.
+ */
+export async function POST(request: NextRequest) {
+  const context = await getCurrentUserContext();
+  if (!context?.user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (!canSend(context)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+  if (!context.user.companyId) {
+    return NextResponse.json({ error: "No company associated with your account" }, { status: 404 });
+  }
+  if (isVaultOsDeployment()) {
+    return NextResponse.json(
+      { error: "Cosmo OSF send is not available on Vault OS", code: "COSMO_OSF_NOT_ON_VAULT" },
+      { status: 409 },
+    );
+  }
+
+  const raw = await request.json().catch(() => null);
+  const parsed = bodySchema.safeParse(raw);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Validation failed", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+
+  const companyId = context.user.companyId;
+  const { osfVariant, skuPrefix, vendorId, priority, maxStockPctOfRop } = parsed.data;
+
+  const prefix = skuPrefix?.trim();
+  const where: Prisma.ProductItemWhereInput = {
+    companyId,
+    sku: prefix
+      ? { not: null, startsWith: prefix, mode: "insensitive" }
+      : { not: null },
+    status: { not: "archived" },
+  };
+  if (vendorId) where.vendorId = vendorId;
+  const priorityTrim = priority?.trim();
+  if (priorityTrim && osfVariant === "main") {
+    where.OR = [
+      { erp1ProductPriority: priorityTrim },
+      { erp2ProductPriority: priorityTrim },
+    ];
+  }
+
+  const products = await prisma.productItem.findMany({
+    where,
+    orderBy: [{ sku: "asc" }],
+    select: {
+      sku: true,
+      productTitle: true,
+      erp1ProductPriority: true,
+      erp2ProductPriority: true,
+    },
+  });
+  const filtered = products.filter((row) =>
+    matchesVariant(osfVariant, row.erp1ProductPriority, row.erp2ProductPriority),
+  );
+  const skus = filtered.map((row) => row.sku!).filter(Boolean);
+  if (skus.length === 0) {
+    return NextResponse.json(
+      { error: "No products match these filters." },
+      { status: 400 },
+    );
+  }
+
+  let snapshot;
+  try {
+    snapshot = await computeSupplierOrderSnapshot(companyId, skus, true);
+  } catch (err) {
+    console.error("[osf generate/send-to-portal] snapshot", err);
+    return NextResponse.json(
+      { error: "Could not compute OSF reorder quantities from ERP/ROP." },
+      { status: 502 },
+    );
+  }
+
+  const rows = [];
+  for (const product of filtered) {
+    const sku = product.sku!;
+    const qty = snapshot.totalOrderQty.get(sku) ?? 0;
+    if (!(qty > 0)) continue;
+    const coverage = snapshot.snapshots.get(sku);
+    if (maxStockPctOfRop != null) {
+      const stock = coverage?.totalStock != null ? Number(coverage.totalStock) : null;
+      const rop = coverage?.totalRop != null ? Number(coverage.totalRop) : null;
+      if (!isBelowReorderThreshold(stock, rop, maxStockPctOfRop)) continue;
+    }
+    rows.push({
+      sku,
+      description: product.productTitle ?? sku,
+      reorderQty: qty,
+      allocations: [],
+    });
+  }
+
+  if (rows.length === 0) {
+    return NextResponse.json(
+      {
+        error:
+          maxStockPctOfRop != null
+            ? `No SKUs with reorder qty and stock below ${maxStockPctOfRop}% of ROP.`
+            : "No SKUs with TOTAL ORDER QTY greater than zero for these filters.",
+      },
+      { status: 400 },
+    );
+  }
+
+  if (rows.length > PORTAL_MAX_ITEMS) {
+    return NextResponse.json(
+      {
+        error: `Too many reorder lines (${rows.length}). Portal accepts at most ${PORTAL_MAX_ITEMS}. Narrow brand, priority, SKU prefix, or stock % filter.`,
+        count: rows.length,
+        max: PORTAL_MAX_ITEMS,
+      },
+      { status: 400 },
+    );
+  }
+
+  const actor = { companyId, actorUserId: context.user.id };
+  try {
+    const retryTicket = await prepareOsfPortalPush({
+      ...actor,
+      actorEmail: context.user.email,
+      rows,
+      brandFilterVendorId: vendorId,
+      priorityFilter: priorityTrim || undefined,
+    });
+    const result = await pushPreparedOsfToSupplierPortal(retryTicket, actor);
+    return NextResponse.json(
+      {
+        ...result,
+        itemCount: rows.length,
+        note: "One-time push. Future OSF changes are not auto-sent until always-on sync is enabled.",
+      },
+      { status: result.replay ? 200 : 201 },
+    );
+  } catch (err) {
+    if (err instanceof SupplierPortalPushError) {
+      return NextResponse.json(
+        { error: err.message, details: err.details },
+        { status: err.status },
+      );
+    }
+    console.error("[osf generate/send-to-portal]", err);
+    return NextResponse.json({ error: "Supplier Portal transfer failed" }, { status: 500 });
+  }
+}

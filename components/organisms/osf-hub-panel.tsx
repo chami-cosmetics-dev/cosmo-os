@@ -92,7 +92,7 @@ export function OsfHubPanel({
         description={
           vault
             ? "Download the SV / ORI / AE order support file. Missing ERP figures stay blank."
-            : "Download Main OSF (or reorder-only when permitted). Missing ERP stock/cost stays blank."
+            : "Download Main OSF (or reorder-only when permitted), or send reorder lines to Supplier Portal. Missing ERP stock/cost stays blank."
         }
       >
         <HubCard>

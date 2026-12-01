@@ -71,6 +71,7 @@ export type AdaptDumpInvoiceInput = {
     email?: string | null
     address?: string | null
     lastPurchaseAt?: Date | null
+    purchaseLastOrderAt?: Date | null
     assignedMerchant?: string | null
   } | null
 }

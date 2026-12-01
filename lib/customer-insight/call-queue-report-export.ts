@@ -4,6 +4,32 @@ import type { CallQueueReportRow } from "@/lib/customer-insight/call-queue-repor
 import { formatAppIsoDate } from "@/lib/format-datetime";
 import { formatIsoDate } from "@/lib/reports/csv";
 
+/** Keep merchant text as a string so Excel does not treat "=..." as a formula. */
+function writeTextColumn(
+  sheet: XLSX.WorkSheet,
+  header: string,
+  values: string[]
+) {
+  const ref = sheet["!ref"];
+  if (!ref) return;
+  const range = XLSX.utils.decode_range(ref);
+  let col = -1;
+  for (let c = range.s.c; c <= range.e.c; c++) {
+    const cell = sheet[XLSX.utils.encode_cell({ r: 0, c })];
+    if (String(cell?.v ?? "") === header) {
+      col = c;
+      break;
+    }
+  }
+  if (col < 0) return;
+  for (let i = 0; i < values.length; i++) {
+    sheet[XLSX.utils.encode_cell({ r: i + 1, c: col })] = {
+      t: "s",
+      v: values[i] ?? "",
+    };
+  }
+}
+
 export function buildCallQueueSalesReportWorkbook(input: {
   rows: CallQueueReportRow[];
 }): { buffer: Buffer; filename: string } {
@@ -20,6 +46,7 @@ export function buildCallQueueSalesReportWorkbook(input: {
     "Sales after contact": "",
     "First contact after assign": "",
     "First purchase": "",
+    Remark: "",
   };
 
   const sheetRows =
@@ -39,11 +66,17 @@ export function buildCallQueueSalesReportWorkbook(input: {
           "First purchase": row.firstPurchaseAt
             ? formatIsoDate(new Date(row.firstPurchaseAt))
             : "",
+          Remark: row.remark?.trim() ?? "",
         }))
       : [emptyRow];
 
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.json_to_sheet(sheetRows);
+  writeTextColumn(
+    sheet,
+    "Remark",
+    sheetRows.map((row) => row.Remark)
+  );
   XLSX.utils.book_append_sheet(workbook, sheet, "Sales report");
   const buffer = XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
   const filename = `call-queue-sales-report-${formatAppIsoDate(new Date())}.xlsx`;

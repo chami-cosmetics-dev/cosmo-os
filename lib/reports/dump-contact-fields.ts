@@ -1,3 +1,7 @@
+import {
+  lastPurchaseAtForCheckoutPhones,
+  lookupLastPurchaseAtByPhones,
+} from "@/lib/abandoned-checkout-last-purchase"
 import { prisma } from "@/lib/prisma"
 import {
   buildPhoneLookupVariants,
@@ -10,6 +14,7 @@ import {
   formatDumpContactCsvFields,
   type DumpContactCsvFields,
 } from "@/lib/reports/order-dump"
+import { formatIsoDate } from "@/lib/reports/csv"
 
 function phoneLookupKeys(raw: string | null | undefined): string[] {
   const trimmed = (raw ?? "").trim()
@@ -23,9 +28,23 @@ function phoneLookupKeys(raw: string | null | undefined): string[] {
   return [...keys]
 }
 
+function mergeDumpContactFields(
+  current: DumpContactCsvFields | undefined,
+  next: DumpContactCsvFields,
+): DumpContactCsvFields {
+  return {
+    lastPurchaseDate: next.lastPurchaseDate || current?.lastPurchaseDate || "",
+    allocatedMerchant: current?.allocatedMerchant || next.allocatedMerchant || "",
+  }
+}
+
 /**
  * Batch-load Contact Master last-purchase + allocated merchant by order phones.
  * Keys every phone variant so Cosmo dump rows resolve without per-row queries.
+ *
+ * last_purchase_date prefers the later of ContactMaster.lastPurchaseAt /
+ * purchaseLastOrderAt, then Order/Adapt sale stamps when Contact Master is missing
+ * or still null (common on Vault Shopify orders that never synced a purchase stamp).
  */
 export async function loadDumpContactFieldsByPhones(
   companyId: string,
@@ -45,29 +64,36 @@ export async function loadDumpContactFieldsByPhones(
   const contacts: Array<{
     phoneNumber: string | null
     lastPurchaseAt: Date | null
+    purchaseLastOrderAt: Date | null
     assignedMerchant: string | null
     phones: Array<{ phoneNumber: string }>
   }> = []
 
-  for (let i = 0; i < variantList.length; i += 400) {
-    const chunk = variantList.slice(i, i + 400)
-    const rows = await prisma.contactMaster.findMany({
-      where: {
-        companyId,
-        OR: [
-          { phoneNumber: { in: chunk } },
-          { phones: { some: { phoneNumber: { in: chunk } } } },
-        ],
-      },
-      select: {
-        phoneNumber: true,
-        lastPurchaseAt: true,
-        assignedMerchant: true,
-        phones: { select: { phoneNumber: true } },
-      },
-    })
-    contacts.push(...rows)
-  }
+  const [lastByPhone] = await Promise.all([
+    lookupLastPurchaseAtByPhones(companyId, [...phones]),
+    (async () => {
+      for (let i = 0; i < variantList.length; i += 400) {
+        const chunk = variantList.slice(i, i + 400)
+        const rows = await prisma.contactMaster.findMany({
+          where: {
+            companyId,
+            OR: [
+              { phoneNumber: { in: chunk } },
+              { phones: { some: { phoneNumber: { in: chunk } } } },
+            ],
+          },
+          select: {
+            phoneNumber: true,
+            lastPurchaseAt: true,
+            purchaseLastOrderAt: true,
+            assignedMerchant: true,
+            phones: { select: { phoneNumber: true } },
+          },
+        })
+        contacts.push(...rows)
+      }
+    })(),
+  ])
 
   for (const contact of contacts) {
     const fields = formatDumpContactCsvFields(contact, aliasToRoster)
@@ -77,8 +103,27 @@ export async function loadDumpContactFieldsByPhones(
     ]
     for (const raw of linkPhones) {
       for (const key of phoneLookupKeys(raw)) {
-        if (!out.has(key)) out.set(key, fields)
+        out.set(key, mergeDumpContactFields(out.get(key), fields))
       }
+    }
+  }
+
+  // Overlay Order/Adapt-derived stamps so dump rows are not blank when Contact Master
+  // never received lastPurchaseAt (or the phone has no contact row yet).
+  for (const phone of phones) {
+    const keys = phoneLookupKeys(phone)
+    if (keys.length === 0) continue
+
+    const best = lastPurchaseAtForCheckoutPhones(lastByPhone, [phone])
+    if (!best) continue
+
+    const stamp = formatIsoDate(best)
+    for (const key of keys) {
+      const prev = out.get(key)
+      out.set(key, {
+        lastPurchaseDate: stamp,
+        allocatedMerchant: prev?.allocatedMerchant ?? "",
+      })
     }
   }
 

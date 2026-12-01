@@ -662,6 +662,7 @@ const YEAR_HISTORY_DUMP_SELECT = {
       email: true,
       address: true,
       lastPurchaseAt: true,
+      purchaseLastOrderAt: true,
       assignedMerchant: true,
     },
   },
