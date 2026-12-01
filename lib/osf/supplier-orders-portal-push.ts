@@ -292,8 +292,8 @@ export async function pushPreparedOsfToSupplierPortal(ticket: string, actor: Tra
 
   async function postOnce(): Promise<Response> {
     const controller = new AbortController();
-    // Portal ingest txn allows up to 120s; leave headroom for TLS + response body.
-    const timeout = setTimeout(() => controller.abort(), 180_000);
+    // Portal ingest txn allows up to 180s for full OSF (~3k lines); leave headroom.
+    const timeout = setTimeout(() => controller.abort(), 240_000);
     try {
       return await fetch(`${baseUrl}/api/integrations/cosmo/v1/requirement-imports`, {
         method: "POST",

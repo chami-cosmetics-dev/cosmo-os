@@ -187,7 +187,7 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
       notify.success(
         replay
           ? `Already on Supplier Portal (${count} lines) — open the import link`
-          : `Sent ${count} reorder line${count === 1 ? "" : "s"} to Supplier Portal`,
+          : `Sent ${count} OSF line${count === 1 ? "" : "s"} to Supplier Portal`,
       );
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Send to Supplier Portal failed");
@@ -374,8 +374,8 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Send to Supplier Portal pushes current Cosmo ROP + ERP stock reorder lines
-        (TOTAL ORDER QTY &gt; 0, same filters) to the Portal OSF board and Draft import.
+        Send to Supplier Portal pushes the full filtered OSF set (including zero order qty)
+        with live Cosmo ROP + ERP stock to the Portal board. Filter and act in Portal.
         It does not download a workbook — use Generate OSF for that. One-time push;
         later changes are not automatic until always-on Cosmo sync is turned on.
       </p>
