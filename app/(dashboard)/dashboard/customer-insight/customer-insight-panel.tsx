@@ -53,6 +53,14 @@ import {
 import { invoiceLineDisplayName, formatInvoiceCouponLabel, saleBusinessLabel } from "@/lib/customer-insight/invoices";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { appendInsightFilterList } from "@/lib/customer-insight/filter-query-params";
+import {
+  applyPurchasePerformanceView,
+  parseMinPurchases,
+  parsePurchasePerformanceSort,
+  PURCHASE_PERFORMANCE_SORT_LABELS,
+  PURCHASE_PERFORMANCE_SORTS,
+  type PurchasePerformanceSort,
+} from "@/lib/customer-insight/purchase-performance-view";
 import { isNonProductInsightItem } from "@/lib/customer-insight/item-junk";
 import { formatRemovedEmailLabel } from "@/lib/contacts/removed-email-label";
 import {
@@ -916,6 +924,21 @@ export function CustomerInsightPanel({
       };
     }>;
   } | null>(null);
+  const [purchaseSortBy, setPurchaseSortBy] = useState<PurchasePerformanceSort>("default");
+  /** Raw input text so the box can be cleared while typing; parsed to >= 0. */
+  const [purchaseMinPurchasesInput, setPurchaseMinPurchasesInput] = useState("0");
+  const purchaseMinPurchases = parseMinPurchases(purchaseMinPurchasesInput);
+  const visiblePurchaseCountRows = useMemo(
+    () =>
+      purchaseCountSummary
+        ? applyPurchasePerformanceView(purchaseCountSummary.rows, {
+            assignedMerchant: purchaseAssignedMerchant,
+            sortBy: purchaseSortBy,
+            minPurchases: purchaseMinPurchases,
+          })
+        : [],
+    [purchaseCountSummary, purchaseAssignedMerchant, purchaseSortBy, purchaseMinPurchases]
+  );
   const invoicesRef = useRef<HTMLDivElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
   const queueImportInputRef = useRef<HTMLInputElement>(null);
@@ -1318,6 +1341,12 @@ export function CustomerInsightPanel({
     try {
       const params = buildPurchaseCountParams();
       params.set("report", "purchase-performance");
+      // Export exactly what the table shows (merchant filter, sort, min purchases).
+      if (purchaseAssignedMerchant.trim()) {
+        params.set("assignedMerchant", purchaseAssignedMerchant.trim());
+      }
+      params.set("sortBy", purchaseSortBy);
+      params.set("minPurchases", String(purchaseMinPurchases));
       const res = await fetch(
         `/api/admin/customer-insight/allocation-summary/export?${params.toString()}`
       );
@@ -4951,6 +4980,35 @@ export function CustomerInsightPanel({
                   <option value="custom">Custom Range</option>
                 </select>
               </label>
+              <label className="space-y-1 text-sm">
+                <span className="text-muted-foreground">Sort by</span>
+                <select
+                  className="border-input bg-background flex h-9 w-full min-w-[12rem] rounded-md border px-3 text-sm"
+                  value={purchaseSortBy}
+                  onChange={(e) =>
+                    setPurchaseSortBy(parsePurchasePerformanceSort(e.target.value))
+                  }
+                >
+                  {PURCHASE_PERFORMANCE_SORTS.map((sort) => (
+                    <option key={sort} value={sort}>
+                      {PURCHASE_PERFORMANCE_SORT_LABELS[sort]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="space-y-1 text-sm">
+                <span className="text-muted-foreground">Min. purchases</span>
+                <Input
+                  type="number"
+                  min={0}
+                  step={1}
+                  inputMode="numeric"
+                  className="w-28"
+                  value={purchaseMinPurchasesInput}
+                  onChange={(e) => setPurchaseMinPurchasesInput(e.target.value)}
+                  onBlur={() => setPurchaseMinPurchasesInput(String(purchaseMinPurchases))}
+                />
+              </label>
               {purchasePreset === "custom" ? (
                 <>
                   <label className="space-y-1 text-sm">
@@ -5060,13 +5118,17 @@ export function CustomerInsightPanel({
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {purchaseCountSummary.rows
-                      .filter((row) => {
-                        const pick = purchaseAssignedMerchant.trim();
-                        if (!pick) return true;
-                        return row.merchantValue === pick;
-                      })
-                      .map((row) => (
+                    {visiblePurchaseCountRows.length === 0 ? (
+                      <tr>
+                        <td
+                          className="px-3 py-4 text-center text-muted-foreground"
+                          colSpan={11}
+                        >
+                          No merchants match the current filters.
+                        </td>
+                      </tr>
+                    ) : null}
+                    {visiblePurchaseCountRows.map((row) => (
                       <tr
                         key={row.merchantValue}
                         className="cursor-pointer hover:bg-muted/40"
