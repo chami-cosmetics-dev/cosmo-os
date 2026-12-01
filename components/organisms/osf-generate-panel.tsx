@@ -174,21 +174,14 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
 
   async function sendToSupplierPortal() {
     setBusy(true);
+    setBusyMode("portal");
     setErrorDetail(null);
     setPortalLink(null);
     try {
       if (historicalAsOf) {
         throw new Error("Past as-of date cannot send live reorder qty to Supplier Portal.");
       }
-      if (!salesMonth) {
-        throw new Error("Sales month is required to generate OSF before send.");
-      }
-
-      setBusyMode("full");
-      await runGenerateWorkbook(false);
-      notify.success(`${osfLabel()} generated — sending to Supplier Portal…`);
-
-      setBusyMode("portal");
+      // Live Cosmo ROP + ERP stock only — no workbook download.
       const { count, link, replay } = await pushToSupplierPortal();
       setPortalLink(link);
       notify.success(
@@ -369,25 +362,22 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
           type="button"
           variant="secondary"
           onClick={() => void sendToSupplierPortal()}
-          disabled={busy || historicalAsOf || !salesMonth}
+          disabled={busy || historicalAsOf}
         >
-          {busyMode === "full" || busyMode === "portal" ? (
+          {busyMode === "portal" ? (
             <Loader2 className="size-4 animate-spin" aria-hidden />
           ) : (
             <Send className="size-4" />
           )}
-          {busyMode === "full"
-            ? "Generating OSF…"
-            : busyMode === "portal"
-              ? "Sending…"
-              : "Send to Supplier Portal"}
+          {busyMode === "portal" ? "Sending…" : "Send to Supplier Portal"}
         </Button>
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Send to Supplier Portal first generates the OSF workbook (same as Generate OSF — download),
-        then pushes SKUs with TOTAL ORDER QTY &gt; 0 into the Portal OSF board and Draft import.
-        One-time push — later OSF changes are not automatic until always-on Cosmo sync is turned on.
+        Send to Supplier Portal pushes current Cosmo ROP + ERP stock reorder lines
+        (TOTAL ORDER QTY &gt; 0, same filters) to the Portal OSF board and Draft import.
+        It does not download a workbook — use Generate OSF for that. One-time push;
+        later changes are not automatic until always-on Cosmo sync is turned on.
       </p>
       {portalLink ? (
         <p className="text-sm" role="status">
