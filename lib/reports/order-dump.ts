@@ -8,6 +8,7 @@ import { resolveStoredCancelReason } from "@/lib/order-cancel-reason";
 import { isMintpayGateway } from "@/lib/payment-gateway-match";
 import { formatAppIsoTime } from "@/lib/format-datetime";
 import { formatReportPhone } from "@/lib/phone-lookup";
+import { laterPurchaseAt } from "@/lib/abandoned-checkout-last-purchase";
 import { formatStoredAllocatedMerchant } from "@/lib/reports/allocated-merchant-format";
 import type { AllocatedMerchantRosterMatch } from "@/lib/reports/allocated-merchant-format";
 import { buildCsv, escapeCsvCell, formatCsvHeader, formatIsoDate } from "@/lib/reports/csv";
@@ -242,13 +243,17 @@ export const EMPTY_DUMP_CONTACT_CSV_FIELDS: DumpContactCsvFields = {
 export function formatDumpContactCsvFields(
   contact: {
     lastPurchaseAt?: Date | null;
+    purchaseLastOrderAt?: Date | null;
     assignedMerchant?: string | null;
   } | null | undefined,
   aliasToRoster?: Map<string, AllocatedMerchantRosterMatch> | null,
 ): DumpContactCsvFields {
   if (!contact) return { ...EMPTY_DUMP_CONTACT_CSV_FIELDS };
   return {
-    lastPurchaseDate: formatIsoDate(contact.lastPurchaseAt ?? null),
+    // purchaseLastOrderAt is the Cosmo/Adapt sale stamp; lastPurchaseAt can lag or stay null.
+    lastPurchaseDate: formatIsoDate(
+      laterPurchaseAt(contact.lastPurchaseAt, contact.purchaseLastOrderAt),
+    ),
     allocatedMerchant: formatStoredAllocatedMerchant(
       contact.assignedMerchant,
       aliasToRoster,

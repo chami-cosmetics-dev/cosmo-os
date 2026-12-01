@@ -20,14 +20,29 @@ import { importSupplementPurchases } from "../lib/vault-supplement-import/import
 
 const INVOICE_FILE =
   process.env.COS_SV_INVOICE_FILE ??
-  "C:/Users/Bad-Boy/Downloads/need to add to VOS-SV from Cos NEW.xlsx"
+  "C:/Users/Bad-Boy/Downloads/Need to add to VOS-SV from Cos 2nd.xlsx"
 const ITEM_FILE =
   process.env.COS_SV_ITEM_FILE ??
-  "C:/Users/Bad-Boy/Downloads/Invoice wise new sv from cos.xlsx"
+  "C:/Users/Bad-Boy/Downloads/Item wise-SV from cos 2nd new.xlsx"
 const SOURCE_REF = "cos-sv-dump"
 const apply = process.argv.includes("--apply")
 /** Re-write File import rows even when salesInvoiceNo already exists (qty fixes). */
 const forceUpdate = process.argv.includes("--force-update")
+
+/** Skip voided / refunded / cancelled — keep active Completed (and in-progress). */
+function isExcludedInvoiceStatus(status: string): boolean {
+  const s = status.trim().toLowerCase()
+  if (!s) return false
+  return (
+    s === "voided" ||
+    s === "void" ||
+    s === "refunded" ||
+    s === "refund" ||
+    s === "cancelled" ||
+    s === "canceled" ||
+    s === "cancel"
+  )
+}
 
 type InvoiceHeader = {
   orderId: string
@@ -117,27 +132,30 @@ async function loadInvoiceHeaders(path: string): Promise<InvoiceHeader[]> {
 
   const row1 = sheet.getRow(1)
   const row2 = sheet.getRow(2)
-  const probe = cellStr(row2.getCell(1).value).toUpperCase()
-  const headerRowNumber = probe.includes("ORDER") ? 2 : 1
+  const probe1 = cellStr(row1.getCell(1).value).toUpperCase()
+  const probe2 = cellStr(row2.getCell(1).value).toUpperCase()
+  // Batch1 had a totals row then headers; batch2 headers are row 1.
+  const headerRowNumber =
+    probe1.includes("ORDER") ? 1 : probe2.includes("ORDER") ? 2 : 1
   const headerCells: unknown[] = []
   const hr = sheet.getRow(headerRowNumber)
-  for (let c = 1; c <= Math.max(hr.cellCount, 30); c += 1) {
+  for (let c = 1; c <= Math.max(hr.cellCount, 50); c += 1) {
     headerCells.push(hr.getCell(c).value)
   }
   const idx = headerIndex(headerCells)
-  const iOrder = col(idx, "ORDER ID")
-  const iName = col(idx, "NAME")
-  const iPhone = col(idx, "TP NO")
-  const iEmail = col(idx, "E-MAIL", "EMAIL")
-  const iPay = col(idx, "PAYMENT METHODE", "PAYMENT METHOD")
+  const iOrder = col(idx, "ORDER ID", "INVOICE NO", "INVOICE_NO")
+  const iName = col(idx, "NAME", "CUSTOMER NAME", "CUSTOMER_NAME")
+  const iPhone = col(idx, "TP NO", "CUSTOMER PHONE", "CUSTOMER_PHONE", "CUSTOMER TP")
+  const iEmail = col(idx, "E-MAIL", "EMAIL", "CUSTOMER EMAIL", "CUSTOMER_EMAIL")
+  const iPay = col(idx, "PAYMENT METHODE", "PAYMENT METHOD", "PAYMENT_GATEWAY")
   const iShip = col(idx, "SHIPPING")
-  const iTotal = col(idx, "TOTAL")
-  const iDate = col(idx, "INVOICE DATE")
+  const iTotal = col(idx, "TOTAL", "GRAND TOTAL", "GRAND_TOTAL")
+  const iDate = col(idx, "INVOICE DATE", "INVOICE_DATE")
   const iStatus = col(idx, "STATUS")
-  const iLoc = col(idx, "SALES LOCATION")
-  const iMerch = col(idx, "MERCHANT")
+  const iLoc = col(idx, "SALES LOCATION", "LOCATION NAME", "LOCATION_NAME")
+  const iMerch = col(idx, "MERCHANT", "MERCHANT NAME", "MERCHANT_NAME")
   const iDistrict = col(idx, "DISTRICT")
-  const iAddr = col(idx, "SHIPPING ADDRESS")
+  const iAddr = col(idx, "SHIPPING ADDRESS", "SHIPPING_ADDRESS")
   if (iOrder == null || iName == null || iPhone == null || iDate == null) {
     throw new Error(`Invoice file missing required columns in ${path}`)
   }
@@ -182,13 +200,21 @@ async function loadItemLines(path: string): Promise<ItemLine[]> {
     headerCells.push(hr.getCell(c).value)
   }
   const idx = headerIndex(headerCells)
-  const iInv = col(idx, "INVOICE NO")
-  const iCode = col(idx, "ITEM CODE")
-  const iName = col(idx, "ITEM NAME")
-  const iQty = col(idx, "QTY")
-  const iUnit = col(idx, "UNIT PRICE")
-  const iGrand = col(idx, "GRAND TOTAL")
-  const iBrand = col(idx, "BRAND NAME")
+  const iInv = col(idx, "INVOICE NO", "INVOICE_NO")
+  const iCode = col(idx, "ITEM CODE", "SKU")
+  const iName = col(idx, "ITEM NAME", "PRODUCT TITLE", "PRODUCT_TITLE")
+  const iQty = col(idx, "QTY", "QUANTITY", "QTYS")
+  const iUnit = col(idx, "UNIT PRICE", "UNIT_PRICE")
+  const iGrand = col(
+    idx,
+    "GRAND TOTAL",
+    "GRAND_TOTAL",
+    "AFTER DISCOUNT TOTAL",
+    "AFTER_DISCOUNT_TOTAL",
+    "UNIT PRICE TOTAL",
+    "UNIT_PRICE_TOTAL",
+  )
+  const iBrand = col(idx, "BRAND NAME", "BRAND")
   if (iInv == null || iCode == null || iName == null || iQty == null || iUnit == null) {
     throw new Error(`Item file missing required columns in ${path}`)
   }
@@ -378,8 +404,13 @@ async function main() {
   console.error(`[cos-sv] reading invoice file: ${INVOICE_FILE}`)
   console.error(`[cos-sv] reading item file: ${ITEM_FILE}`)
   const invoicesRaw = await loadInvoiceHeaders(INVOICE_FILE)
-  const invoices = scrubStaffEmails(invoicesRaw)
+  const skippedStatus = invoicesRaw.filter((inv) => isExcludedInvoiceStatus(inv.status))
+  const activeInvoices = invoicesRaw.filter((inv) => !isExcludedInvoiceStatus(inv.status))
+  const invoices = scrubStaffEmails(activeInvoices)
   const items = await loadItemLines(ITEM_FILE)
+  console.error(
+    `[cos-sv] invoices raw=${invoicesRaw.length} skippedStatus=${skippedStatus.length} active=${invoices.length} itemLines=${items.length}`,
+  )
 
   const itemsByInvoice = new Map<string, ItemLine[]>()
   for (const line of items) {
@@ -416,6 +447,11 @@ async function main() {
           adapt: adapt.get(no) ?? null,
           order: orders.get(no) ?? null,
         })),
+        skippedStatusCount: skippedStatus.length,
+        skippedStatusSample: skippedStatus.slice(0, 20).map((inv) => ({
+          invoice: inv.orderId,
+          status: inv.status,
+        })),
         skippedNoItems: built.skippedNoItems,
         skippedNoPhone: built.skippedNoPhone,
         toImportInvoiceCount: toImport.length,
@@ -432,7 +468,9 @@ async function main() {
     mode: apply ? "apply" : "dry-run",
     forceUpdate,
     company: company.name,
-    fileInvoices: invoiceNos.length,
+    fileInvoicesRaw: invoicesRaw.length,
+    skippedCancelledVoidRefund: skippedStatus.length,
+    fileInvoicesActive: invoiceNos.length,
     fileItemLines: items.length,
     alreadyInDb: already.length,
     toImportInvoices: toImport.length,

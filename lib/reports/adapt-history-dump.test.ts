@@ -266,5 +266,25 @@ describe("adapt-history-dump", () => {
     expect(fileItems[0]?.data_source).toBe(FILE_IMPORT_DATA_SOURCE)
     expect(fileItems[0]?.last_purchase_date).toBe("2026-03-01")
     expect(fileItems[0]?.allocated_merchant).toBe("Sandali(MER91)")
+
+    const purchaseSummaryOnly = mapAdaptInvoiceToDumpInvoiceRow({
+      salesInvoiceNo: "SV1009895",
+      invoiceDate: new Date("2026-11-28T10:19:15.000Z"),
+      ttlAmount: new Prisma.Decimal("1000"),
+      locationName: "SupplementVault.lk",
+      paymentMethod: "Cash on Delivery (COD)",
+      merchantKnownName: "DM - General",
+      financialStatus: "paid",
+      origin: "adapt",
+      lineItems: [{ itemCode: "X1", itemName: "Item", unitPrice: "1000", quantity: 1 }],
+      contact: {
+        name: "Vault Customer",
+        phoneNumber: "0701966911",
+        lastPurchaseAt: null,
+        purchaseLastOrderAt: new Date("2026-11-28T10:19:15.000Z"),
+        assignedMerchant: "DM - General",
+      },
+    })
+    expect(purchaseSummaryOnly.last_purchase_date).toBe("2026-11-28")
   })
 })

@@ -1,5 +1,6 @@
 import { displayCallCenterCategory } from "@/lib/contact-call-center-categories";
 import { contactOrderLookupKeys } from "@/lib/contact-purchase-lookup";
+import { latestCallUpdateRemark } from "@/lib/customer-insight/call-update-remark";
 import { matchesCallQueuePushBands } from "@/lib/customer-insight/call-queue-push";
 import {
   isNotInterestedLoyaltyStatus,
@@ -31,6 +32,8 @@ export type CallQueueReportRow = {
   salesAfterAssignment: number;
   salesAfterContact: number;
   firstContactAfterAssignAt: string | null;
+  /** Latest call-update remark after this assignment. Blank when the merchant left none. */
+  remark: string | null;
   loyaltyOutreachStatus: string | null;
   loyaltyStage: string | null;
   firstPurchaseAt?: string | null;
@@ -205,7 +208,12 @@ export async function listCallQueueSalesReport(input: {
             contactId: { in: contactIds },
             NOT: { category: "allocation" },
           },
-          select: { contactId: true, createdAt: true },
+          select: {
+            contactId: true,
+            createdAt: true,
+            remark: true,
+            outcome: true,
+          },
           orderBy: { createdAt: "asc" },
         }),
   ]);
@@ -251,12 +259,26 @@ export async function listCallQueueSalesReport(input: {
     return Math.round(sum * 100) / 100;
   }
 
+  const updatesByContactId = new Map<string, typeof updates>();
+  for (const update of updates) {
+    const list = updatesByContactId.get(update.contactId);
+    if (list) list.push(update);
+    else updatesByContactId.set(update.contactId, [update]);
+  }
+
   const firstContactByAssign = new Map<string, Date>();
+  const remarkByAssign = new Map<string, string>();
   for (const row of queueRows) {
-    const first = updates.find(
-      (u) => u.contactId === row.contactId && u.createdAt.getTime() > row.assignedAt.getTime()
+    const contactUpdates = updatesByContactId.get(row.contactId);
+    if (!contactUpdates) continue;
+    const assignedMs = row.assignedAt.getTime();
+    const afterAssign = contactUpdates.filter(
+      (update) => update.createdAt.getTime() > assignedMs
     );
+    const first = afterAssign[0];
     if (first) firstContactByAssign.set(row.id, first.createdAt);
+    const remark = latestCallUpdateRemark(afterAssign);
+    if (remark) remarkByAssign.set(row.id, remark);
   }
 
   const pushGold = Boolean(input.pushToGold);
@@ -289,6 +311,7 @@ export async function listCallQueueSalesReport(input: {
       salesAfterAssignment: sumAfter(row.contactId, row.assignedAt),
       salesAfterContact: firstContact ? sumAfter(row.contactId, firstContact) : 0,
       firstContactAfterAssignAt: firstContact?.toISOString() ?? null,
+      remark: remarkByAssign.get(row.id) ?? null,
       loyaltyOutreachStatus: row.contact.loyaltyOutreachStatus,
       loyaltyStage: loyaltyOutreachStageLabel(row.contact.loyaltyOutreachStatus) || null,
     });
