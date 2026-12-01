@@ -12,6 +12,11 @@ import {
 import { firstPurchaseAtForLoadedContacts } from "@/lib/customer-insight/first-purchase";
 import { resolveAssignedMerchantFilterLabels } from "@/lib/customer-insight/merchant-label-aliases";
 import { hasInsightAdminView } from "@/lib/customer-insight/ownership";
+import {
+  applyPurchasePerformanceView,
+  parseMinPurchases,
+  parsePurchasePerformanceSort,
+} from "@/lib/customer-insight/purchase-performance-view";
 import { prisma } from "@/lib/prisma";
 import { formatAllocatedMerchantExport } from "@/lib/reports/allocated-merchant-format";
 import { logReportDownload } from "@/lib/report-download-log";
@@ -292,7 +297,13 @@ export async function GET(request: NextRequest) {
       "purchased_via_other",
       "purchased_via_other_pct",
     ];
-    rows = purchaseCountSummary.rows.map((r) => ({
+    // Same filter + sort as the on-screen table so the CSV matches it exactly.
+    const visibleRows = applyPurchasePerformanceView(purchaseCountSummary.rows, {
+      assignedMerchant: searchParams.get("assignedMerchant") ?? "",
+      sortBy: parsePurchasePerformanceSort(searchParams.get("sortBy")),
+      minPurchases: parseMinPurchases(searchParams.get("minPurchases")),
+    });
+    rows = visibleRows.map((r) => ({
       merchant: formatAllocatedMerchantExport(r.merchantLabel, r.merchantValue),
       platinum: r.allocation.platinum,
       gold: r.allocation.gold,
