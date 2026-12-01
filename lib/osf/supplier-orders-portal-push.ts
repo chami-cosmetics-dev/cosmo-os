@@ -92,20 +92,57 @@ export async function buildOsfPortalPushPayload(args: {
   }
   const supplierById = new Map(suppliers.map((s) => [s.id, s]));
 
+  // Portal rejects duplicate SKU / lineKey (422). Keep one row per SKU.
+  const uniqueRows: typeof args.rows = [];
+  const seenSku = new Set<string>();
+  for (const row of args.rows) {
+    const sku = row.sku.trim();
+    if (!sku || seenSku.has(sku)) continue;
+    seenSku.add(sku);
+    uniqueRows.push({ ...row, sku });
+  }
+
   const missingBrand: string[] = [];
-  const items = args.rows.map((row) => {
+  const items = uniqueRows.map((row) => {
     const sku = row.sku.trim();
     const product = productBySku.get(sku);
     if (!product?.vendor?.id || !product.vendor.name) {
       missingBrand.push(sku);
     }
-    const totalOrderQty = snapshot.totalOrderQty.get(sku) ?? 0;
+    const totalOrderQty = Math.trunc(Number(snapshot.totalOrderQty.get(sku) ?? 0));
     const coverage = snapshot.snapshots.get(sku);
+    const barcode = product?.barcode?.trim();
+    const description = (
+      product?.productTitle?.trim() ||
+      row.description?.trim() ||
+      sku
+    ).slice(0, 2000);
+    const snapshotPayload =
+      coverage &&
+      (coverage.totalStock != null ||
+        coverage.totalRop != null ||
+        (coverage.columns?.length ?? 0) > 0)
+        ? {
+            ...(coverage.totalStock != null ? { totalStock: coverage.totalStock } : {}),
+            ...(coverage.totalRop != null ? { totalRop: coverage.totalRop } : {}),
+            ...(coverage.columns?.length
+              ? {
+                  columns: coverage.columns.filter(
+                    (col) =>
+                      col.columnKey?.trim() &&
+                      col.erpInstanceId?.trim() &&
+                      col.itemCode?.trim() &&
+                      col.warehouses.some((w) => w?.trim()),
+                  ),
+                }
+              : {}),
+          }
+        : undefined;
     return {
       lineKey: sku,
       sku,
-      description: product?.productTitle?.trim() || row.description || sku,
-      barcode: product?.barcode ?? undefined,
+      description,
+      ...(barcode ? { barcode } : {}),
       brand: {
         cosmoVendorId: product?.vendor?.id ?? "unknown",
         name: product?.vendor?.name ?? "Unknown brand",
@@ -114,8 +151,10 @@ export async function buildOsfPortalPushPayload(args: {
         erp1: product?.erp1ProductPriority ?? null,
         erp2: product?.erp2ProductPriority ?? null,
       },
-      quantity: { totalOrderQty },
-      ...(coverage ? { snapshot: coverage } : {}),
+      quantity: { totalOrderQty: Number.isFinite(totalOrderQty) ? Math.max(0, totalOrderQty) : 0 },
+      ...(snapshotPayload && Object.keys(snapshotPayload).length > 0
+        ? { snapshot: snapshotPayload }
+        : {}),
     };
   });
 
@@ -135,7 +174,7 @@ export async function buildOsfPortalPushPayload(args: {
     suggestedRequestQty: number;
   }> = [];
 
-  for (const row of args.rows) {
+  for (const row of uniqueRows) {
     const lineKey = row.sku.trim();
     for (const allocation of row.allocations) {
       if (!(allocation.qty > 0)) continue;
@@ -150,8 +189,8 @@ export async function buildOsfPortalPushPayload(args: {
       requestSuggestions.push({
         lineKey,
         cosmoSupplierId: supplierId,
-        cosmoSupplierCode: supplier?.code,
-        cosmoSupplierName: supplier?.name || allocation.supplierName,
+        ...(supplier?.code?.trim() ? { cosmoSupplierCode: supplier.code.trim() } : {}),
+        cosmoSupplierName: (supplier?.name || allocation.supplierName || "Supplier").trim(),
         suggestedRequestQty: allocation.qty,
       });
     }
@@ -161,6 +200,12 @@ export async function buildOsfPortalPushPayload(args: {
   const brandFilter = args.brandFilterVendorId
     ? { cosmoVendorId: args.brandFilterVendorId }
     : undefined;
+  const asOfDate =
+    typeof snapshot.asOfDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(snapshot.asOfDate)
+      ? snapshot.asOfDate
+      : undefined;
+  const actorEmail = args.actorEmail?.trim() || undefined;
+  const priorityFilter = args.priorityFilter?.trim() || undefined;
 
   return {
     idempotencyKey,
@@ -171,18 +216,18 @@ export async function buildOsfPortalPushPayload(args: {
         system: "cosmo-os" as const,
         cosmoCompanyId: args.companyId,
         sentAt: new Date().toISOString(),
-        asOfDate: snapshot.asOfDate,
+        ...(asOfDate ? { asOfDate } : {}),
         osfVariant: "main" as const,
         actorUserId: args.actorUserId,
-        actorEmail: args.actorEmail ?? undefined,
+        ...(actorEmail ? { actorEmail } : {}),
       },
       selection: {
         mode: "SUPPLIER_ORDERS_SELECTION" as const,
-        brandFilter,
-        priorityFilter: args.priorityFilter?.trim() || undefined,
+        ...(brandFilter ? { brandFilter } : {}),
+        ...(priorityFilter ? { priorityFilter } : {}),
       },
       items,
-      requestSuggestions,
+      ...(requestSuggestions.length > 0 ? { requestSuggestions } : {}),
     },
   };
 }
@@ -284,11 +329,37 @@ export async function pushPreparedOsfToSupplierPortal(ticket: string, actor: Tra
 
   const json = (await response.json().catch(() => null)) as Record<string, unknown> | null;
   if (!response.ok) {
+    const nested =
+      json?.error && typeof json.error === "object"
+        ? (json.error as Record<string, unknown>)
+        : null;
+    const details = nested?.details ?? json?.details;
+    const detailHint = Array.isArray(details)
+      ? details
+          .slice(0, 3)
+          .map((row) => {
+            if (!row || typeof row !== "object") return null;
+            const issue = row as { path?: unknown; message?: unknown };
+            const path = typeof issue.path === "string" ? issue.path : "";
+            const msg = typeof issue.message === "string" ? issue.message : "";
+            if (!path && !msg) return null;
+            return path ? `${path}: ${msg}` : msg;
+          })
+          .filter(Boolean)
+          .join("; ")
+      : typeof details === "string"
+        ? details
+        : "";
     const message =
+      (typeof nested?.message === "string" && nested.message) ||
       (typeof json?.error === "string" && json.error) ||
       (typeof json?.message === "string" && json.message) ||
       `Supplier Portal rejected the send (${response.status}).`;
-    throw new SupplierPortalPushError(message, response.status, json);
+    throw new SupplierPortalPushError(
+      detailHint ? `${message} (${detailHint})` : message,
+      response.status,
+      json,
+    );
   }
 
   const importId = typeof json?.importId === "string" ? json.importId : "";

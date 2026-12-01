@@ -128,15 +128,22 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     console.error("[osf generate/send-to-portal] snapshot", err);
     return NextResponse.json(
-      { error: "Could not compute OSF reorder quantities from ERP/ROP." },
+      {
+        error:
+          "Could not load Cosmo ROP and ERP stock to compute reorder qty. ROP is not taken from ERP — set it in Maintain products / ROP import.",
+      },
       { status: 502 },
     );
   }
 
-  const rows = [];
+  const rowsBySku = new Map<
+    string,
+    { sku: string; description: string; reorderQty: number; allocations: [] }
+  >();
   for (const product of filtered) {
-    const sku = product.sku!;
-    const qty = snapshot.totalOrderQty.get(sku) ?? 0;
+    const sku = product.sku?.trim();
+    if (!sku || rowsBySku.has(sku)) continue;
+    const qty = Math.trunc(Number(snapshot.totalOrderQty.get(sku) ?? 0));
     if (!(qty > 0)) continue;
     const coverage = snapshot.snapshots.get(sku);
     if (maxStockPctOfRop != null) {
@@ -144,13 +151,14 @@ export async function POST(request: NextRequest) {
       const rop = coverage?.totalRop != null ? Number(coverage.totalRop) : null;
       if (!isBelowReorderThreshold(stock, rop, maxStockPctOfRop)) continue;
     }
-    rows.push({
+    rowsBySku.set(sku, {
       sku,
-      description: product.productTitle ?? sku,
+      description: (product.productTitle ?? sku).slice(0, 2000),
       reorderQty: qty,
       allocations: [],
     });
   }
+  const rows = [...rowsBySku.values()];
 
   if (rows.length === 0) {
     return NextResponse.json(
@@ -196,7 +204,11 @@ export async function POST(request: NextRequest) {
   } catch (err) {
     if (err instanceof SupplierPortalPushError) {
       return NextResponse.json(
-        { error: err.message, details: err.details },
+        {
+          error: err.message,
+          detail: typeof err.details === "string" ? err.details : undefined,
+          details: err.details,
+        },
         { status: err.status },
       );
     }
