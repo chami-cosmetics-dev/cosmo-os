@@ -8,6 +8,12 @@ import { prisma } from "@/lib/prisma";
 
 export const COSMO_OSF_CONTRACT_VERSION = "cosmo-osf-push.v1" as const;
 
+/**
+ * Keep each Portal POST under Vercel's default ~4.5MB body limit.
+ * Full Main OSF (~3k lines + imageUrl/snapshots) must be split.
+ */
+export const OSF_PORTAL_PUSH_CHUNK_SIZE = 400;
+
 export type PortalPushSuccess = {
   importId: string;
   status: string;
@@ -17,6 +23,28 @@ export type PortalPushSuccess = {
   summary: unknown;
   requirements: unknown;
 };
+
+export type PortalChunkedPushSuccess = PortalPushSuccess & {
+  itemCount: number;
+  chunkCount: number;
+  chunks: Array<{
+    index: number;
+    itemCount: number;
+    importId: string;
+    replay: boolean;
+    deepLinkPath: string;
+    deepLinkUrl: string;
+  }>;
+};
+
+export function chunkOsfPortalPushRows<T>(rows: T[], size = OSF_PORTAL_PUSH_CHUNK_SIZE): T[][] {
+  const chunkSize = Number.isFinite(size) && size > 0 ? Math.floor(size) : OSF_PORTAL_PUSH_CHUNK_SIZE;
+  const out: T[][] = [];
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    out.push(rows.slice(i, i + chunkSize));
+  }
+  return out;
+}
 
 export class SupplierPortalPushError extends Error {
   readonly status: number;
@@ -277,11 +305,12 @@ function openPreparedPush(ticket: string, config: ReturnType<typeof portalConfig
   }
 }
 
-export async function pushPreparedOsfToSupplierPortal(ticket: string, actor: TransferActor): Promise<PortalPushSuccess> {
+async function postOsfPayloadToPortal(
+  built: PreparedPush,
+  options?: { abortMs?: number },
+): Promise<PortalPushSuccess> {
   const config = portalConfig();
   const { baseUrl, token } = config;
-  const built = openPreparedPush(ticket, config, actor);
-
   const body = JSON.stringify(built.payload);
   const headers = {
     Authorization: `Bearer ${token}`,
@@ -289,11 +318,12 @@ export async function pushPreparedOsfToSupplierPortal(ticket: string, actor: Tra
     "Idempotency-Key": built.idempotencyKey,
     "X-Contract-Version": COSMO_OSF_CONTRACT_VERSION,
   };
+  // Chunked posts (~400 lines) finish well under this; leave headroom for Neon wake.
+  const abortMs = options?.abortMs ?? 120_000;
 
   async function postOnce(): Promise<Response> {
     const controller = new AbortController();
-    // Portal ingest txn allows up to 180s for full OSF (~3k lines); leave headroom.
-    const timeout = setTimeout(() => controller.abort(), 240_000);
+    const timeout = setTimeout(() => controller.abort(), abortMs);
     try {
       return await fetch(`${baseUrl}/api/integrations/cosmo/v1/requirement-imports`, {
         method: "POST",
@@ -313,7 +343,7 @@ export async function pushPreparedOsfToSupplierPortal(ticket: string, actor: Tra
     const transient =
       err instanceof Error &&
       (err.name === "AbortError" ||
-        /fetch failed|UND_ERR_SOCKET|other side closed|ECONNRESET/i.test(
+        /fetch failed|UND_ERR_SOCKET|other side closed|ECONNRESET|FUNCTION_PAYLOAD_TOO_LARGE/i.test(
           `${err.message} ${err.cause ?? ""}`,
         ));
     if (transient) {
@@ -362,7 +392,7 @@ export async function pushPreparedOsfToSupplierPortal(ticket: string, actor: Tra
       `Supplier Portal rejected the send (${response.status}).`;
     throw new SupplierPortalPushError(
       detailHint ? `${message} (${detailHint})` : message,
-      response.status,
+      response.status >= 400 && response.status < 600 ? response.status : 502,
       json,
     );
   }
@@ -371,9 +401,7 @@ export async function pushPreparedOsfToSupplierPortal(ticket: string, actor: Tra
   const deepLinkPath =
     typeof json?.deepLinkPath === "string"
       ? json.deepLinkPath
-      : importId
-        ? `/staff/osf-imports/${importId}`
-        : "";
+      : "/staff/osf";
   if (!importId || !deepLinkPath) {
     throw new SupplierPortalPushError(
       "Supplier Portal returned an incomplete success response.",
@@ -390,5 +418,95 @@ export async function pushPreparedOsfToSupplierPortal(ticket: string, actor: Tra
     deepLinkUrl: `${baseUrl}${deepLinkPath.startsWith("/") ? "" : "/"}${deepLinkPath}`,
     summary: json?.summary ?? null,
     requirements: json?.requirements ?? null,
+  };
+}
+
+export async function pushPreparedOsfToSupplierPortal(
+  ticket: string,
+  actor: TransferActor,
+): Promise<PortalPushSuccess> {
+  const config = portalConfig();
+  const built = openPreparedPush(ticket, config, actor);
+  // Legacy single-ticket path may still carry a large prepared body.
+  return postOsfPayloadToPortal(built, { abortMs: 240_000 });
+}
+
+/**
+ * Push OSF rows to Portal in bounded chunks so the POST body stays under
+ * Vercel's function request limit. Each chunk is its own idempotent import;
+ * board upserts merge by SKU across chunks.
+ */
+export async function pushOsfRowsToSupplierPortalInChunks(
+  args: Omit<Parameters<typeof buildOsfPortalPushPayload>[0], "idempotencyKey" | "rows"> & {
+    rows: WorkingOrderRow[];
+    chunkSize?: number;
+  },
+): Promise<PortalChunkedPushSuccess> {
+  const { rows, chunkSize, ...shared } = args;
+  if (rows.length === 0) {
+    throw new SupplierPortalPushError("No SKUs to send.", 400);
+  }
+
+  const batches = chunkOsfPortalPushRows(rows, chunkSize ?? OSF_PORTAL_PUSH_CHUNK_SIZE);
+  const chunks: PortalChunkedPushSuccess["chunks"] = [];
+  let sentItems = 0;
+
+  for (let index = 0; index < batches.length; index++) {
+    const batch = batches[index]!;
+    try {
+      const built = await buildOsfPortalPushPayload({
+        ...shared,
+        rows: batch,
+      });
+      const result = await postOsfPayloadToPortal(built, { abortMs: 120_000 });
+      chunks.push({
+        index: index + 1,
+        itemCount: batch.length,
+        importId: result.importId,
+        replay: result.replay,
+        deepLinkPath: result.deepLinkPath,
+        deepLinkUrl: result.deepLinkUrl,
+      });
+      sentItems += batch.length;
+    } catch (err) {
+      const reason =
+        err instanceof SupplierPortalPushError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Supplier Portal transfer failed";
+      throw new SupplierPortalPushError(
+        sentItems > 0
+          ? `Sent ${sentItems} of ${rows.length} lines (${chunks.length}/${batches.length} chunks), then failed on chunk ${index + 1}: ${reason}`
+          : `Supplier Portal transfer failed on chunk ${index + 1} of ${batches.length}: ${reason}`,
+        err instanceof SupplierPortalPushError ? err.status : 502,
+        {
+          itemCount: rows.length,
+          sentItemCount: sentItems,
+          chunkCount: batches.length,
+          completedChunks: chunks,
+          failedChunk: index + 1,
+          cause: err instanceof SupplierPortalPushError ? err.details : undefined,
+        },
+      );
+    }
+  }
+
+  const last = chunks[chunks.length - 1]!;
+  return {
+    importId: last.importId,
+    status: chunks.every((c) => c.replay) ? "REPLAY" : "ACCEPTED",
+    replay: chunks.every((c) => c.replay),
+    deepLinkPath: last.deepLinkPath,
+    deepLinkUrl: last.deepLinkUrl,
+    summary: {
+      itemCount: rows.length,
+      chunkCount: batches.length,
+      chunkSize: chunkSize ?? OSF_PORTAL_PUSH_CHUNK_SIZE,
+    },
+    requirements: null,
+    itemCount: rows.length,
+    chunkCount: batches.length,
+    chunks,
   };
 }
