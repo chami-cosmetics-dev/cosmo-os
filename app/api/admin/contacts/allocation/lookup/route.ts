@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 
+import { lifetimeTotalsByContactId } from "@/lib/customer-insight/lifetime-totals-batch";
+import { pendingLoyaltySuggestion } from "@/lib/customer-insight/loyalty-outreach";
 import { buildContactPhoneSearchOrFilters } from "@/lib/phone-lookup";
 import { prisma } from "@/lib/prisma";
 import { requireAnyPermission } from "@/lib/rbac";
@@ -81,6 +83,9 @@ export async function GET(request: NextRequest) {
       whatsappAllowed: true,
       remindAt: true,
       remindTime: true,
+      loyaltyAssignedTier: true,
+      phones: { select: { phoneNumber: true } },
+      emails: { select: { email: true } },
     },
   });
 
@@ -111,6 +116,20 @@ export async function GET(request: NextRequest) {
     LIMIT 1
   `;
   const allocationFields = allocationRows[0] ?? null;
+
+  const lifetimeById = await lifetimeTotalsByContactId(companyId, [
+    {
+      id: contact.id,
+      email: contact.email,
+      phoneNumber: contact.phoneNumber,
+      emails: contact.emails,
+      phones: contact.phones,
+    },
+  ]);
+  const pending = pendingLoyaltySuggestion(
+    contact.loyaltyAssignedTier,
+    lifetimeById.get(contact.id) ?? 0
+  );
 
   return NextResponse.json({
     found: true,
@@ -149,6 +168,13 @@ export async function GET(request: NextRequest) {
       whatsappAllowed: contact.whatsappAllowed,
       remindAt: contact.remindAt?.toISOString() ?? null,
       remindTime: contact.remindTime,
+      loyaltyEligibility: pending
+        ? {
+            suggestedTier: pending.suggestedTier,
+            kind: pending.kind,
+            currentAssigned: pending.currentAssigned,
+          }
+        : null,
     },
   });
 }

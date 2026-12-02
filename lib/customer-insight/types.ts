@@ -214,6 +214,11 @@ export type AllocatedFilterItemDto = {
   /** Present when item filter is applied — spend on that item only. */
   itemSpend?: number | null;
   loyalty: Pick<LoyaltyDto, "key" | "label" | "code">;
+  /**
+   * Pending Gold/Platinum action from spend (null when already registered at
+   * that tier, or spend below Gold). Distinct from `loyalty` registered badge.
+   */
+  loyaltyEligibility?: LoyaltyEligibilityDto | null;
   assignedMerchant: string | null;
   /** Newest completed Cosmo order or Adapt invoice ISO timestamp, or null. */
   lastPurchaseAt: string | null;

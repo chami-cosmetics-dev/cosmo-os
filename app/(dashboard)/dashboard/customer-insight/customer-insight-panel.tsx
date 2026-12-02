@@ -2906,6 +2906,24 @@ export function CustomerInsightPanel({
                         >
                           {row.loyalty.label}
                         </span>
+                        {row.loyaltyEligibility ? (
+                          <span
+                            className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold ${tierBadgeClass(row.loyaltyEligibility.suggestedTier)}`}
+                            title={
+                              row.loyaltyEligibility.kind === "upgrade"
+                                ? "Spend qualifies for Platinum upgrade"
+                                : "Spend qualifies for new Gold/Platinum registration"
+                            }
+                          >
+                            Eligible{" "}
+                            {row.loyaltyEligibility.suggestedTier === "platinum"
+                              ? "Platinum"
+                              : "Gold"}
+                            {row.loyaltyEligibility.kind === "upgrade"
+                              ? " ↑"
+                              : ""}
+                          </span>
+                        ) : null}
                         {row.loyaltyStage ? (
                           <span
                             className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
