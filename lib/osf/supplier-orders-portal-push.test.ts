@@ -53,18 +53,26 @@ describe("buildOsfPortalPushPayload (Phase G)", () => {
     );
     vi.mocked(prisma.productItem.findMany).mockResolvedValue([
       {
+        id: "pi_1",
         sku: "SKU-1",
         productTitle: "Serum",
         barcode: "111",
+        imageUrl: "https://cdn.shopify.com/a.png",
+        shopifyProductId: "111",
+        shopifyVariantId: "222",
         vendorId: "vend_a",
         erp1ProductPriority: "A",
         erp2ProductPriority: null,
         vendor: { id: "vend_a", name: "Brand A" },
       },
       {
+        id: "pi_2",
         sku: "SKU-2",
         productTitle: "Cream",
         barcode: null,
+        imageUrl: null,
+        shopifyProductId: "333",
+        shopifyVariantId: "444",
         vendorId: "vend_b",
         erp1ProductPriority: null,
         erp2ProductPriority: "B",
@@ -121,6 +129,10 @@ describe("buildOsfPortalPushPayload (Phase G)", () => {
         priorities: { erp1: "A", erp2: null },
         quantity: { totalOrderQty: 12 },
         snapshot,
+        imageUrl: "https://cdn.shopify.com/a.png",
+        cosmoProductItemId: "pi_1",
+        shopifyProductId: "111",
+        shopifyVariantId: "222",
       },
       {
         lineKey: "SKU-2",
@@ -165,9 +177,13 @@ describe("buildOsfPortalPushPayload (Phase G)", () => {
     );
     vi.mocked(prisma.productItem.findMany).mockResolvedValue([
       {
+        id: "pi_x",
         sku: "SKU-X",
         productTitle: "X",
         barcode: null,
+        imageUrl: null,
+        shopifyProductId: "1",
+        shopifyVariantId: "2",
         vendorId: null,
         erp1ProductPriority: null,
         erp2ProductPriority: null,
@@ -241,10 +257,13 @@ describe("pushOsfRowsToSupplierPortalInChunks", () => {
     vi.mocked(prisma.productItem.findMany).mockImplementation(async ({ where }) => {
       const skus = (where as { sku?: { in?: string[] } })?.sku?.in ?? [];
       return skus.map((sku) => ({
+        id: `pi_${sku}`,
         sku,
         productTitle: sku,
         barcode: null,
         imageUrl: null,
+        shopifyProductId: "1",
+        shopifyVariantId: "2",
         vendorId: "brand",
         erp1ProductPriority: null,
         erp2ProductPriority: null,
@@ -355,8 +374,16 @@ describe("prepared OSF transfer", () => {
     vi.setSystemTime(new Date("2026-11-21T00:00:00Z"));
     vi.mocked(computeSupplierOrderSnapshot).mockResolvedValue(computed([["SKU-1", 12]]));
     vi.mocked(prisma.productItem.findMany).mockResolvedValue([{
-      sku: "SKU-1", productTitle: "Synthetic", barcode: null, vendorId: "brand",
-      erp1ProductPriority: null, erp2ProductPriority: null,
+      id: "pi_1",
+      sku: "SKU-1",
+      productTitle: "Synthetic",
+      barcode: null,
+      imageUrl: null,
+      shopifyProductId: "1",
+      shopifyVariantId: "2",
+      vendorId: "brand",
+      erp1ProductPriority: null,
+      erp2ProductPriority: null,
       vendor: { id: "brand", name: "Synthetic Brand" },
     }] as never);
     vi.mocked(prisma.supplier.findMany).mockResolvedValue([]);

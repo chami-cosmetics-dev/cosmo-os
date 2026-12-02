@@ -96,7 +96,12 @@ export async function pushCosmoSuppliersToPortal(companyId: string) {
       (typeof nested?.message === "string" && nested.message) ||
       (typeof json?.error === "string" && json.error) ||
       `Supplier Portal rejected the supplier directory push (${response.status}).`;
-    throw new SupplierDirectoryPushError(message, response.status);
+    console.error("[supplier-directory-portal-push] rejected", {
+      status: response.status,
+      message,
+      code: typeof nested?.code === "string" ? nested.code : undefined,
+    });
+    throw new SupplierDirectoryPushError(message, response.status >= 400 ? response.status : 502);
   }
 
   return {
