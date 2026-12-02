@@ -143,7 +143,12 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
     return rowCount;
   }
 
-  async function pushToSupplierPortal(): Promise<{ count: number; link: string | null; replay: boolean }> {
+  async function pushToSupplierPortal(): Promise<{
+    count: number;
+    chunks: number;
+    link: string | null;
+    replay: boolean;
+  }> {
     const maxStockPctOfRop = parseMaxStockPct();
     const priorityName =
       !variantDrivesMembership && itemStatus
@@ -167,6 +172,7 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
     }
     return {
       count: Number(json.itemCount ?? 0),
+      chunks: Number(json.chunkCount ?? 1),
       link: typeof json.deepLinkUrl === "string" ? json.deepLinkUrl : null,
       replay: Boolean(json.replay),
     };
@@ -182,12 +188,13 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
         throw new Error("Past as-of date cannot send live reorder qty to Supplier Portal.");
       }
       // Live Cosmo ROP + ERP stock only — no workbook download.
-      const { count, link, replay } = await pushToSupplierPortal();
+      const { count, chunks, link, replay } = await pushToSupplierPortal();
       setPortalLink(link);
+      const chunkNote = chunks > 1 ? ` in ${chunks} chunks` : "";
       notify.success(
         replay
-          ? `Already on Supplier Portal (${count} lines) — open the import link`
-          : `Sent ${count} OSF line${count === 1 ? "" : "s"} to Supplier Portal`,
+          ? `Already on Supplier Portal (${count} lines${chunkNote}) — open the import link`
+          : `Sent ${count} OSF line${count === 1 ? "" : "s"} to Supplier Portal${chunkNote}`,
       );
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Send to Supplier Portal failed");

@@ -4,8 +4,7 @@ import { z } from "zod";
 
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import {
-  prepareOsfPortalPush,
-  pushPreparedOsfToSupplierPortal,
+  pushOsfRowsToSupplierPortalInChunks,
   SupplierPortalPushError,
 } from "@/lib/osf/supplier-orders-portal-push";
 import { computeSupplierOrderSnapshot } from "@/lib/osf/supplier-orders-reorder";
@@ -16,8 +15,8 @@ import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
 import { cuidSchema, trimmedString } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
-/** Snapshot compute + Portal ingest (client abort 180s) needs headroom. */
-export const maxDuration = 300;
+/** Snapshot + multi-chunk Portal posts (up to ~3k lines) need generate-class headroom. */
+export const maxDuration = 800;
 
 /** Keep in sync with Supplier Portal COSMO_OSF_MAX_ITEMS. */
 const PORTAL_MAX_ITEMS = 5000;
@@ -185,21 +184,22 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const actor = { companyId, actorUserId: context.user.id };
   try {
-    const retryTicket = await prepareOsfPortalPush({
-      ...actor,
+    const result = await pushOsfRowsToSupplierPortalInChunks({
+      companyId,
+      actorUserId: context.user.id,
       actorEmail: context.user.email,
       rows,
       brandFilterVendorId: vendorId,
       priorityFilter: priorityTrim || undefined,
     });
-    const result = await pushPreparedOsfToSupplierPortal(retryTicket, actor);
     return NextResponse.json(
       {
         ...result,
-        itemCount: rows.length,
-        note: "One-time push. Future OSF changes are not auto-sent until always-on sync is enabled.",
+        note:
+          result.chunkCount > 1
+            ? `One-time push in ${result.chunkCount} chunks (Vercel body limit). Future OSF changes are not auto-sent until always-on sync is enabled.`
+            : "One-time push. Future OSF changes are not auto-sent until always-on sync is enabled.",
       },
       { status: result.replay ? 200 : 201 },
     );
