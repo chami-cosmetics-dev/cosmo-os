@@ -14,13 +14,20 @@ import {
   releasePreviousNumberAllocations,
   transferAbsorbedNumbers,
 } from "@/lib/customer-insight/phone-contact-collapse";
-import { loyaltyOutreachStageLabel } from "@/lib/customer-insight/loyalty-outreach";
+import {
+  loyaltyOutreachStageLabel,
+  pendingLoyaltySuggestion,
+} from "@/lib/customer-insight/loyalty-outreach";
 import {
   loyaltyCode,
   loyaltyLabel,
 } from "@/lib/customer-insight/loyalty-tier";
 import { merchantMatchKeysForUser } from "@/lib/customer-insight/ownership";
-import type { AllocatedFilterResultDto, LoyaltyTierKey } from "@/lib/customer-insight/types";
+import type {
+  AllocatedFilterResultDto,
+  LoyaltyEligibilityDto,
+  LoyaltyTierKey,
+} from "@/lib/customer-insight/types";
 import {
   findContactsByPurchasedBrandRanked,
   type BrandPurchaseRank,
@@ -1003,6 +1010,7 @@ export async function filterAllocatedContacts(
     lastContactedAt: Date | null;
     callUpdateStatus: string;
     key: LoyaltyTierKey;
+    loyaltyEligibility: LoyaltyEligibilityDto | null;
     loyaltyOutreachStatus: string | null;
     osRegKind: "new" | "already_registered" | null;
   }> = [];
@@ -1010,8 +1018,19 @@ export async function filterAllocatedContacts(
   for (const contact of linkedEligible) {
     const lifetimeTotal = lifetimeById.get(contact.id) ?? 0;
 
-    // Badge = registered only; spend stays on lifetimeTotal / filters.
+    // Registered badge vs pending Gold/Platinum eligibility (spend-based).
     const key = effectiveLoyaltyTierKey(contact.loyaltyAssignedTier);
+    const pending = pendingLoyaltySuggestion(
+      contact.loyaltyAssignedTier,
+      lifetimeTotal
+    );
+    const loyaltyEligibility: LoyaltyEligibilityDto | null = pending
+      ? {
+          suggestedTier: pending.suggestedTier,
+          kind: pending.kind,
+          currentAssigned: pending.currentAssigned,
+        }
+      : null;
     if (!sqlPaginate) {
       if (input.minTotal != null && lifetimeTotal < input.minTotal) continue;
       if (input.maxTotal != null && lifetimeTotal > input.maxTotal) continue;
@@ -1045,6 +1064,7 @@ export async function filterAllocatedContacts(
       lastContactedAt: contacted.get(contact.id) ?? null,
       callUpdateStatus: displayCallCenterCategory(contact.category),
       key,
+      loyaltyEligibility,
       loyaltyOutreachStatus: contact.loyaltyOutreachStatus,
       osRegKind: osRegScopeActive
         ? contact.osRegistrationCreated
@@ -1090,6 +1110,7 @@ export async function filterAllocatedContacts(
           label: loyaltyLabel(row.key),
           code: loyaltyCode(row.key),
         },
+        loyaltyEligibility: row.loyaltyEligibility,
         assignedMerchant: row.assignedMerchant,
         lastPurchaseAt: row.lastPurchaseAt?.toISOString() ?? null,
         firstPurchaseAt: purchaseAts.first.get(row.contactId)?.toISOString() ?? null,
