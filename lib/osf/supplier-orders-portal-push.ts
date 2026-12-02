@@ -97,10 +97,13 @@ export async function buildOsfPortalPushPayload(args: {
         status: { not: "archived" },
       },
       select: {
+        id: true,
         sku: true,
         productTitle: true,
         barcode: true,
         imageUrl: true,
+        shopifyProductId: true,
+        shopifyVariantId: true,
         vendorId: true,
         erp1ProductPriority: true,
         erp2ProductPriority: true,
@@ -185,7 +188,17 @@ export async function buildOsfPortalPushPayload(args: {
         ? { snapshot: snapshotPayload }
         : {}),
       ...(product?.imageUrl?.trim()
-        ? { imageUrl: product.imageUrl.trim().slice(0, 2000) }
+        ? {
+            imageUrl: product.imageUrl.trim().slice(0, 2000),
+            // Portal ProductCatalogueMedia APPROVED CHECK needs these identities.
+            cosmoProductItemId: product.id,
+            ...(product.shopifyProductId?.trim()
+              ? { shopifyProductId: product.shopifyProductId.trim().slice(0, 64) }
+              : {}),
+            ...(product.shopifyVariantId?.trim()
+              ? { shopifyVariantId: product.shopifyVariantId.trim().slice(0, 64) }
+              : {}),
+          }
         : {}),
     };
   });

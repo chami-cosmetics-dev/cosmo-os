@@ -7,6 +7,7 @@ import {
   pushOsfRowsToSupplierPortalInChunks,
   SupplierPortalPushError,
 } from "@/lib/osf/supplier-orders-portal-push";
+import { isDiscontinuedForOsf } from "@/lib/osf/discontinued";
 import { computeSupplierOrderSnapshot } from "@/lib/osf/supplier-orders-reorder";
 import { isBelowReorderThreshold } from "@/lib/osf/threshold";
 import { isVatErpPriority, type OsfVariant } from "@/lib/osf/vat-membership";
@@ -52,6 +53,7 @@ function matchesVariant(
 /**
  * Push the full filtered OSF working set to Supplier Portal (cosmo-osf-push.v1),
  * including zero TOTAL ORDER QTY lines — Portal filters and acts.
+ * Discontinued SKUs (ERP Product Priority Discontinue / DISCONTINUE status) are omitted.
  * Does not require supplier allocations — fills Portal OSF board / Draft import.
  * One-shot: does not schedule future automatic sync.
  */
@@ -110,10 +112,17 @@ export async function POST(request: NextRequest) {
       productTitle: true,
       erp1ProductPriority: true,
       erp2ProductPriority: true,
+      itemStatusCategory: true,
     },
   });
-  const filtered = products.filter((row) =>
-    matchesVariant(osfVariant, row.erp1ProductPriority, row.erp2ProductPriority),
+  const filtered = products.filter(
+    (row) =>
+      matchesVariant(osfVariant, row.erp1ProductPriority, row.erp2ProductPriority) &&
+      !isDiscontinuedForOsf({
+        erp1ProductPriority: row.erp1ProductPriority,
+        erp2ProductPriority: row.erp2ProductPriority,
+        itemStatusCategory: row.itemStatusCategory,
+      }),
   );
   const skus = filtered.map((row) => row.sku!).filter(Boolean);
   if (skus.length === 0) {

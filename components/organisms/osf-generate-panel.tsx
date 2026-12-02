@@ -381,10 +381,10 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
       </div>
 
       <p className="text-xs text-muted-foreground">
-        Send to Supplier Portal pushes the full filtered OSF set (including zero order qty)
-        with live Cosmo ROP + ERP stock to the Portal board. Filter and act in Portal.
-        It does not download a workbook — use Generate OSF for that. One-time push;
-        later changes are not automatic until always-on Cosmo sync is turned on.
+        Send to Supplier Portal pushes the full filtered OSF set (including zero order qty;
+        discontinued SKUs omitted) with live Cosmo ROP + ERP stock to the Portal board.
+        Filter and act in Portal. It does not download a workbook — use Generate OSF for that.
+        One-time push; later changes are not automatic until always-on Cosmo sync is turned on.
       </p>
       {portalLink ? (
         <p className="text-sm" role="status">
