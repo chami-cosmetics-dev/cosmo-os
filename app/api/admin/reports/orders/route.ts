@@ -25,6 +25,9 @@ import {
   DUMP_TOTAL_HEADER,
   countCsvDataRows,
   dumpExposeHeaders,
+  dumpInvoiceKeyPages,
+  dumpKeyWindowFilter,
+  readDumpKeyWindow,
 } from "@/lib/reports/dump-download";
 import {
   ADAPT_DUMP_INVOICE_PAGE_SIZE,
@@ -586,9 +589,12 @@ function getReportLabel(report: ReportKind, range: RangeKind) {
 /**
  * One HTTP page, sized to stay under the ~4.5MB response cap.
  * A single 22k-row stream was cut at 18,327. The client concatenates pages.
+ * Invoice dumps also accept a keyset window so several pages can be built at once.
  * createdAt + id only so the cursor stays stable.
  */
 const DUMP_INVOICE_EXPORT_ORDERS = 2000;
+/** Extra rows allowed inside a window when orders are inserted mid-download. */
+const DUMP_INVOICE_WINDOW_SLACK = 50;
 const DUMP_ITEM_EXPORT_ORDERS = 400;
 const DUMP_ORDER_ORDER_BY = [
   { createdAt: "desc" as const },
@@ -731,6 +737,12 @@ export async function GET(request: NextRequest) {
   }
   const { from, to, label } = bounds;
   const after = request.nextUrl.searchParams.get("after")?.trim() ?? "";
+  const dumpWindowResult = readDumpKeyWindow(request.nextUrl.searchParams);
+  if ("error" in dumpWindowResult) {
+    return NextResponse.json({ error: dumpWindowResult.error }, { status: 400 });
+  }
+  const dumpWindow = dumpWindowResult.window;
+  const finalizeDump = request.nextUrl.searchParams.get("finalize") === "1";
   const yearHistoryDump = isHistoricalDumpRange(range);
   if (yearHistoryDump && (!from || !to)) {
     return NextResponse.json({ error: "Invalid date range. Use YYYY-MM-DD dates." }, { status: 400 });
@@ -771,6 +783,35 @@ export async function GET(request: NextRequest) {
     : report === "invoice-item"
       ? `order-invoice-item-${label}.csv`
       : `order-invoice-${label}.csv`;
+
+  if (dumpWindow && (report !== "invoice" || yearHistoryDump)) {
+    return NextResponse.json(
+      { error: "Paged windows are only available for live invoice dumps" },
+      { status: 400 },
+    );
+  }
+
+  if (request.nextUrl.searchParams.get("plan") === "cursors") {
+    if (report !== "invoice" || yearHistoryDump) {
+      return NextResponse.json(
+        { error: "Cursor plan is only available for live invoice dumps" },
+        { status: 400 },
+      );
+    }
+    const rows = await prisma.order.findMany({
+      where: orderWhere,
+      orderBy: DUMP_ORDER_ORDER_BY,
+      select: { id: true, createdAt: true },
+    });
+    return NextResponse.json({
+      total: rows.length,
+      pageSize: DUMP_INVOICE_EXPORT_ORDERS,
+      pages: dumpInvoiceKeyPages(
+        rows.map((row) => ({ id: row.id, createdAt: row.createdAt.toISOString() })),
+        DUMP_INVOICE_EXPORT_ORDERS,
+      ),
+    });
+  }
 
   const includeHeader = request.nextUrl.searchParams.get("header") !== "0";
   const parts: string[] = [];
@@ -1183,7 +1224,7 @@ export async function GET(request: NextRequest) {
         vendorNames,
         aliasToRoster,
       } = refs;
-      if (!after) {
+      if (!after && !dumpWindow) {
         const [totalOrders, totalLineItems] = await Promise.all([
           prisma.order.count({ where: orderWhere }),
           report === "invoice-item"
@@ -1365,15 +1406,26 @@ export async function GET(request: NextRequest) {
             }
         } else {
             const fetchedOrders = await prisma.order.findMany({
-              where: orderWhere,
+              where: dumpWindow ? { AND: [orderWhere, dumpKeyWindowFilter(dumpWindow)] } : orderWhere,
               orderBy: DUMP_ORDER_ORDER_BY,
-              take: DUMP_INVOICE_EXPORT_ORDERS + 1,
-              ...(after ? { skip: 1, cursor: { id: after } } : {}),
+              ...(dumpWindow
+                ? { take: DUMP_INVOICE_EXPORT_ORDERS + DUMP_INVOICE_WINDOW_SLACK + 1 }
+                : {
+                    take: DUMP_INVOICE_EXPORT_ORDERS + 1,
+                    ...(after ? { skip: 1, cursor: { id: after } } : {}),
+                  }),
               include: ORDER_DUMP_INVOICE_INCLUDE,
             });
-            hasMore = fetchedOrders.length > DUMP_INVOICE_EXPORT_ORDERS;
-            const orders = hasMore ? fetchedOrders.slice(0, DUMP_INVOICE_EXPORT_ORDERS) : fetchedOrders;
-            nextCursor = orders.at(-1)?.id ?? "";
+            if (dumpWindow && fetchedOrders.length > DUMP_INVOICE_EXPORT_ORDERS + DUMP_INVOICE_WINDOW_SLACK) {
+              throw new Error("Dump page is too large. Please try again.");
+            }
+            const orders = dumpWindow || fetchedOrders.length <= DUMP_INVOICE_EXPORT_ORDERS
+              ? fetchedOrders
+              : fetchedOrders.slice(0, DUMP_INVOICE_EXPORT_ORDERS);
+            if (!dumpWindow) {
+              hasMore = fetchedOrders.length > DUMP_INVOICE_EXPORT_ORDERS;
+              nextCursor = orders.at(-1)?.id ?? "";
+            }
             if (orders.length > 0) {
             const {
               manualCreatorEmails: orderIdToManualCreatorEmail,
@@ -1501,7 +1553,7 @@ export async function GET(request: NextRequest) {
 
     }
 
-    if (!hasMore && !request.signal.aborted) {
+    if (!request.signal.aborted && ((!hasMore && !dumpWindow) || (dumpWindow && finalizeDump))) {
       await logReportDownload({
         companyId,
         userId: auth.context?.user?.id,
