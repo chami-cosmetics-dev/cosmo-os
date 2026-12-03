@@ -101,7 +101,11 @@ describe("maybeSendLoyaltyWishSms", () => {
     expect(sendSmsMock).toHaveBeenCalledOnce();
     const message = sendSmsMock.mock.calls[0]?.[2] as string;
     expect(message).toContain("10");
+    expect(message).toContain("Maheshi");
     expect(message).toContain("0779230386");
+    // Staff mobile fills both merchant + office slots when set.
+    expect(message.match(/0779230386/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(message).toMatch(/cosmetics\.lk|SupplementVault\.lk/);
   });
 
   it("records failed when provider fails without throwing", async () => {

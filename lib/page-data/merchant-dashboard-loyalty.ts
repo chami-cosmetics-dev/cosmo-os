@@ -5,6 +5,10 @@ import {
   pendingLoyaltySuggestion,
 } from "@/lib/customer-insight/loyalty-outreach";
 import { getLoyaltyProfileMissingFields } from "@/lib/customer-insight/loyalty-profile-complete";
+import {
+  LOYALTY_GOLD_MIN,
+  LOYALTY_PLATINUM_MIN,
+} from "@/lib/customer-insight/loyalty-tier";
 import { merchantMatchKeysForUser } from "@/lib/customer-insight/ownership";
 import { prisma } from "@/lib/prisma";
 
@@ -58,11 +62,15 @@ export async function fetchMerchantLoyaltyOutreach(input: {
     })),
   };
 
+  // Spend prefilter + order by purchaseTotalValue: without this, merchants with
+  // >CANDIDATE_CAP allocated contacts only scored the newest updatedAt rows and
+  // dropped older Gold/Platinum-eligible customers (Nimthera: 30 eligible, 2 shown).
   const [unassigned, goldAssigned] = await Promise.all([
     prisma.contactMaster.findMany({
       where: {
         companyId: input.companyId,
         loyaltyAssignedTier: null,
+        purchaseTotalValue: { gte: LOYALTY_GOLD_MIN },
         AND: [
           allocatedOr,
           {
@@ -94,12 +102,13 @@ export async function fetchMerchantLoyaltyOutreach(input: {
         phones: { select: { phoneNumber: true } },
       },
       take: CANDIDATE_CAP,
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{ purchaseTotalValue: "desc" }, { updatedAt: "desc" }],
     }),
     prisma.contactMaster.findMany({
       where: {
         companyId: input.companyId,
         loyaltyAssignedTier: "gold",
+        purchaseTotalValue: { gte: LOYALTY_PLATINUM_MIN },
         ...allocatedOr,
       },
       select: {
@@ -119,7 +128,7 @@ export async function fetchMerchantLoyaltyOutreach(input: {
         phones: { select: { phoneNumber: true } },
       },
       take: CANDIDATE_CAP,
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{ purchaseTotalValue: "desc" }, { updatedAt: "desc" }],
     }),
   ]);
 

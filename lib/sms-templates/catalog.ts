@@ -23,6 +23,7 @@ export const LOYALTY_SMS_PLACEHOLDERS = [
   "merchantName",
   "merchantPhone",
   "officePhone",
+  "brandName",
 ] as const;
 
 export const LOYALTY_GOLD_WISH_1_KEY = "loyalty_gold_wish_1";
@@ -31,16 +32,16 @@ export const LOYALTY_PLATINUM_WISH_1_KEY = "loyalty_platinum_wish_1";
 export const LOYALTY_PLATINUM_WISH_2_KEY = "loyalty_platinum_wish_2";
 
 const GOLD_BODY_1 =
-  "Dear {{customerName}}, congratulations on becoming a Gold loyalty customer at cosmetics.lk! Enjoy {{discountPercent}}% off your orders. For your next order contact {{merchantName}} on {{merchantPhone}} or our office on {{officePhone}}. Thank you for shopping with us!";
+  "Dear {{customerName}}, congratulations on becoming a Gold loyalty customer at {{brandName}}! Enjoy {{discountPercent}}% off your orders. For your next order contact {{merchantName}} on {{merchantPhone}} or our office on {{officePhone}}. Thank you for shopping with us!";
 
 const GOLD_BODY_2 =
-  "Hi {{customerName}}! Welcome to Gold loyalty — you now get {{discountPercent}}% discount. Reach {{merchantName}} ({{merchantPhone}}) or office {{officePhone}} for your next order. Warm wishes from cosmetics.lk!";
+  "Hi {{customerName}}! Welcome to Gold loyalty — you now get {{discountPercent}}% discount. Reach {{merchantName}} ({{merchantPhone}}) or office {{officePhone}} for your next order. Warm wishes from {{brandName}}!";
 
 const PLATINUM_BODY_1 =
-  "Dear {{customerName}}, congratulations on Platinum loyalty at cosmetics.lk! Enjoy {{discountPercent}}% off. Contact {{merchantName}} on {{merchantPhone}} or office {{officePhone}} for your next order. Thank you!";
+  "Dear {{customerName}}, congratulations on Platinum loyalty at {{brandName}}! Enjoy {{discountPercent}}% off. Contact {{merchantName}} on {{merchantPhone}} or office {{officePhone}} for your next order. Thank you!";
 
 const PLATINUM_BODY_2 =
-  "Hi {{customerName}}! You are now Platinum — enjoy {{discountPercent}}% discount on your purchases. Call {{merchantName}} ({{merchantPhone}}) or office {{officePhone}} anytime for your next order. Best wishes from cosmetics.lk!";
+  "Hi {{customerName}}! You are now Platinum — enjoy {{discountPercent}}% discount on your purchases. Call {{merchantName}} ({{merchantPhone}}) or office {{officePhone}} anytime for your next order. Best wishes from {{brandName}}!";
 
 export const BUILTIN_SMS_TEMPLATES: SmsTemplateDefinition[] = [
   {
@@ -95,6 +96,11 @@ export function discountPercentForTier(tier: "gold" | "platinum"): number {
 
 export function tierLabel(tier: "gold" | "platinum"): string {
   return tier === "platinum" ? "Platinum" : "Gold";
+}
+
+/** Storefront mask in loyalty SMS: Vault OS vs Cosmo OS. */
+export function loyaltySmsBrandName(isVaultOs: boolean): string {
+  return isVaultOs ? "SupplementVault.lk" : "cosmetics.lk";
 }
 
 export function isSmsTemplatePurpose(value: string): value is SmsTemplatePurpose {
