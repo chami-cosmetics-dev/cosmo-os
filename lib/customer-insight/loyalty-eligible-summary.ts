@@ -10,6 +10,10 @@ import {
   type PendingLoyaltySuggestion,
 } from "@/lib/customer-insight/loyalty-outreach";
 import {
+  LOYALTY_GOLD_MIN,
+  LOYALTY_PLATINUM_MIN,
+} from "@/lib/customer-insight/loyalty-tier";
+import {
   findAssignedMerchantAliasGroup,
   resolveAssignedMerchantFilterLabels,
 } from "@/lib/customer-insight/merchant-label-aliases";
@@ -226,6 +230,7 @@ async function loadCandidateContacts(
       where: {
         companyId,
         loyaltyAssignedTier: null,
+        purchaseTotalValue: { gte: LOYALTY_GOLD_MIN },
         AND: [
           ...(Object.keys(merchantFilter).length > 0 ? [merchantFilter] : []),
           {
@@ -255,12 +260,13 @@ async function loadCandidateContacts(
         phones: { select: { phoneNumber: true } },
       },
       take: CANDIDATE_CAP,
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{ purchaseTotalValue: "desc" }, { updatedAt: "desc" }],
     }),
     prisma.contactMaster.findMany({
       where: {
         companyId,
         loyaltyAssignedTier: "gold",
+        purchaseTotalValue: { gte: LOYALTY_PLATINUM_MIN },
         ...merchantFilter,
       },
       select: {
@@ -278,7 +284,7 @@ async function loadCandidateContacts(
         phones: { select: { phoneNumber: true } },
       },
       take: CANDIDATE_CAP,
-      orderBy: { updatedAt: "desc" },
+      orderBy: [{ purchaseTotalValue: "desc" }, { updatedAt: "desc" }],
     }),
   ]);
 

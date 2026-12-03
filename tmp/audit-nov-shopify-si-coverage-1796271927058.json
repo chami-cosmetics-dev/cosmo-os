@@ -1,0 +1,62 @@
+{
+  "from": "2026-11-01",
+  "to": "2026-11-30",
+  "generatedAt": "2026-12-03T04:25:27.058Z",
+  "out": [
+    {
+      "company": "Cosmetics.lk",
+      "stats": {
+        "total": 6126,
+        "shopifyish": 6126,
+        "with_erp_si": 6125,
+        "delivered_missing_si": 0,
+        "erp_sync_error": 1,
+        "invoice_complete": 4961,
+        "erp_pos_source": 1923
+      },
+      "byStage": [
+        {
+          "stage": "invoice_complete",
+          "count": 4961,
+          "with_si": 4961
+        },
+        {
+          "stage": "order_received",
+          "count": 604,
+          "with_si": 603
+        },
+        {
+          "stage": "dispatched",
+          "count": 233,
+          "with_si": 233
+        },
+        {
+          "stage": "delivery_complete",
+          "count": 216,
+          "with_si": 216
+        },
+        {
+          "stage": "returned",
+          "count": 47,
+          "with_si": 47
+        },
+        {
+          "stage": "print",
+          "count": 31,
+          "with_si": 31
+        },
+        {
+          "stage": "ready_to_dispatch",
+          "count": 28,
+          "with_si": 28
+        },
+        {
+          "stage": "returned_to_store",
+          "count": 6,
+          "with_si": 6
+        }
+      ],
+      "sampleDeliveredMissingSi": []
+    }
+  ]
+}
