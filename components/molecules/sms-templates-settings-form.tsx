@@ -51,6 +51,7 @@ const EMPTY_DRAFT: SmsTemplateDto = {
     "merchantName",
     "merchantPhone",
     "officePhone",
+    "brandName",
   ],
   builtin: false,
   saved: false,
@@ -63,6 +64,7 @@ const SAMPLE_PREVIEW_VARS = buildLoyaltyWishPlaceholderVars({
   merchantName: "Maheshi",
   merchantPhone: "0771234567",
   officePhone: "0112345678",
+  brandName: "cosmetics.lk",
 });
 
 export function SmsTemplatesSettingsForm({
