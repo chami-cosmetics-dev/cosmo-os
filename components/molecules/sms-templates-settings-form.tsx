@@ -303,7 +303,10 @@ export function SmsTemplatesSettingsForm({
         <CardHeader className="pb-3">
           <CardTitle className="text-base">Office contact number</CardTitle>
           <CardDescription>
-            Fills {"{{officePhone}}"} in loyalty wish SMS for next-order help.
+            Fallback for {"{{officePhone}}"} when the allocated merchant has no
+            Staff mobile. Loyalty SMS prefers that merchant Staff mobile first.
+            Brand mask is automatic: SupplementVault.lk on Vault OS, cosmetics.lk
+            on Cosmo OS.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-col gap-3 sm:flex-row sm:items-end">
