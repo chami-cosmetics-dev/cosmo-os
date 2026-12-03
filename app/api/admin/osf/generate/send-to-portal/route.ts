@@ -8,9 +8,16 @@ import {
   SupplierPortalPushError,
 } from "@/lib/osf/supplier-orders-portal-push";
 import { isDiscontinuedForOsf } from "@/lib/osf/discontinued";
+import {
+  fetchErpDisabledBySkus,
+  isErpDisabledForOsf,
+  lookupErpDisabled,
+} from "@/lib/osf/erp-disabled";
+import { getAllOsfErpInstances } from "@/lib/osf/erp-stock";
 import { computeSupplierOrderSnapshot } from "@/lib/osf/supplier-orders-reorder";
 import { isBelowReorderThreshold } from "@/lib/osf/threshold";
 import { isVatErpPriority, type OsfVariant } from "@/lib/osf/vat-membership";
+import { resolveErpSlots } from "@/lib/product-items/erp-priority-sync";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
 import { cuidSchema, trimmedString } from "@/lib/validation";
@@ -54,6 +61,7 @@ function matchesVariant(
  * Push the full filtered OSF working set to Supplier Portal (cosmo-osf-push.v1),
  * including zero TOTAL ORDER QTY lines — Portal filters and acts.
  * Discontinued SKUs (ERP Product Priority Discontinue / DISCONTINUE status) are omitted.
+ * ERP Item.disabled on every ERP that has the Item are omitted.
  * Does not require supplier allocations — fills Portal OSF board / Draft import.
  * One-shot: does not schedule future automatic sync.
  */
@@ -124,7 +132,44 @@ export async function POST(request: NextRequest) {
         itemStatusCategory: row.itemStatusCategory,
       }),
   );
-  const skus = filtered.map((row) => row.sku!).filter(Boolean);
+  const candidateSkus = filtered.map((row) => row.sku!).filter(Boolean);
+
+  const emptyDisabled = () => new Map<string, boolean>();
+  let erp1DisabledBySku = emptyDisabled();
+  let erp2DisabledBySku = emptyDisabled();
+  try {
+    const erpInstances = await getAllOsfErpInstances(companyId);
+    const slots = resolveErpSlots(erpInstances);
+    const erp1Inst = slots.erp1
+      ? (erpInstances.find((i) => i.id === slots.erp1!.id) ?? null)
+      : null;
+    const erp2Inst = slots.erp2
+      ? (erpInstances.find((i) => i.id === slots.erp2!.id) ?? null)
+      : null;
+    const [erp1Map, erp2Map] = await Promise.all([
+      erp1Inst
+        ? fetchErpDisabledBySkus(erp1Inst.cfg, candidateSkus)
+        : Promise.resolve(emptyDisabled()),
+      erp2Inst
+        ? fetchErpDisabledBySkus(erp2Inst.cfg, candidateSkus)
+        : Promise.resolve(emptyDisabled()),
+    ]);
+    erp1DisabledBySku = erp1Map;
+    erp2DisabledBySku = erp2Map;
+  } catch (err) {
+    console.warn(
+      "[osf generate/send-to-portal] ERP disabled lookup failed:",
+      err instanceof Error ? err.message : err,
+    );
+  }
+
+  const skus = candidateSkus.filter(
+    (sku) =>
+      !isErpDisabledForOsf({
+        erp1Disabled: lookupErpDisabled(erp1DisabledBySku, sku),
+        erp2Disabled: lookupErpDisabled(erp2DisabledBySku, sku),
+      }),
+  );
   if (skus.length === 0) {
     return NextResponse.json(
       { error: "No products match these filters." },

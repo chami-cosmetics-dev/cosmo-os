@@ -36,7 +36,8 @@ import {
 } from "@/lib/osf/monthly-sales";
 import { syncOgfPricesFromErp } from "@/lib/osf/sync-ogf-prices-from-erp";
 import { isBelowReorderThreshold } from "@/lib/osf/threshold";
-import { fetchErpTaxStatusBySkus } from "@/lib/osf/erp-tax-status";
+import { filterCatalogExcludingErpDisabled } from "@/lib/osf/erp-disabled";
+import { fetchErpTaxAndDisabledBySkus } from "@/lib/osf/erp-tax-status";
 import {
   applyTaxStatusToCatalog,
   filterCatalogByOsfVariant,
@@ -259,22 +260,31 @@ export async function POST(request: NextRequest) {
     const erp2Inst = slots.erp2
       ? (erpInstances.find((i) => i.id === slots.erp2!.id) ?? null)
       : null;
-    const [erp1TaxBySku, erp2TaxBySku] = await Promise.all([
+    const emptyTaxAndDisabled = () => ({
+      taxBySku: new Map<string, string | null>(),
+      disabledBySku: new Map<string, boolean>(),
+    });
+    const [erp1Flags, erp2Flags] = await Promise.all([
       erp1Inst
-        ? fetchErpTaxStatusBySkus(erp1Inst.cfg, catalogSkus)
-        : Promise.resolve(new Map<string, string | null>()),
+        ? fetchErpTaxAndDisabledBySkus(erp1Inst.cfg, catalogSkus)
+        : Promise.resolve(emptyTaxAndDisabled()),
       erp2Inst
-        ? fetchErpTaxStatusBySkus(erp2Inst.cfg, catalogSkus)
-        : Promise.resolve(new Map<string, string | null>()),
+        ? fetchErpTaxAndDisabledBySkus(erp2Inst.cfg, catalogSkus)
+        : Promise.resolve(emptyTaxAndDisabled()),
     ]);
     const catalogWithTax = applyTaxStatusToCatalog(
       catalogPriced,
-      erp1TaxBySku,
-      erp2TaxBySku,
+      erp1Flags.taxBySku,
+      erp2Flags.taxBySku,
       normalizeSkuKey,
     );
+    const catalogEnabled = filterCatalogExcludingErpDisabled(
+      catalogWithTax,
+      erp1Flags.disabledBySku,
+      erp2Flags.disabledBySku,
+    );
 
-    let catalog = filterCatalogByOsfVariant(catalogWithTax, osfVariant);
+    let catalog = filterCatalogByOsfVariant(catalogEnabled, osfVariant);
     let skus = catalog.map((c) => c.sku);
 
     const warehousesByInstance = new Map<string, Set<string>>();
