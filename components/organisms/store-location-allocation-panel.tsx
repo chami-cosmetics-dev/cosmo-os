@@ -658,7 +658,8 @@ export function StoreLocationAllocationPanel({ vaultOs = false }: { vaultOs?: bo
         key: location.columnKey,
         rop: location.locationRop,
         stock: location.stock,
-        priority: location.allocationPriority ?? 2,
+        priority: location.onlinePriority ?? undefined,
+        warehouseType: location.warehouseType,
       })));
       const next = new Map(allocations.map((allocation) => [allocation.key, allocation.qty]));
       allocationsByItem.set(item.sku, next);

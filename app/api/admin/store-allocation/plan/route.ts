@@ -110,6 +110,8 @@ export async function GET(request: NextRequest) {
       need,
       sales90d,
       allocationPriority: col.allocationPriority,
+      warehouseType: col.warehouseType,
+      onlinePriority: col.onlinePriority,
     };
   });
 
@@ -119,7 +121,8 @@ export async function GET(request: NextRequest) {
       key: r.columnKey,
       rop: r.locationRop,
       stock: r.stock,
-      priority: r.allocationPriority,
+      priority: r.onlinePriority ?? undefined,
+      warehouseType: r.warehouseType,
     })),
   );
   const suggestedByKey = new Map(suggestions.map((s) => [s.key, s.qty]));
