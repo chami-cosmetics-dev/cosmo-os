@@ -3024,6 +3024,8 @@ model OsfColumnConfig {
   includeInStock    Boolean          @default(true)
   includeInRop      Boolean          @default(true)
   allocationPriority Int             @default(2)
+  warehouseType      String?
+  onlinePriority     Int?
   sortOrder         Int              @default(0)
   active            Boolean          @default(true)
   createdAt         DateTime         @default(now())

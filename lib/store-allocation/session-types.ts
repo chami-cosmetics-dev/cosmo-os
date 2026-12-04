@@ -14,6 +14,8 @@ export type SessionLocationQty = {
   need: number;
   sales90d: number;
   allocationPriority?: number;
+  warehouseType?: string | null;
+  onlinePriority?: number | null;
   suggestedQty: number;
   qty: number;
 };

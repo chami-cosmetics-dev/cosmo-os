@@ -17,6 +17,8 @@ export type OsfResolvedColumn = {
   includeInStock: boolean;
   includeInRop: boolean;
   allocationPriority: number;
+  warehouseType?: string | null;
+  onlinePriority?: number | null;
   sortOrder: number;
   active: boolean;
   /** ERP warehouse names to query for this stock column */
@@ -72,6 +74,8 @@ export async function resolveOsfColumns(companyId: string): Promise<OsfResolvedC
       includeInStock: col.includeInStock,
       includeInRop: col.includeInRop,
       allocationPriority: col.allocationPriority,
+      warehouseType: col.warehouseType,
+      onlinePriority: col.onlinePriority,
       sortOrder: col.sortOrder,
       active: col.active,
       warehouses: [...warehouses],
@@ -94,6 +98,8 @@ export async function listOsfColumnsForApi(companyId: string) {
     includeInStock: c.includeInStock,
     includeInRop: c.includeInRop,
     allocationPriority: c.allocationPriority,
+    warehouseType: c.warehouseType,
+    onlinePriority: c.onlinePriority,
     sortOrder: c.sortOrder,
     active: c.active,
   }));

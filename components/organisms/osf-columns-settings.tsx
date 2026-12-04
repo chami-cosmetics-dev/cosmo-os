@@ -19,6 +19,8 @@ type ColumnRow = {
   includeInStock: boolean;
   includeInRop: boolean;
   allocationPriority: number;
+  warehouseType?: string | null;
+  onlinePriority?: number | null;
   sortOrder: number;
   active: boolean;
 };
@@ -77,6 +79,8 @@ export function OsfColumnsSettings({ canManage, initialLocations }: Props) {
               includeInStock: c.includeInStock,
               includeInRop: c.includeInRop,
               allocationPriority: c.allocationPriority ?? 2,
+              warehouseType: c.warehouseType ?? null,
+              onlinePriority: c.onlinePriority ?? null,
               sortOrder: c.sortOrder,
               active: c.active,
             })),
@@ -350,18 +354,15 @@ export function OsfColumnsSettings({ canManage, initialLocations }: Props) {
                       />
                     </td>
                     <td className="p-2">
-                      <select
-                        className="h-8 w-full rounded-md border bg-background px-2 text-xs"
-                        disabled={!canManage}
-                        value={col.allocationPriority ?? 2}
-                        onChange={(e) =>
-                          updateRow(idx, { allocationPriority: Number(e.target.value) || 2 })
-                        }
-                      >
-                        <option value={1}>1 - Website/main online</option>
-                        <option value={2}>2 - Outlets</option>
-                        <option value={3}>3 - Other online</option>
-                      </select>
+                      <div className="flex gap-2">
+                        <select aria-label={`Warehouse type for ${col.label}`} className="h-8 rounded-md border bg-background px-2 text-xs" disabled={!canManage || saving} value={col.warehouseType ?? ""} onChange={(e) => updateRow(idx, { warehouseType: e.target.value || null, onlinePriority: null })}>
+                          <option value="">Select type</option><option value="ONLINE">Online</option><option value="OUTLET">Outlet</option>
+                        </select>
+                        {col.warehouseType === "ONLINE" && <select aria-label={`Online priority for ${col.label}`} className="h-8 rounded-md border bg-background px-2 text-xs" disabled={!canManage || saving} value={col.onlinePriority ?? ""} onChange={(e) => updateRow(idx, { onlinePriority: Number(e.target.value) || null })}>
+                          <option value="">Select priority</option>
+                          {Array.from({ length: columns.length }, (_, index) => <option key={index + 1} value={index + 1}>{index + 1}</option>)}
+                        </select>}
+                      </div>
                     </td>
                     <td className="p-2 text-center">
                       <input

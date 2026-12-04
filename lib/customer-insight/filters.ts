@@ -146,6 +146,8 @@ export type FilterQueryInput = {
   pageSize: number;
   /** When true, return all matches instead of one page. */
   forExport?: boolean;
+  /** Avoid repeating the full count on each page of a streamed export. */
+  skipTotalCount?: boolean;
 };
 
 /** Item-rank slice only. Unranked tot/city/birthday filters scan full admin or assigned set. */
@@ -780,7 +782,7 @@ export async function filterAllocatedContacts(
     const ids = itemSortedIds.slice(0, FILTER_CANDIDATE_CAP);
     candidates = await findContactsByIds(ids, where, select);
   } else if (sqlPaginate) {
-    sqlPageTotal = await prisma.contactMaster.count({ where: where as never });
+    sqlPageTotal = input.skipTotalCount ? 0 : await prisma.contactMaster.count({ where: where as never });
     const skip = input.forExport ? 0 : (input.page - 1) * input.pageSize;
     const take = input.forExport ? undefined : input.pageSize;
     candidates = (await prisma.contactMaster.findMany({
