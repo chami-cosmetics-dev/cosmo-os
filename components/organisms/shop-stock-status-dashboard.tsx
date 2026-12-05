@@ -20,9 +20,8 @@ import {
   type ShopStockDashboardCard,
 } from "@/lib/shop-stock-status/calc";
 import {
-  ONLINE_STOCK_COLUMNS,
-  SHOP_STOCK_COLUMNS,
   shopStockCardBandOf,
+  shopStockLocationColumns,
   type ShopStockBand,
   type ShopStockStatus,
   type ShopStockTab,
@@ -82,13 +81,13 @@ export function ShopStockStatusDashboard({
   const cards = useMemo<DashboardCard[]>(() => {
     if (!data) return [];
     return [
-      ...SHOP_STOCK_COLUMNS.filter((c) => c.key !== "online").map((c) => ({
+      ...shopStockLocationColumns(data.columns, "shops").map((c) => ({
         key: c.key,
         label: c.label,
         tab: "shops" as const,
         ...summarizeShopStockDashboardCard(data.tabs.shops, c.key),
       })),
-      ...ONLINE_STOCK_COLUMNS.map((c) => ({
+      ...shopStockLocationColumns(data.columns, "online").map((c) => ({
         key: c.key,
         label: c.label,
         tab: "online" as const,

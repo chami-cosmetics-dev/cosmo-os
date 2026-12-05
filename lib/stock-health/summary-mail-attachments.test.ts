@@ -80,6 +80,7 @@ vi.mock("@/lib/stock-health/weekly-summary", async (importOriginal) => ({
 vi.mock("@/lib/shop-stock-status/load", () => ({
   loadShopStockStatus: vi.fn(async () => ({
     tabs: { shops: [], online: [] },
+    columns: { shops: [], online: [] },
     fetchedAt: "2026-11-16T05:00:00.000Z",
   })),
 }));
