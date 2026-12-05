@@ -1,5 +1,4 @@
 import {
-  SHOP_STOCK_COLUMNS,
   shopStockBandOf,
   type ShopStockCell,
   type ShopStockColumn,
@@ -18,7 +17,7 @@ export function buildShopStockRows(
   commonRows: StockHealthCommonSkuRow[],
   stockByWarehouse: Map<string, Map<string, number>>,
   ropBySkuColumn: Map<string, Map<string, number>>,
-  columns: ShopStockColumn[] = SHOP_STOCK_COLUMNS,
+  columns: ShopStockColumn[],
 ): ShopStockRow[] {
   const warehouseKeys = columns.map((c) => c.warehouses.map((w) => w.trim().toLowerCase()));
 

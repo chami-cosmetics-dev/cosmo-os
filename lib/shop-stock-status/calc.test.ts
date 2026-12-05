@@ -7,13 +7,17 @@ import {
   summarizeShopStockDashboardCard,
 } from "@/lib/shop-stock-status/calc";
 import {
-  ONLINE_STOCK_COLUMNS,
-  SHOP_STOCK_COLUMNS,
+  buildShopStockTabColumns,
+  shopStockLocationColumns,
   shopStockBandOf,
   shopStockCardBandOf,
   type ShopStockColumn,
   type ShopStockRow,
 } from "@/lib/shop-stock-status/config";
+import {
+  SEEDED_SHOP_STOCK_COLUMNS,
+  SEEDED_SHOP_STOCK_LOCATIONS,
+} from "@/lib/shop-stock-status/locations.fixture";
 import {
   buildCommonSkuRows,
   parseExcludedSkus,
@@ -43,14 +47,53 @@ describe("shopStockBandOf", () => {
   });
 });
 
-describe("Online tab columns", () => {
-  it("each company is part of the Shops tab's Online column, and none is listed twice", () => {
-    const online = SHOP_STOCK_COLUMNS.find((c) => c.key === "online")!;
-    for (const column of ONLINE_STOCK_COLUMNS) {
-      for (const wh of column.warehouses) expect(online.warehouses).toContain(wh);
-      for (const key of column.ropColumnKeys) expect(online.ropColumnKeys).toContain(key);
+describe("buildShopStockTabColumns (locations → table columns)", () => {
+  const { shops, online } = SEEDED_SHOP_STOCK_COLUMNS;
+
+  it("SHOPS: each shop's own warehouses in display order, then the combined Online column", () => {
+    expect(shops.map((c) => c.key)).toEqual([
+      "ogf", "cool_planet", "kiribathgoda", "maharagama", "galle", "negombo", "pepiliyana", "online",
+    ]);
+    expect(shops[0]).toEqual({
+      key: "ogf",
+      label: "OGF",
+      warehouses: ["OGF Shop Warehouse - Cosmo", "Shop Warehouse - LWK"],
+      ropColumnKeys: ["cosmo_shop_ogf", "lwk"],
+    });
+  });
+
+  it("combined Online = every Main Warehouse (online companies + shops' online-only) with the online ROP", () => {
+    const combined = shops.at(-1)!;
+    expect(combined.label).toBe("Online");
+    expect(new Set(combined.warehouses)).toEqual(
+      new Set([
+        "Main Warehouse - Cosmo", "Main Warehouse - AJS", "Main Warehouse - Chami", "Main Warehouse - DRO",
+        "Main Warehouse - DTD", "Main Warehouse - KAD", "Main Warehouse - LMJ", "Main Warehouse - LWK",
+        "Main Warehouse - MNK", "Main Warehouse - SPK", "Main Warehouse - Udara", "Main Warehouse - USP",
+        "Main Warehouses - Pevi",
+      ]),
+    );
+    expect(combined.warehouses).toHaveLength(13);
+    expect(new Set(combined.ropColumnKeys)).toEqual(new Set(["cosmetics_lk", "chami", "kad", "spk", "pevi", "udara", "usp"]));
+  });
+
+  it("ONLINE: one column per online company; online-only warehouses never on a shop's own column", () => {
+    expect(online.map((c) => c.label)).toEqual(["Cosmetics.lk", "Chami", "KAD", "SPK", "Pevi", "Udara", "USP"]);
+    for (const column of shopStockLocationColumns(SEEDED_SHOP_STOCK_COLUMNS, "shops")) {
+      expect(column.warehouses.some((w) => w.startsWith("Main Warehouse"))).toBe(false);
     }
-    expect(new Set(ONLINE_STOCK_COLUMNS.flatMap((c) => c.ropColumnKeys))).toEqual(new Set(online.ropColumnKeys));
+  });
+
+  it("a location left out (switched off) leaves its card columns and the combined Online column", () => {
+    const without = buildShopStockTabColumns(
+      SEEDED_SHOP_STOCK_LOCATIONS.filter((l) => l.key !== "ogf" && l.key !== "kad"),
+    );
+    expect(without.shops.map((c) => c.key)).not.toContain("ogf");
+    expect(without.online.map((c) => c.key)).not.toContain("kad");
+    const combined = without.shops.at(-1)!;
+    expect(combined.warehouses).not.toContain("Main Warehouse - LWK");
+    expect(combined.warehouses).not.toContain("Main Warehouse - KAD");
+    expect(combined.ropColumnKeys).not.toContain("kad");
   });
 });
 

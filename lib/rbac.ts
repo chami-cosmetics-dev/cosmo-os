@@ -306,6 +306,11 @@ const DEFAULT_PERMISSIONS = [
     description: "View Shop Stock Status (stock vs ROP per shop and Online)",
   },
   {
+    key: "store.shop_stock_locations.manage",
+    description:
+      "Shop Stock Status → Locations: add, edit, reorder and switch off locations (cards), edit the excluded warehouses, see the 'not on any card' warning",
+  },
+  {
     key: "store.material_transfer.write",
     description:
       "Stores only. Send main-to-shop, see every shop's receipt status, and confirm shop returns",

@@ -2,6 +2,7 @@
  * Shop Stock Status screen config + API types. Client-safe (no server imports).
  */
 
+import type { ShopStockUnmapped } from "@/lib/shop-stock-status/location-rules";
 import type { StockHealthStatus } from "@/lib/stock-health/config";
 
 export type ShopStockColumn = {
@@ -13,90 +14,27 @@ export type ShopStockColumn = {
   ropColumnKeys: string[];
 };
 
-/**
- * Shops: the ERP1 Cosmo shop warehouse + the ERP2 trading company's shop warehouse.
- * Online: the ERP1 Cosmo Main Warehouse + every ERP2 trading company's Main Warehouse.
- * Warehouses not listed (e.g. Stores / Goods In Transit) are not in any column.
- */
-export const SHOP_STOCK_COLUMNS: ShopStockColumn[] = [
-  {
-    key: "ogf",
-    label: "OGF",
-    warehouses: ["OGF Shop Warehouse - Cosmo", "Shop Warehouse - LWK"],
-    ropColumnKeys: ["cosmo_shop_ogf", "lwk"],
-  },
-  {
-    key: "cool_planet",
-    label: "Cool Planet",
-    warehouses: ["Cool Planet Nugegoda Shop Warehouse - Cosmo", "Shop Warehouse - MNK"],
-    ropColumnKeys: ["cosmo_shop_coolplanet", "mnk"],
-  },
-  {
-    key: "kiribathgoda",
-    label: "Kiribathgoda",
-    warehouses: ["Kiribathgoda Shop Warehouse - Cosmo", "Shop Warehouse - AJS"],
-    ropColumnKeys: ["cosmo_shop_kiribathgoda", "ajs"],
-  },
-  {
-    key: "maharagama",
-    label: "Maharagama",
-    warehouses: ["Maharagama Shop Warehouse - Cosmo", "Shop Warehouse - DRO"],
-    ropColumnKeys: ["cosmo_shop_maharagama", "dro"],
-  },
-  {
-    key: "galle",
-    label: "Galle",
-    warehouses: ["GCC Shop Warehouse - Cosmo", "Shop Warehouse - Chami"],
-    ropColumnKeys: ["cosmo_shop_gcc", "chami_shop_gcc"],
-  },
-  {
-    key: "negombo",
-    label: "Negombo",
-    warehouses: ["Negombo Shop Warehouse - Cosmo", "Shop Warehouse - DTD"],
-    ropColumnKeys: ["cosmo_shop_negombo", "thewan"],
-  },
-  {
-    key: "pepiliyana",
-    label: "Pepiliyana",
-    warehouses: ["Pepiliyana Shop Warehouse - Cosmo", "Shop Warehouse - LMJ"],
-    ropColumnKeys: ["cosmo_shop_pepiliyana", "lmj"],
-  },
-  {
-    key: "online",
-    label: "Online",
-    warehouses: [
-      "Main Warehouse - Cosmo",
-      "Main Warehouse - AJS",
-      "Main Warehouse - Chami",
-      "Main Warehouse - DRO",
-      "Main Warehouse - DTD",
-      "Main Warehouse - KAD",
-      "Main Warehouse - LMJ",
-      "Main Warehouse - LWK",
-      "Main Warehouse - MNK",
-      "Main Warehouse - SPK",
-      "Main Warehouse - Udara",
-      "Main Warehouse - USP",
-      "Main Warehouses - Pevi",
-    ],
-    // The other trading companies' ROP sits in their shop columns above.
-    ropColumnKeys: ["cosmetics_lk", "chami", "kad", "spk", "pevi", "udara", "usp"],
-  },
-];
+export type ShopStockLocationType = "shop" | "online";
 
 /**
- * Online tab: the Online column per company — only Main Warehouses with their own OSF ROP
- * column (AJS, DRO, DTD, LMJ, LWK, MNK's ROP sits in their shop columns).
+ * own = counted for the location itself. online_only = a shop's trading company Main Warehouse:
+ * counted only in the SHOPS table's combined Online column (its ROP sits in the shop's columns).
  */
-export const ONLINE_STOCK_COLUMNS: ShopStockColumn[] = [
-  { key: "cosmo", label: "Cosmetics.lk", warehouses: ["Main Warehouse - Cosmo"], ropColumnKeys: ["cosmetics_lk"] },
-  { key: "chami", label: "Chami", warehouses: ["Main Warehouse - Chami"], ropColumnKeys: ["chami"] },
-  { key: "kad", label: "KAD", warehouses: ["Main Warehouse - KAD"], ropColumnKeys: ["kad"] },
-  { key: "spk", label: "SPK", warehouses: ["Main Warehouse - SPK"], ropColumnKeys: ["spk"] },
-  { key: "pevi", label: "Pevi", warehouses: ["Main Warehouses - Pevi"], ropColumnKeys: ["pevi"] },
-  { key: "udara", label: "Udara", warehouses: ["Main Warehouse - Udara"], ropColumnKeys: ["udara"] },
-  { key: "usp", label: "USP", warehouses: ["Main Warehouse - USP"], ropColumnKeys: ["usp"] },
-];
+export type ShopStockWarehouseRole = "own" | "online_only";
+
+/**
+ * A Shop Stock Status location (database: ShopStockLocation), active ones only, in display order.
+ * Shops: the ERP1 Cosmo shop warehouse + the ERP2 trading company's shop warehouse.
+ * Online: one company's Main Warehouse. Warehouses on no location (e.g. Stores / Goods In
+ * Transit) are not in any column.
+ */
+export type ShopStockLocation = {
+  key: string;
+  name: string;
+  type: ShopStockLocationType;
+  warehouses: Array<{ erpnextInstanceId: string | null; warehouse: string; role: ShopStockWarehouseRole }>;
+  ropColumnKeys: string[];
+};
 
 export const SHOP_STOCK_TABS = ["shops", "online"] as const;
 export type ShopStockTab = (typeof SHOP_STOCK_TABS)[number];
@@ -106,10 +44,58 @@ export const SHOP_STOCK_TAB_LABELS: Record<ShopStockTab, string> = {
   online: "ONLINE",
 };
 
-export const SHOP_STOCK_TAB_COLUMNS: Record<ShopStockTab, ShopStockColumn[]> = {
-  shops: SHOP_STOCK_COLUMNS,
-  online: ONLINE_STOCK_COLUMNS,
-};
+export type ShopStockTabColumns = Record<ShopStockTab, ShopStockColumn[]>;
+
+/** The SHOPS table's last column: all online stock combined (no card, no mail row). */
+export const SHOP_STOCK_COMBINED_ONLINE_KEY = "online";
+
+/**
+ * Table columns per tab from the locations. SHOPS: each shop's own warehouses + a combined Online
+ * column (every online company's warehouses and the shops' online-only Main Warehouses, with the
+ * online companies' ROP). ONLINE: each online company's own warehouses.
+ */
+export function buildShopStockTabColumns(locations: ShopStockLocation[]): ShopStockTabColumns {
+  const ofType = (type: ShopStockLocationType) => locations.filter((l) => l.type === type);
+  const own = (l: ShopStockLocation) => l.warehouses.filter((w) => w.role === "own").map((w) => w.warehouse);
+  const toColumn = (l: ShopStockLocation): ShopStockColumn => ({
+    key: l.key,
+    label: l.name,
+    warehouses: own(l),
+    ropColumnKeys: [...l.ropColumnKeys],
+  });
+  const online = ofType("online");
+  // Each warehouse / ROP column counts once here, even when it sits on two locations (e.g. a
+  // shop's online-only Main Warehouse that is also an online company's own warehouse).
+  const once = (values: string[]) => {
+    const seen = new Set<string>();
+    return values.filter((v) => {
+      const k = v.trim().toLowerCase();
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return true;
+    });
+  };
+  const combined: ShopStockColumn = {
+    key: SHOP_STOCK_COMBINED_ONLINE_KEY,
+    label: "Online",
+    warehouses: once([
+      ...online.flatMap(own),
+      ...ofType("shop").flatMap((l) =>
+        l.warehouses.filter((w) => w.role === "online_only").map((w) => w.warehouse),
+      ),
+    ]),
+    ropColumnKeys: once(online.flatMap((l) => l.ropColumnKeys)),
+  };
+  return {
+    shops: [...ofType("shop").map(toColumn), combined],
+    online: online.map(toColumn),
+  };
+}
+
+/** The per-location columns of a tab (cards, mail rows, NO ROP): without the combined Online. */
+export function shopStockLocationColumns(columns: ShopStockTabColumns, tab: ShopStockTab): ShopStockColumn[] {
+  return columns[tab].filter((c) => c.key !== SHOP_STOCK_COMBINED_ONLINE_KEY);
+}
 
 /** Stock as % of ROP: below this = Fail (red). */
 export const SHOP_STOCK_PASS_PERCENT = 50;
@@ -125,15 +111,19 @@ export type ShopStockRow = {
   commonSku: string;
   itemName: string | null;
   priority: StockHealthStatus;
-  /** By `SHOP_STOCK_COLUMNS` key. */
+  /** By column key (`ShopStockColumn.key`). */
   cells: Record<string, ShopStockCell>;
   fail: number;
   pass: number;
 };
 
 export type ShopStockStatus = {
-  /** Rows per tab (same Common SKUs, by `SHOP_STOCK_TAB_COLUMNS`). */
+  /** Rows per tab (same Common SKUs, by `columns`). */
   tabs: Record<ShopStockTab, ShopStockRow[]>;
+  /** Table columns per tab, from the active locations (`buildShopStockTabColumns`). */
+  columns: ShopStockTabColumns;
+  /** The "not on any card" warning; only sent to people who can edit locations. */
+  unmapped?: ShopStockUnmapped | null;
   fetchedAt: string;
 };
 

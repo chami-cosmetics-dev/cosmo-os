@@ -7,6 +7,19 @@ import { priorityLabelSlot } from "@/components/organisms/item-trends/priority-l
 import { renderEmailTemplatePlaceholders } from "@/lib/email-templates/render";
 import type { ShopStockLocationCounts } from "@/lib/shop-stock-status/calc";
 import type { NotCountedReason } from "@/lib/stock-health/calc";
+import {
+  COMPANY_WISE_GROUPS,
+  COMPANY_WISE_OUT_OF_STOCK_GROUPS,
+  COMPANY_WISE_PASS_FAIL_NOTE,
+  COMPANY_WISE_PRIORITY_KEY,
+  COMPANY_WISE_PRIORITY_SHORT,
+  COMPANY_WISE_ZERO_STOCK_NOTE,
+  companyWisePriorities,
+  companyWiseTotal,
+  EMPTY_COMPANY_WISE_COUNTS,
+  type CompanyWiseGroup,
+  type CompanyWiseLocation,
+} from "@/lib/stock-health/company-wise";
 import type { DiscontinueMovement, MovementItem } from "@/lib/stock-health/discontinue-movement";
 import {
   STOCK_AVAILABILITY_STATUS_WEEKLY_TEMPLATE,
@@ -38,12 +51,7 @@ export type StockHealthSummaryMailData = {
   /** For the {{companyName}} placeholder. */
   companyName?: string;
   /** Mail 2, "Stock Availability Status - Company Wise" (from Shop Stock Status): one row per shop, then per online company. */
-  locations?: Array<{
-    type: "Shop" | "Online";
-    label: string;
-    /** Counts per priority at that location (no ROP + no stock there = not counted). */
-    byPriority: Partial<Record<StockHealthStatus, ShopStockLocationCounts>>;
-  }>;
+  locations?: CompanyWiseLocation[];
   /**
    * Mail 1, Discontinue tracking vs last week's item-level snapshot. null = none saved yet
    * (the mail says it starts next week); undefined = section left out.
@@ -315,20 +323,13 @@ export const STOCK_HEALTH_MAIL_PART_TITLES: Record<StockHealthMailPart, string> 
   rop: "Stock Availability Status - Overall",
 };
 
-/** Company Wise priorities: Top, Low, Newly Added, Discontinue (+ Blank only when it has items). */
-function locationPriorities(locations: NonNullable<StockHealthSummaryMailData["locations"]>): StockHealthStatus[] {
-  const base: StockHealthStatus[] = ["Top", "Low", "Newly Added", "Discontinue"];
-  return locations.some((l) => (l.byPriority.Blank?.total ?? 0) > 0) ? [...base, "Blank"] : base;
-}
-
-const EMPTY_LOCATION_COUNTS: ShopStockLocationCounts = {
-  pass: 0,
-  fail: 0,
-  noRopWithStock: 0,
-  noRopNoStock: 0,
-  total: 0,
-  zeroStock: 0,
-};
+// Company Wise: the columns, priorities, labels and notes are shared with the Stock Health
+// screen's Company Wise card (lib/stock-health/company-wise.ts), so both show the same table.
+const locationPriorities = companyWisePriorities;
+const EMPTY_LOCATION_COUNTS = EMPTY_COMPANY_WISE_COUNTS;
+const locationCompanyTotal = companyWiseTotal;
+const PRIORITY_SHORT = COMPANY_WISE_PRIORITY_SHORT;
+const PRIORITY_KEY = COMPANY_WISE_PRIORITY_KEY;
 
 type LocationGroup = {
   label: string;
@@ -339,45 +340,21 @@ type LocationGroup = {
   only?: StockHealthStatus[];
 };
 
-/** Company Wise: each group split by priority (count, then its % of that priority's Grand Total). */
-const LOCATION_GROUPS: LocationGroup[] = [
-  { label: "Pass", band: "pass", value: (c) => formatMailNumber(c.pass) },
-  { label: "Pass %", band: "pass", value: (c) => formatMailPercent(c.pass, c.total), pct: true },
-  { label: "Fail", band: "fail", value: (c) => formatMailNumber(c.fail) },
-  { label: "Fail %", band: "fail", value: (c) => formatMailPercent(c.fail, c.total), pct: true },
-  { label: "No ROP - With Stock", band: "noRopWithStock", value: (c) => formatMailNumber(c.noRopWithStock) },
-  { label: "No ROP - With Stock %", band: "noRopWithStock", value: (c) => formatMailPercent(c.noRopWithStock, c.total), pct: true },
-  // Top only (counted in Top's Grand Total); other priorities leave these items out.
-  { label: "No ROP - No Stock", band: "noRopNoStock", value: (c) => formatMailNumber(c.noRopNoStock), only: ["Top"] },
-  { label: "Grand Total", band: "total", value: (c) => formatMailNumber(c.total) },
-];
+/** A shared group as mail cells: a count, or its % of that priority's Grand Total. */
+function mailGroup(g: CompanyWiseGroup): LocationGroup {
+  return {
+    label: g.label,
+    band: g.band,
+    value: (c) => (g.pct ? formatMailPercent(g.count(c), c.total) : formatMailNumber(g.count(c))),
+    pct: g.pct,
+    only: g.only,
+  };
+}
 
-/** Company Wise - Out of Stock: the same Grand Total, then 0' Stock and its %. */
-const OUT_OF_STOCK_GROUPS: LocationGroup[] = [
-  { label: "Grand Total", band: "total", value: (c) => formatMailNumber(c.total) },
-  { label: "0' Stock", band: "zeroStock", value: (c) => formatMailNumber(c.zeroStock) },
-  { label: "0' Stock %", band: "zeroStock", value: (c) => formatMailPercent(c.zeroStock, c.total), pct: true },
-];
+const LOCATION_GROUPS: LocationGroup[] = COMPANY_WISE_GROUPS.map(mailGroup);
+const OUT_OF_STOCK_GROUPS: LocationGroup[] = COMPANY_WISE_OUT_OF_STOCK_GROUPS.map(mailGroup);
 
 const COMPACT = { padding: "4px 5px", "font-size": "12px" };
-
-/** Short sub-column labels so the Company Wise tables fit the mail width (key under the table). */
-const PRIORITY_SHORT: Record<StockHealthStatus, string> = {
-  Top: "Top",
-  Low: "Low",
-  "Newly Added": "New",
-  Discontinue: "Disc.",
-  Blank: "Blank",
-};
-const PRIORITY_KEY = "Top = Top · Low = Low · New = Newly Added · Disc. = Discontinue.";
-
-/** A location's Grand Totals added up over the priorities shown (the Company Total column). */
-function locationCompanyTotal(
-  loc: NonNullable<StockHealthSummaryMailData["locations"]>[number],
-  priorities: StockHealthStatus[],
-): number {
-  return priorities.reduce((sum, p) => sum + (loc.byPriority[p]?.total ?? 0), 0);
-}
 
 /** Type (merged per group) | Location | each group split into Top / Low / Newly Added / Discontinue. */
 function locationTableHtml(
@@ -604,13 +581,13 @@ ${note("0' Stock overlaps the groups and is not in the Grand Total.")}`,
       ? `${heading("Stock Availability Status - Company Wise")}
 ${locationTableHtml(locations, LOCATION_GROUPS, { companyTotal: true })}
 ${note(PRIORITY_KEY)}
-${note("Per location: Pass = stock at or above 50% of that location's ROP, Fail = below 50%. Items with no ROP and no stock at a location are not counted, except for Top (No ROP - No Stock, included in Top's Grand Total).")}`
+${note(COMPANY_WISE_PASS_FAIL_NOTE)}`
       : "",
     outOfStockTableHtml: locations
       ? `${heading("Stock Availability Status - Company Wise - Out of Stock")}
 ${locationTableHtml(locations, OUT_OF_STOCK_GROUPS)}
 ${note(PRIORITY_KEY)}
-${note("0' Stock = has a ROP at that location but no stock there (part of Fail); not added to the Grand Total. % = 0' Stock ÷ Grand Total.")}`
+${note(COMPANY_WISE_ZERO_STOCK_NOTE)}`
       : "",
   };
 }
