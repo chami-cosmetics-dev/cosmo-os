@@ -182,10 +182,12 @@ export function warehouseKey(warehouse: string): string {
 async function loadStockBySku(companyId: string): Promise<{
   stockBySku: Map<string, number>;
   stockByWarehouse: Map<string, Map<string, number>>;
+  warehouseNames: Map<string, string>;
 }> {
   const balances = await getLiveStockBalances(companyId);
   const stockBySku = new Map<string, number>();
   const stockByWarehouse = new Map<string, Map<string, number>>();
+  const warehouseNames = new Map<string, string>();
   for (const row of balances) {
     const key = skuKey(row.sku);
     stockBySku.set(key, (stockBySku.get(key) ?? 0) + row.qty);
@@ -193,8 +195,9 @@ async function loadStockBySku(companyId: string): Promise<{
     const wh = warehouseKey(row.warehouse);
     byWarehouse.set(wh, (byWarehouse.get(wh) ?? 0) + row.qty);
     stockByWarehouse.set(key, byWarehouse);
+    if (!warehouseNames.has(wh)) warehouseNames.set(wh, row.warehouse.trim());
   }
-  return { stockBySku, stockByWarehouse };
+  return { stockBySku, stockByWarehouse, warehouseNames };
 }
 
 export type LiveStockHealthData = {
@@ -204,6 +207,8 @@ export type LiveStockHealthData = {
   stockBySku: Map<string, number>;
   /** SKU key → `warehouseKey` → stock (the same rows as `stockBySku`). */
   stockByWarehouse: Map<string, Map<string, number>>;
+  /** `warehouseKey` → the ERP warehouse name as written (for display only). */
+  warehouseNames?: Map<string, string>;
   fetchedAt: Date;
 };
 
@@ -227,8 +232,8 @@ export async function getLiveStockHealthData(
   if (existing) return existing;
 
   const promise = Promise.all([loadStockHealthItems(companyId), loadStockBySku(companyId)])
-    .then(([items, { stockBySku, stockByWarehouse }]) => {
-      const data = { items, stockBySku, stockByWarehouse, fetchedAt: new Date() };
+    .then(([items, { stockBySku, stockByWarehouse, warehouseNames }]) => {
+      const data = { items, stockBySku, stockByWarehouse, warehouseNames, fetchedAt: new Date() };
       cache.set(companyId, data);
       listRuleMatches(companyId).catch((error) =>
         console.error("Stock Health: listing rule-excluded SKUs failed:", error),

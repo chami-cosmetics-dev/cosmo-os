@@ -450,10 +450,19 @@ export function fillMissingMerchantTargets(
   return filled;
 }
 
+/** "Saved by" shown for a snapshot the month-end auto-save created. */
+export const SALES_BUDGET_AUTO_SAVE_LABEL = "Auto-save (month end)";
+
 export type SalesBudgetSaveInput = {
   companyId: string;
-  userId: string;
+  /** Null for the month-end auto-save (no user). */
+  userId: string | null;
   userLabel: string;
+  /**
+   * Month-end auto-save: only create the month's snapshot. When one already exists (checked
+   * under the lock) nothing is written, so a user's save is never re-stamped.
+   */
+  onlyIfMissing?: boolean;
   targetMonth: string;
   /** The merchant / shop view the edits belong to; null when saving without edits. */
   view: {
@@ -504,6 +513,7 @@ export async function saveSalesBudget(input: SalesBudgetSaveInput) {
     where,
     select: { snapshot: true },
   });
+  if (existing && input.onlyIfMissing) return null;
   // The first save builds the whole budget (slow); do it before taking the lock.
   let fresh = existing ? null : await buildSalesBudgetExport(input.companyId, base);
 
@@ -542,6 +552,7 @@ export async function saveSalesBudget(input: SalesBudgetSaveInput) {
         where,
         select: { snapshot: true },
       });
+      if (record && input.onlyIfMissing) return null;
       const now = new Date();
       let budget: ParsedBudget;
       let changed = !record;
@@ -619,6 +630,7 @@ export async function getSalesBudgetFileInfo(
     where: { companyId_targetMonth: { companyId, targetMonth } },
     select: {
       lastUpdatedAt: true,
+      lastSavedById: true,
       lastSavedBy: { select: { knownName: true, name: true, email: true } },
     },
   });
@@ -626,7 +638,12 @@ export async function getSalesBudgetFileInfo(
   return {
     targetMonth,
     lastUpdatedAt: record?.lastUpdatedAt.toISOString() ?? null,
-    lastSavedBy: by ? (by.knownName ?? by.name ?? by.email ?? null) : null,
+    // No saving user = the month-end auto-save (only a later user save sets one).
+    lastSavedBy: by
+      ? (by.knownName ?? by.name ?? by.email ?? null)
+      : record && !record.lastSavedById
+        ? SALES_BUDGET_AUTO_SAVE_LABEL
+        : null,
     blockedReason: budgetSaveBlockedReason(targetMonth),
   };
 }

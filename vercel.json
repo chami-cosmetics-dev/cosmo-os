@@ -136,6 +136,10 @@
     {
       "path": "/api/cron/discontinued-items-active-again",
       "schedule": "5,35 * * * *"
+    },
+    {
+      "path": "/api/cron/sales-budget-auto-save",
+      "schedule": "0,30 17 * * *"
     }
   ],
   "functions": {

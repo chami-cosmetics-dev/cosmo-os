@@ -4,12 +4,13 @@ import { NextRequest, NextResponse } from "next/server";
 import { formatAppIsoDateTime } from "@/lib/format-datetime";
 import { hasPermission, requireUserContext } from "@/lib/rbac";
 import {
-  SHOP_STOCK_TAB_COLUMNS,
   SHOP_STOCK_TABS,
   type ShopStockCell,
+  type ShopStockColumn,
   type ShopStockRow,
   type ShopStockTab,
 } from "@/lib/shop-stock-status/config";
+import { loadShopStockTabColumns } from "@/lib/shop-stock-status/locations";
 import { addLocationSheet } from "@/lib/shop-stock-status/workbook";
 import {
   STOCK_HEALTH_STATUSES,
@@ -29,9 +30,9 @@ function num(value: unknown): number {
 }
 
 /** The rows as shown on the screen, re-typed (only the fields the sheet uses). */
-function readRows(value: unknown, tab: ShopStockTab): ShopStockRow[] | null {
+function readRows(value: unknown, columns: ShopStockColumn[]): ShopStockRow[] | null {
   if (!Array.isArray(value) || value.length > MAX_ROWS) return null;
-  const keys = SHOP_STOCK_TAB_COLUMNS[tab].map((c) => c.key);
+  const keys = columns.map((c) => c.key);
   const rows: ShopStockRow[] = [];
   for (const raw of value) {
     if (!raw || typeof raw !== "object") return null;
@@ -78,6 +79,13 @@ export async function POST(request: NextRequest) {
   if (!hasPermission(auth.context, "store.shop_stock_status.read")) {
     return NextResponse.json({ error: "Permission denied" }, { status: 403 });
   }
+  const companyId = auth.user.companyId;
+  if (!companyId) {
+    return NextResponse.json(
+      { error: "No company associated with your account" },
+      { status: 404 },
+    );
+  }
 
   const body = (await request.json().catch(() => null)) as Record<
     string,
@@ -87,7 +95,8 @@ export async function POST(request: NextRequest) {
   if (!SHOP_STOCK_TABS.includes(tab)) {
     return NextResponse.json({ error: "Unknown tab" }, { status: 400 });
   }
-  const rows = readRows(body?.rows, tab);
+  const columns = (await loadShopStockTabColumns(companyId))[tab];
+  const rows = readRows(body?.rows, columns);
   if (!rows)
     return NextResponse.json({ error: "Invalid rows" }, { status: 400 });
   const filters =
@@ -112,7 +121,7 @@ export async function POST(request: NextRequest) {
       wb,
       SHEET_NAMES[tab],
       rows,
-      SHOP_STOCK_TAB_COLUMNS[tab],
+      columns,
       times,
       filters,
     );
