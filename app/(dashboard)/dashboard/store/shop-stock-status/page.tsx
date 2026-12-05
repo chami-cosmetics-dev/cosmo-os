@@ -11,5 +11,9 @@ export default async function ShopStockStatusPage() {
   if (!context?.user) redirect("/login");
   if (!hasPermission(context, "store.shop_stock_status.read")) return <PermissionDeniedCard />;
 
-  return <ShopStockStatusPanel />;
+  return (
+    <ShopStockStatusPanel
+      canManageLocations={hasPermission(context, "store.shop_stock_locations.manage")}
+    />
+  );
 }

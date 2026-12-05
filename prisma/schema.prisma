@@ -133,6 +133,8 @@ model Company {
   salesBudgetSnapshots            SalesBudgetSnapshot[]
   stockHealthWeeklySnapshots      StockHealthWeeklySnapshot[]
   stockHealthExcludedSkus         StockHealthExcludedSku[]
+  shopStockLocations              ShopStockLocation[]
+  shopStockExcludedWarehouses     ShopStockExcludedWarehouse[]
   stockHealthSummaryMails         StockHealthSummaryMail[]
   stockHealthSkuSnapshots         StockHealthSkuSnapshot[]
   riderFinanceCashReceipts        RiderFinanceCashReceipt[]
@@ -214,6 +216,7 @@ model ErpnextInstance {
   supplierPayableSnapshots SupplierPayableSnapshot[]
   receivableOutstandingSnapshots ReceivableOutstandingSnapshot[]
   erpGrnWebhooks ErpGrnWebhook[]
+  shopStockLocationWarehouses ShopStockLocationWarehouse[]
 
   @@index([companyId])
 }
@@ -746,6 +749,7 @@ model User {
   newItemRequestsStatusChanged           NewItemRequest[]               @relation("NewItemRequestStatusChangedBy")
   newItemRequestVotes                    NewItemRequestVote[]           @relation("NewItemRequestVoteUser")
   salesBudgetSnapshotsSaved              SalesBudgetSnapshot[]          @relation("SalesBudgetSnapshotSavedBy")
+  shopStockExcludedWarehousesCreated     ShopStockExcludedWarehouse[]   @relation("ShopStockExcludedWarehouseCreatedBy")
   materialTransfersReceived              MaterialTransfer[]             @relation("MaterialTransferReceivedBy")
   materialTransferLinesCounted           MaterialTransferLine[]         @relation("MaterialTransferLineCountedBy")
   invitesSent                            Invite[]                       @relation("InvitedBy")
@@ -3859,6 +3863,70 @@ model StockHealthExcludedSku {
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@unique([companyId, sku])
+}
+
+enum ShopStockLocationType {
+  shop
+  online
+}
+
+enum ShopStockWarehouseRole {
+  /// Counted for the location itself (its card, its table column, its mail row).
+  own
+  /// A shop's trading company Main Warehouse: counted only in the SHOPS table's combined Online
+  /// column (its ROP sits in the shop's ROP columns, so it has no online card).
+  online_only
+}
+
+/// Shop Stock Status locations: one card / table column per shop or online company.
+model ShopStockLocation {
+  id            String                       @id @default(cuid())
+  companyId     String
+  /// Stable key the table cells, filters and exports use (e.g. "ogf", "cosmo").
+  key           String
+  name          String
+  type          ShopStockLocationType
+  sortOrder     Int                          @default(0)
+  active        Boolean                      @default(true)
+  /// OSF column keys (Settings → OSF columns) whose ROP counts for this location.
+  ropColumnKeys String[]                     @default([])
+  createdAt     DateTime                     @default(now())
+  updatedAt     DateTime                     @updatedAt
+  company       Company                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  warehouses    ShopStockLocationWarehouse[]
+
+  @@unique([companyId, key])
+  @@index([companyId, sortOrder])
+}
+
+/// An ERP warehouse whose live stock counts for a Shop Stock Status location.
+model ShopStockLocationWarehouse {
+  id                String                 @id @default(cuid())
+  locationId        String
+  /// ERP the warehouse is on. Stock is matched by warehouse name (names are unique across ERPs).
+  erpnextInstanceId String?
+  warehouse         String
+  role              ShopStockWarehouseRole @default(own)
+  sortOrder         Int                    @default(0)
+  location          ShopStockLocation      @relation(fields: [locationId], references: [id], onDelete: Cascade)
+  erpnextInstance   ErpnextInstance?       @relation(fields: [erpnextInstanceId], references: [id], onDelete: SetNull)
+
+  @@unique([locationId, warehouse])
+}
+
+/// ERP warehouses the Shop Stock Status "not on any card" warning ignores (e.g. Stores, Goods In
+/// Transit). Edited on the Locations screen.
+model ShopStockExcludedWarehouse {
+  id          String   @id @default(cuid())
+  companyId   String
+  /// Exact warehouse name, or a prefix rule ending in `*` (e.g. `Stores - *`). Case-insensitive.
+  pattern     String
+  createdById String?
+  createdAt   DateTime @default(now())
+  company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdBy   User?    @relation("ShopStockExcludedWarehouseCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, pattern])
 }
 
 model ShopItemRequestLine {

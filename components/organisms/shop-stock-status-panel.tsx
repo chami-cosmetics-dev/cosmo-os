@@ -1,10 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Download, Gauge, Loader2, RefreshCw, X } from "lucide-react";
+import { AlertTriangle, Download, Gauge, Loader2, RefreshCw, X } from "lucide-react";
 
 import { priorityLabelClass } from "@/components/organisms/item-trends/priority-label";
 import { ShopStockStatusDashboard } from "@/components/organisms/shop-stock-status-dashboard";
+import {
+  ShopStockLocationsManager,
+  ShopStockUnmappedBanner,
+} from "@/components/organisms/shop-stock-status-locations";
 import {
   ShopStockNoRopTable,
   type NoRopView,
@@ -34,7 +38,6 @@ import { formatAppIsoDateTime } from "@/lib/format-datetime";
 import { notify } from "@/lib/notify";
 import {
   SHOP_STOCK_BAND_LABELS,
-  SHOP_STOCK_TAB_COLUMNS,
   SHOP_STOCK_TAB_LABELS,
   SHOP_STOCK_TABS,
   shopStockBandOf,
@@ -55,6 +58,7 @@ import {
   type ShopStockColourFilter,
   type ShopStockPercentOp,
 } from "@/lib/shop-stock-status/filters";
+import { unmappedCount, type ShopStockUnmappedItem } from "@/lib/shop-stock-status/location-rules";
 import {
   STOCK_HEALTH_STATUSES,
   type StockHealthStatus,
@@ -67,6 +71,8 @@ const BAND_CLASS: Record<ShopStockBand, string> = {
   full: "bg-emerald-500/20 font-medium text-emerald-700 dark:text-emerald-300",
 };
 const BANDS: ShopStockBand[] = ["fail", "pass", "full"];
+/** Before the first load (the locations come with the data). Stable, so table memos hold. */
+const NO_COLUMNS: ShopStockColumn[] = [];
 const PERCENT_OPS = Object.keys(SHOP_STOCK_PERCENT_OP_LABELS) as ShopStockPercentOp[];
 const FILTER_SELECT_CLASS = cn(SELECT_CLASS, "min-w-[150px]");
 
@@ -74,7 +80,7 @@ const FILTER_SELECT_CLASS = cn(SELECT_CLASS, "min-w-[150px]");
 type ShopStockView = { rows: ShopStockRow[]; filters: string };
 
 /** The page's views: Dashboard (first, default), the SHOPS and ONLINE tables, then NO ROP. */
-type PanelTab = "dashboard" | ShopStockTab | "no_rop";
+type PanelTab = "dashboard" | ShopStockTab | "no_rop" | "locations";
 
 /** A Dashboard card click: set that table's Location filter (nonce = a new click each time). */
 type LocationRequest = { key: string; nonce: number };
@@ -394,10 +400,21 @@ function ShopStockTable({
  * Per Common SKU: stock / ROP per shop and Online (Shops tab), and Online per company
  * (Online tab). Same live ERP data, Excluded SKUs and OSF ROP as Stock Health → ROP Status.
  */
-export function ShopStockStatusPanel() {
+export function ShopStockStatusPanel({
+  canManageLocations = false,
+}: {
+  /** store.shop_stock_locations.manage: the LOCATIONS tab and the "not on any card" warning. */
+  canManageLocations?: boolean;
+}) {
   const [data, setData] = useState<ShopStockStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<PanelTab>("dashboard");
+  const [pendingItem, setPendingItem] = useState<ShopStockUnmappedItem | null>(null);
+  const clearPendingItem = useCallback(() => setPendingItem(null), []);
+  const addUnmappedItem = useCallback((item: ShopStockUnmappedItem) => {
+    setPendingItem(item);
+    setTab("locations");
+  }, []);
   const [locationRequests, setLocationRequests] = useState<
     Partial<Record<ShopStockTab, LocationRequest>>
   >({});
@@ -418,7 +435,11 @@ export function ShopStockStatusPanel() {
   }, []);
   const [noRopView, setNoRopView] = useState<NoRopView | null>(null);
   const activeView =
-    tab === "dashboard" ? undefined : tab === "no_rop" ? (noRopView ?? undefined) : views[tab];
+    tab === "dashboard" || tab === "locations"
+      ? undefined
+      : tab === "no_rop"
+        ? (noRopView ?? undefined)
+        : views[tab];
 
   const load = useCallback(async (refresh: boolean) => {
     setLoading(true);
@@ -539,6 +560,14 @@ export function ShopStockStatusPanel() {
             </TabsTrigger>
           ))}
           <TabsTrigger value="no_rop">NO ROP</TabsTrigger>
+          {canManageLocations ? (
+            <TabsTrigger value="locations">
+              LOCATIONS
+              {unmappedCount(data?.unmapped) > 0 ? (
+                <AlertTriangle className="ml-1 h-3.5 w-3.5 text-amber-500" aria-label="Not on any card" />
+              ) : null}
+            </TabsTrigger>
+          ) : null}
         </TabsList>
 
         <Card className="mt-4">
@@ -551,10 +580,14 @@ export function ShopStockStatusPanel() {
                     ? "Shops + Online"
                     : tab === "no_rop"
                       ? "No ROP - With Stock"
-                      : "Online by company"}
+                      : tab === "locations"
+                        ? "Locations"
+                        : "Online by company"}
               </CardTitle>
               <p className="text-xs text-muted-foreground">
-                {!data
+                {tab === "locations"
+                  ? "The shops and online companies (cards): their ERP warehouses and OSF ROP columns, card order, on / off."
+                  : !data
                   ? "Common SKUs by stock against ROP."
                   : tab === "dashboard"
                     ? `Live ERP stock (website drafts with no stock left out) as of ${formatAppIsoDateTime(data.fetchedAt)}. Per location: Total ROP and Total Stock of the Common SKUs with a ROP there; Fulfilment = Total Stock ÷ Total ROP. Click a card to open its table.`
@@ -566,7 +599,7 @@ export function ShopStockStatusPanel() {
               <div
                 className={cn(
                   "flex flex-wrap items-center gap-2 pt-1 text-xs",
-                  (tab === "dashboard" || tab === "no_rop") && "hidden",
+                  (tab === "dashboard" || tab === "no_rop" || tab === "locations") && "hidden",
                 )}
               >
                 <span className="text-muted-foreground">
@@ -586,7 +619,7 @@ export function ShopStockStatusPanel() {
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              {tab !== "dashboard" ? (
+              {tab !== "dashboard" && tab !== "locations" ? (
                 <Button
                   variant="outline"
                   size="sm"
@@ -628,6 +661,9 @@ export function ShopStockStatusPanel() {
           </CardHeader>
           <CardContent>
             <TabsContent value="dashboard" className="mt-0">
+              {canManageLocations ? (
+                <ShopStockUnmappedBanner unmapped={data?.unmapped} onAdd={addUnmappedItem} />
+              ) : null}
               <ShopStockStatusDashboard
                 data={data}
                 loading={loading}
@@ -645,7 +681,7 @@ export function ShopStockStatusPanel() {
                 <ShopStockTable
                   tab={t}
                   rows={data?.tabs[t] ?? null}
-                  columns={SHOP_STOCK_TAB_COLUMNS[t]}
+                  columns={data?.columns[t] ?? NO_COLUMNS}
                   loading={loading}
                   onViewChange={reportView}
                   locationRequest={locationRequests[t] ?? null}
@@ -660,10 +696,21 @@ export function ShopStockStatusPanel() {
               <ShopStockNoRopTable
                 shopsRows={data?.tabs.shops ?? null}
                 onlineRows={data?.tabs.online ?? null}
+                columns={data?.columns ?? null}
                 loading={loading}
                 onViewChange={setNoRopView}
               />
             </TabsContent>
+            {canManageLocations ? (
+              <TabsContent value="locations" className="mt-0">
+                <ShopStockLocationsManager
+                  unmapped={data?.unmapped}
+                  onChanged={() => void load(false)}
+                  pendingItem={pendingItem}
+                  onPendingHandled={clearPendingItem}
+                />
+              </TabsContent>
+            ) : null}
           </CardContent>
         </Card>
       </Tabs>

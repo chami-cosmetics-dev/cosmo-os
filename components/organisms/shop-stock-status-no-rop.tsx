@@ -21,7 +21,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { ShopStockRow } from "@/lib/shop-stock-status/config";
+import type { ShopStockRow, ShopStockTabColumns } from "@/lib/shop-stock-status/config";
 import {
   SHOP_STOCK_PERCENT_OP_LABELS,
   type ShopStockPercentOp,
@@ -30,10 +30,10 @@ import {
   applyNoRopFilters,
   buildNoRopRows,
   DEFAULT_NO_ROP_FILTERS,
-  NO_ROP_CHANNEL_COLUMNS,
   NO_ROP_CHANNEL_LABELS,
   NO_ROP_CHANNELS,
   NO_ROP_SORT_LABELS,
+  noRopChannelColumns,
   noRopFiltersActive,
   noRopFilterText,
   type NoRopChannel,
@@ -59,6 +59,7 @@ export type NoRopView = { channel: NoRopChannel; rows: NoRopRow[]; filters: stri
 export function ShopStockNoRopTable({
   shopsRows,
   onlineRows,
+  columns: tabColumns,
   loading,
   onViewChange,
 }: {
@@ -66,6 +67,8 @@ export function ShopStockNoRopTable({
   shopsRows: ShopStockRow[] | null;
   /** The Online tab's rows. */
   onlineRows: ShopStockRow[] | null;
+  /** Both tabs' columns (the active locations); null before the first load. */
+  columns: ShopStockTabColumns | null;
   loading: boolean;
   /** Reports the rows shown + filters (must be a stable callback). */
   onViewChange: (view: NoRopView) => void;
@@ -73,7 +76,10 @@ export function ShopStockNoRopTable({
   const [channel, setChannel] = useState<NoRopChannel>("shops");
   const [filters, setFilters] = useState<NoRopFilters>(DEFAULT_NO_ROP_FILTERS);
   const set = (patch: Partial<NoRopFilters>) => setFilters((prev) => ({ ...prev, ...patch }));
-  const columns = NO_ROP_CHANNEL_COLUMNS[channel];
+  const columns = useMemo(
+    () => (tabColumns ? noRopChannelColumns(tabColumns, channel) : []),
+    [tabColumns, channel],
+  );
 
   // Changing the view resets Location (its locations differ); the other filters stay.
   const switchChannel = (next: NoRopChannel) => {
@@ -88,7 +94,10 @@ export function ShopStockNoRopTable({
     [sourceRows, columns],
   );
   const shown = useMemo(() => applyNoRopFilters(rows ?? [], filters), [rows, filters]);
-  const filterText = useMemo(() => noRopFilterText(filters, channel), [filters, channel]);
+  const filterText = useMemo(
+    () => noRopFilterText(filters, channel, columns),
+    [filters, channel, columns],
+  );
 
   useEffect(() => {
     onViewChange({ channel, rows: shown, filters: filterText });

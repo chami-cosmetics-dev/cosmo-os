@@ -6,9 +6,9 @@ import {
   applyNoRopFilters,
   buildNoRopRows,
   DEFAULT_NO_ROP_FILTERS,
-  NO_ROP_CHANNEL_COLUMNS,
   NO_ROP_CHANNEL_LABELS,
   NO_ROP_CHANNELS,
+  noRopChannelColumns,
   type NoRopChannel,
   type NoRopRow,
 } from "@/lib/shop-stock-status/no-rop";
@@ -29,10 +29,10 @@ function addNoRopSheet(
   sheetName: string,
   rows: NoRopRow[],
   channel: NoRopChannel,
+  columns: ShopStockColumn[],
   filters: string,
   times: { downloadedAt: string; stockAsOf: string },
 ) {
-  const columns: ShopStockColumn[] = NO_ROP_CHANNEL_COLUMNS[channel];
   const ws = wb.addWorksheet(sheetName, {
     views: [{ state: "frozen", xSplit: 1, ySplit: NO_ROP_HEADER_ROW }],
   });
@@ -89,12 +89,14 @@ export async function buildNoRopWorkbook(
   rows: NoRopRow[],
   filters: string,
   fetchedAt: Date | null,
-  channel: NoRopChannel = "shops",
+  channel: NoRopChannel,
+  /** The view's columns (`noRopChannelColumns`). */
+  columns: ShopStockColumn[],
   downloadedAtDate = new Date(),
 ): Promise<{ fileName: string; buffer: Buffer }> {
   const times = timesOf(fetchedAt, downloadedAtDate);
   const wb = new ExcelJS.Workbook();
-  addNoRopSheet(wb, "NO ROP", rows, channel, filters, times);
+  addNoRopSheet(wb, "NO ROP", rows, channel, columns, filters, times);
   return {
     fileName: `shop-stock-status-no-rop-${channel === "online" ? "online-channels" : "shops"}-filtered-${stampOf(times.downloadedAt)}.xlsx`,
     buffer: Buffer.from(await wb.xlsx.writeBuffer()),
@@ -107,15 +109,13 @@ export async function buildNoRopWorkbook(
  */
 export function addNoRopSheets(
   wb: ExcelJS.Workbook,
-  status: Pick<ShopStockStatus, "tabs">,
+  status: Pick<ShopStockStatus, "tabs" | "columns">,
   times: { downloadedAt: string; stockAsOf: string },
 ) {
   const sourceRows = { shops: status.tabs.shops, online: status.tabs.online };
   for (const channel of NO_ROP_CHANNELS) {
-    const rows = applyNoRopFilters(
-      buildNoRopRows(sourceRows[channel], NO_ROP_CHANNEL_COLUMNS[channel]),
-      DEFAULT_NO_ROP_FILTERS,
-    );
-    addNoRopSheet(wb, NO_ROP_SHEET_NAMES[channel], rows, channel, "None (all items)", times);
+    const columns = noRopChannelColumns(status.columns, channel);
+    const rows = applyNoRopFilters(buildNoRopRows(sourceRows[channel], columns), DEFAULT_NO_ROP_FILTERS);
+    addNoRopSheet(wb, NO_ROP_SHEET_NAMES[channel], rows, channel, columns, "None (all items)", times);
   }
 }

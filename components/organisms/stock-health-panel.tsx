@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { HeartPulse } from "lucide-react";
 
+import { StockHealthCompanyWiseCard } from "@/components/organisms/stock-health-company-wise";
 import { StockHealthDashboardCard } from "@/components/organisms/stock-health-dashboard";
 import {
   StockHealthOutOfStockCard,
@@ -34,6 +35,7 @@ export function StockHealthPanel() {
   const [weeklyReloadKey, setWeeklyReloadKey] = useState(0);
   const [ropReloadKey, setRopReloadKey] = useState(0);
   const [dashboardReloadKey, setDashboardReloadKey] = useState(0);
+  const [companyWiseReloadKey, setCompanyWiseReloadKey] = useState(0);
   const [outOfStockFilter, setOutOfStockFilter] = useState<StockHealthOutOfStockFilter>("all");
   const [ropDetailsFilters, setRopDetailsFilters] = useState<RopDetailsFilters>(
     DEFAULT_ROP_DETAILS_FILTERS,
@@ -89,6 +91,7 @@ export function StockHealthPanel() {
             onRefreshed={() => {
               setWeeklyReloadKey((key) => key + 1);
               setRopReloadKey((key) => key + 1);
+              setCompanyWiseReloadKey((key) => key + 1);
             }}
             onOpenRopDetails={openRopDetails}
             onOpenOutOfStock={openOutOfStock}
@@ -101,6 +104,7 @@ export function StockHealthPanel() {
             onRefreshed={() => {
               setRopReloadKey((key) => key + 1);
               setDashboardReloadKey((key) => key + 1);
+              setCompanyWiseReloadKey((key) => key + 1);
             }}
           />
           <StockHealthRopStatusCard
@@ -108,9 +112,19 @@ export function StockHealthPanel() {
             onRefreshed={() => {
               setWeeklyReloadKey((key) => key + 1);
               setDashboardReloadKey((key) => key + 1);
+              setCompanyWiseReloadKey((key) => key + 1);
             }}
             onOpenOutOfStock={openOutOfStock}
             onOpenRopDetails={openRopDetails}
+          />
+          {/* Refresh here reloads the whole Summary tab (and the Dashboard), like the cards above. */}
+          <StockHealthCompanyWiseCard
+            reloadKey={reloadKey + companyWiseReloadKey}
+            onRefreshed={() => {
+              setWeeklyReloadKey((key) => key + 1);
+              setRopReloadKey((key) => key + 1);
+              setDashboardReloadKey((key) => key + 1);
+            }}
           />
           <p className="text-xs text-muted-foreground">
             Common SKUs left out of these tables are managed on{" "}

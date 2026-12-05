@@ -19,9 +19,8 @@ import {
 import { formatAppDate, formatAppDateTime, formatAppIsoDate } from "@/lib/format-datetime";
 import { sendStockHealthSummaryEmail } from "@/lib/maileroo";
 import { prisma } from "@/lib/prisma";
-import { summarizeShopStockLocationByPriority } from "@/lib/shop-stock-status/calc";
-import { ONLINE_STOCK_COLUMNS, SHOP_STOCK_COLUMNS } from "@/lib/shop-stock-status/config";
 import type { ShopStockStatus } from "@/lib/shop-stock-status/config";
+import { buildCompanyWiseLocations } from "@/lib/stock-health/company-wise";
 import { loadShopStockStatus } from "@/lib/shop-stock-status/load";
 import { buildShopStockStatusWorkbook } from "@/lib/shop-stock-status/workbook";
 import { notCountedReasonOf, summarizeByStatus, summarizeRopStatus } from "@/lib/stock-health/calc";
@@ -164,18 +163,9 @@ async function loadMailInputs(
   const previousSkus = previous ? await loadStockHealthSkuSnapshot(companyId, previous.snapshotDate) : [];
   // After the load above (not alongside it), so it reads the same — just refreshed — ERP data.
   const shopStock = await loadShopStockStatus(companyId);
-  const locations: StockHealthSummaryMailData["locations"] = [
-    ...SHOP_STOCK_COLUMNS.filter((c) => c.key !== "online").map((c) => ({
-      type: "Shop" as const,
-      label: c.label,
-      byPriority: summarizeShopStockLocationByPriority(shopStock.tabs.shops, c.key),
-    })),
-    ...ONLINE_STOCK_COLUMNS.map((c) => ({
-      type: "Online" as const,
-      label: c.label,
-      byPriority: summarizeShopStockLocationByPriority(shopStock.tabs.online, c.key),
-    })),
-  ];
+  // The active Shop Stock Status locations (database), the same as the dashboard's cards and the
+  // Stock Health → Summary "Company Wise" card.
+  const locations = buildCompanyWiseLocations(shopStock);
   const mailData: StockHealthSummaryMailData = {
     dateLabel: dateLabelOf(mailDate),
     month: currentMonthName(),

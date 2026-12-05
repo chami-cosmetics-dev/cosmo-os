@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { hasPermission, requireUserContext } from "@/lib/rbac";
+import { loadShopStockTabColumns } from "@/lib/shop-stock-status/locations";
 import {
-  NO_ROP_CHANNEL_COLUMNS,
+  noRopChannelColumns,
   parseNoRopChannel,
   readNoRopRows,
 } from "@/lib/shop-stock-status/no-rop";
@@ -19,16 +20,21 @@ export async function POST(request: NextRequest) {
   if (!hasPermission(auth.context, "store.shop_stock_status.read")) {
     return NextResponse.json({ error: "Permission denied" }, { status: 403 });
   }
+  const companyId = auth.user.companyId;
+  if (!companyId) {
+    return NextResponse.json({ error: "No company associated with your account" }, { status: 404 });
+  }
 
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const channel = parseNoRopChannel(body?.channel);
-  const rows = readNoRopRows(body?.rows, NO_ROP_CHANNEL_COLUMNS[channel]);
+  const columns = noRopChannelColumns(await loadShopStockTabColumns(companyId), channel);
+  const rows = readNoRopRows(body?.rows, columns);
   if (!rows) return NextResponse.json({ error: "Invalid rows" }, { status: 400 });
   const filters = typeof body?.filters === "string" ? body.filters.trim().slice(0, 500) : "";
   const fetchedAt = typeof body?.fetchedAt === "string" ? new Date(body.fetchedAt) : null;
 
   try {
-    const { fileName, buffer } = await buildNoRopWorkbook(rows, filters, fetchedAt, channel);
+    const { fileName, buffer } = await buildNoRopWorkbook(rows, filters, fetchedAt, channel, columns);
     return new NextResponse(new Uint8Array(buffer), {
       headers: {
         "Content-Type": XLSX_CONTENT_TYPE,

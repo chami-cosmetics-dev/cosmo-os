@@ -24,7 +24,9 @@ export async function GET(request: NextRequest) {
 
   try {
     const refresh = request.nextUrl.searchParams.get("refresh") === "1";
-    return NextResponse.json(await loadShopStockStatus(companyId, { refresh }));
+    // The "not on any card" warning goes only to people who can edit locations.
+    const withUnmapped = hasPermission(auth.context, "store.shop_stock_locations.manage");
+    return NextResponse.json(await loadShopStockStatus(companyId, { refresh, withUnmapped }));
   } catch (error) {
     console.error("Shop Stock Status failed:", error);
     return NextResponse.json(

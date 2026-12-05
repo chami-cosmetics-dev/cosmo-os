@@ -3,7 +3,6 @@ import ExcelJS from "exceljs";
 import { formatAppIsoDateTime } from "@/lib/format-datetime";
 import { addNoRopSheets } from "@/lib/shop-stock-status/no-rop-workbook";
 import {
-  SHOP_STOCK_TAB_COLUMNS,
   shopStockBandOf,
   type ShopStockBand,
   type ShopStockColumn,
@@ -141,7 +140,7 @@ export function addLocationSheet(
  * the Monday Stock Availability Status mail (attached).
  */
 export async function buildShopStockStatusWorkbook(
-  status: Pick<ShopStockStatus, "tabs" | "fetchedAt">,
+  status: Pick<ShopStockStatus, "tabs" | "columns" | "fetchedAt">,
   downloadedAtDate = new Date(),
 ): Promise<{ fileName: string; buffer: Buffer }> {
   const downloadedAt = formatAppIsoDateTime(downloadedAtDate);
@@ -149,8 +148,8 @@ export async function buildShopStockStatusWorkbook(
   const times = { downloadedAt, stockAsOf: formatAppIsoDateTime(new Date(status.fetchedAt)) };
 
   const wb = new ExcelJS.Workbook();
-  addLocationSheet(wb, "SHOP", status.tabs.shops, SHOP_STOCK_TAB_COLUMNS.shops, times);
-  addLocationSheet(wb, "ONLINE", status.tabs.online, SHOP_STOCK_TAB_COLUMNS.online, times);
+  addLocationSheet(wb, "SHOP", status.tabs.shops, status.columns.shops, times);
+  addLocationSheet(wb, "ONLINE", status.tabs.online, status.columns.online, times);
   addNoRopSheets(wb, status, times);
 
   // e.g. shop-stock-status-2026-11-10_11-18.xlsx (no ":" — not allowed in file names).

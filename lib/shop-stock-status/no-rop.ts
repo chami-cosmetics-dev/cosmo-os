@@ -5,11 +5,11 @@
  */
 
 import {
-  ONLINE_STOCK_COLUMNS,
-  SHOP_STOCK_COLUMNS,
+  shopStockLocationColumns,
   type ShopStockCell,
   type ShopStockColumn,
   type ShopStockRow,
+  type ShopStockTabColumns,
 } from "@/lib/shop-stock-status/config";
 import { SHOP_STOCK_PERCENT_OP_LABELS, type ShopStockPercentOp } from "@/lib/shop-stock-status/filters";
 import { STOCK_HEALTH_STATUSES, type StockHealthStatus } from "@/lib/stock-health/config";
@@ -25,15 +25,12 @@ export const NO_ROP_CHANNEL_LABELS: Record<NoRopChannel, string> = {
 };
 
 /**
- * Shops: the Shops + Online tab's columns without the combined Online column. Online channels:
- * the Online tab's columns. Rows come from the matching tab (shops / online).
+ * Shops: the SHOPS tab's columns without the combined Online column. Online channels: the
+ * ONLINE tab's columns. Rows come from the matching tab (shops / online).
  */
-export const NO_ROP_CHANNEL_COLUMNS: Record<NoRopChannel, ShopStockColumn[]> = {
-  shops: SHOP_STOCK_COLUMNS.filter((c) => c.key !== "online"),
-  online: ONLINE_STOCK_COLUMNS,
-};
-
-export const NO_ROP_COLUMNS: ShopStockColumn[] = NO_ROP_CHANNEL_COLUMNS.shops;
+export function noRopChannelColumns(columns: ShopStockTabColumns, channel: NoRopChannel): ShopStockColumn[] {
+  return shopStockLocationColumns(columns, channel);
+}
 
 export function parseNoRopChannel(value: unknown): NoRopChannel {
   return value === "online" ? "online" : "shops";
@@ -57,7 +54,7 @@ export function isNoRopWithStock(cell: ShopStockCell | undefined): boolean {
 /** The tab rows (shops or online) that are "No ROP - With Stock" in at least one of `columns`. */
 export function buildNoRopRows(
   rows: ShopStockRow[],
-  columns: ShopStockColumn[] = NO_ROP_COLUMNS,
+  columns: ShopStockColumn[],
 ): NoRopRow[] {
   const out: NoRopRow[] = [];
   for (const row of rows) {
@@ -158,8 +155,12 @@ export function applyNoRopFilters(rows: NoRopRow[], filters: NoRopFilters): NoRo
 }
 
 /** "View = Shops · Priority = Top · Location = OGF · …" for the filtered export. */
-export function noRopFilterText(filters: NoRopFilters, channel: NoRopChannel = "shops"): string {
-  const columns = NO_ROP_CHANNEL_COLUMNS[channel];
+export function noRopFilterText(
+  filters: NoRopFilters,
+  channel: NoRopChannel,
+  /** The view's columns (`noRopChannelColumns`), for the Location label. */
+  columns: ShopStockColumn[],
+): string {
   const parts: string[] = [`View = ${NO_ROP_CHANNEL_LABELS[channel]}`];
   if (filters.search.trim()) parts.push(`SKU / item contains "${filters.search.trim()}"`);
   if (filters.priority !== "all") parts.push(`Priority = ${filters.priority}`);
@@ -175,7 +176,7 @@ export function noRopFilterText(filters: NoRopFilters, channel: NoRopChannel = "
 const MAX_ROWS = 20_000;
 
 /** The rows sent by the page for "Export filtered", re-typed; null when invalid. */
-export function readNoRopRows(value: unknown, columns: ShopStockColumn[] = NO_ROP_COLUMNS): NoRopRow[] | null {
+export function readNoRopRows(value: unknown, columns: ShopStockColumn[]): NoRopRow[] | null {
   if (!Array.isArray(value) || value.length > MAX_ROWS) return null;
   const rows: NoRopRow[] = [];
   for (const raw of value) {
