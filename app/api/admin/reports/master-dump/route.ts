@@ -51,7 +51,7 @@ import { normalizeShippingRuleLabelKey } from "@/lib/rider-delivery-charge";
 import { requirePermission } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
+export const maxDuration = 800;
 
 const XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -69,8 +69,8 @@ const TEXT_COLUMNS = new Set([
   "BARCODE",
 ]);
 
-const PAGE_SIZE = 200;
-const HISTORY_PAGE_SIZE = 200;
+const PAGE_SIZE = 500;
+const HISTORY_PAGE_SIZE = 500;
 
 const HISTORY_ORDER_BY = [
   { invoiceDate: "desc" as const },
