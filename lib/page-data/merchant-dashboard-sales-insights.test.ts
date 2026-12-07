@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildMerchantSalesInsights,
+  resolveInsightsDeliveredYmd,
   type InsightsSourceOrder,
 } from "@/lib/page-data/merchant-dashboard-sales-insights";
 
@@ -58,5 +59,77 @@ describe("buildMerchantSalesInsights", () => {
     expect(insights.cancelled.today).toEqual({ total: 400, orderCount: 1 });
     expect(insights.cancelled.mtd).toEqual({ total: 600, orderCount: 2 });
     expect(insights.days.every((d) => d.invoice.orderCount === 0)).toBe(true);
+  });
+});
+
+describe("resolveInsightsDeliveredYmd", () => {
+  const createdAt = new Date("2026-11-01T10:00:00.000+05:30");
+  const deliveryCompleteAt = new Date("2026-11-05T15:00:00.000+05:30");
+
+  it("counts web orders still at delivery_complete", () => {
+    expect(
+      resolveInsightsDeliveredYmd({
+        sourceName: "shopify",
+        fulfillmentStage: "delivery_complete",
+        deliveryCompleteAt,
+        createdAt,
+      }),
+    ).toBe("2026-11-05");
+  });
+
+  it("still counts after stage moves to invoice_complete", () => {
+    expect(
+      resolveInsightsDeliveredYmd({
+        sourceName: "shopify",
+        fulfillmentStage: "invoice_complete",
+        deliveryCompleteAt,
+        createdAt,
+      }),
+    ).toBe("2026-11-05");
+  });
+
+  it("skips dispatched orders with no deliveryCompleteAt", () => {
+    expect(
+      resolveInsightsDeliveredYmd({
+        sourceName: "shopify",
+        fulfillmentStage: "dispatched",
+        deliveryCompleteAt: null,
+        createdAt,
+      }),
+    ).toBeNull();
+  });
+
+  it("skips bill-done-early (invoice_complete, no delivery)", () => {
+    expect(
+      resolveInsightsDeliveredYmd({
+        sourceName: "shopify",
+        fulfillmentStage: "invoice_complete",
+        deliveryCompleteAt: null,
+        createdAt,
+      }),
+    ).toBeNull();
+  });
+
+  it("dates POS by posting_date, not sync-time deliveryCompleteAt", () => {
+    expect(
+      resolveInsightsDeliveredYmd({
+        sourceName: "erpnext-pos",
+        fulfillmentStage: "invoice_complete",
+        deliveryCompleteAt: new Date("2026-12-01T12:00:00.000+05:30"),
+        createdAt,
+        rawPayload: { posting_date: "2026-11-01" },
+      }),
+    ).toBe("2026-11-01");
+  });
+
+  it("falls back to POS created day when posting_date missing", () => {
+    expect(
+      resolveInsightsDeliveredYmd({
+        sourceName: "pos",
+        fulfillmentStage: "invoice_complete",
+        deliveryCompleteAt: new Date("2026-12-01T12:00:00.000+05:30"),
+        createdAt,
+      }),
+    ).toBe("2026-11-01");
   });
 });

@@ -129,6 +129,42 @@ function isReturned(stage: string | null): boolean {
   return s === "returned" || s === "returned_to_store";
 }
 
+function postingDateFromRawPayload(rawPayload: unknown): string | null {
+  if (!rawPayload || typeof rawPayload !== "object" || Array.isArray(rawPayload)) {
+    return null;
+  }
+  const value = (rawPayload as Record<string, unknown>).posting_date;
+  if (typeof value !== "string") return null;
+  const ymd = value.trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? ymd : null;
+}
+
+/**
+ * Delivery day for the "Delivery completed only" toggle.
+ * Non-POS: deliveryCompleteAt while stage is delivery_complete or invoice_complete
+ * (invoice_complete still counts — stage moves on after delivery).
+ * POS: sale day (ERP posting_date, else created day) — counter sales are delivered on sale day.
+ */
+export function resolveInsightsDeliveredYmd(order: {
+  sourceName: string | null;
+  fulfillmentStage: string | null;
+  deliveryCompleteAt: Date | null;
+  createdAt: Date;
+  rawPayload?: unknown;
+}): string | null {
+  if (isPosOrderSource(order.sourceName)) {
+    return postingDateFromRawPayload(order.rawPayload) ?? formatAppIsoDate(order.createdAt);
+  }
+  const stage = normalize(order.fulfillmentStage);
+  if (
+    (stage === "delivery_complete" || stage === "invoice_complete") &&
+    order.deliveryCompleteAt
+  ) {
+    return formatAppIsoDate(order.deliveryCompleteAt);
+  }
+  return null;
+}
+
 export async function fetchMerchantSalesInsights(
   companyId: string,
   merchantUserId: string,
@@ -211,23 +247,22 @@ export async function fetchMerchantSalesInsights(
       !isReturned(order.fulfillmentStage) &&
       (order.cancelledAt != null || normalize(order.financialStatus) === "voided");
 
-    let deliveredAt: Date | null = null;
-    if (eligible && !isCancelled) {
-      if (isPosOrderSource(order.sourceName)) {
-        deliveredAt = order.deliveryCompleteAt ?? order.createdAt;
-      } else if (
-        normalize(order.fulfillmentStage) === "delivery_complete" &&
-        order.deliveryCompleteAt
-      ) {
-        deliveredAt = order.deliveryCompleteAt;
-      }
-    }
+    const deliveredYmd =
+      eligible && !isCancelled
+        ? resolveInsightsDeliveredYmd({
+            sourceName: order.sourceName,
+            fulfillmentStage: order.fulfillmentStage,
+            deliveryCompleteAt: order.deliveryCompleteAt,
+            createdAt: order.createdAt,
+            rawPayload: order.rawPayload,
+          })
+        : null;
 
     rows.push({
       amount: salesAmountExcludingShipping(order) ?? 0,
       createdYmd: formatAppIsoDate(order.createdAt),
       eligible,
-      deliveredYmd: deliveredAt ? formatAppIsoDate(deliveredAt) : null,
+      deliveredYmd,
       cancelledYmd: isCancelled
         ? formatAppIsoDate(order.cancelledAt ?? order.updatedAt)
         : null,
