@@ -7,6 +7,7 @@ import { computeTotalOrderQtyForSkus } from "@/lib/osf/supplier-orders-reorder";
 import { allocateByRopCoverage } from "@/lib/store-allocation/allocate";
 import { requireStoreAllocationAccess } from "@/lib/store-allocation/auth";
 import { filterStoreAllocationColumns } from "@/lib/store-allocation/osf-columns";
+import { cosmeticsRopReferences } from "@/lib/store-allocation/shop-rop";
 import { salesByOsfColumnLast90d } from "@/lib/store-allocation/location-sales";
 import { prisma } from "@/lib/prisma";
 import { storeAllocationPlanQuerySchema } from "@/lib/validation/store-allocation";
@@ -49,7 +50,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "SKU not found" }, { status: 404 });
   }
 
-  const columns = filterStoreAllocationColumns(await resolveOsfColumns(auth.companyId));
+  const allColumns = await resolveOsfColumns(auth.companyId);
+  const columns = filterStoreAllocationColumns(allColumns);
 
   const [qtyMap, ropRows, salesMap] = await Promise.all([
     computeTotalOrderQtyForSkus(auth.companyId, [sku]),
@@ -60,6 +62,7 @@ export async function GET(request: NextRequest) {
   ]);
 
   const ropByKey = new Map(ropRows.map((r) => [r.columnKey, r.ropQty]));
+  const mainRopReferences = cosmeticsRopReferences(allColumns, ropByKey);
 
   let erpAvailable = true;
   const binMap = new Map<string, number>();
@@ -93,7 +96,8 @@ export async function GET(request: NextRequest) {
   }
 
   const allocateInputs = columns.map((col) => {
-    const locationRop = ropByKey.get(col.key);
+    const ropReferences = col.key === "cosmetics_lk" ? mainRopReferences : [];
+    const locationRop = ropReferences.length ? ropReferences.reduce((sum, ref) => sum + ref.rop, 0) : ropByKey.get(col.key);
     const rop = locationRop != null && Number.isFinite(locationRop) ? locationRop : 0;
     const stockRaw = stockForColumn(binMap, col.warehouses, sku);
     const stock = stockRaw != null && Number.isFinite(stockRaw) ? stockRaw : 0;
@@ -106,6 +110,7 @@ export async function GET(request: NextRequest) {
       erpCompany: col.erpCompany,
       warehouses: col.warehouses,
       locationRop: rop,
+      ropReferences,
       stock,
       need,
       sales90d,

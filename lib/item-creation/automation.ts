@@ -12,7 +12,7 @@ import { isItemCreationTaxStatus } from "@/lib/item-creation/helpers";
 import { fetchBinActualQty, getAllOsfErpInstances, stockForColumn, type OsfErpCredentials, type OsfErpInstance } from "@/lib/osf/erp-stock";
 import { resolveOsfColumns } from "@/lib/osf/column-config";
 import { resolveTransferItemIdentity } from "@/lib/material-transfer/erp";
-import { filterStoreAllocationColumns } from "@/lib/store-allocation/osf-columns";
+import { assertNoShopReceiptWarehouses, filterStoreAllocationColumns } from "@/lib/store-allocation/osf-columns";
 import { normalizeSkuKey } from "@/lib/product-items/erp-priority-sync";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
@@ -1431,6 +1431,7 @@ export async function createStoreAllocationPurchaseReceipts(
   const supplier = input.supplier?.trim();
   if (!supplier) throw new Error("Supplier is required");
   if (!Array.isArray(input.items) || input.items.length === 0) throw new Error("At least one allocation is required");
+  assertNoShopReceiptWarehouses(input.items.map((item) => item.warehouse ?? ""));
 
   const instances = await getAllOsfErpInstances(companyId(context));
   const instanceById = new Map(instances.map((instance) => [instance.id, instance]));
@@ -1533,6 +1534,8 @@ export async function retryStoreAllocationPurchaseReceipt(context: UserContext, 
   const company = companyId(context);
   const record = await prisma.storeAllocationPurchaseReceipt.findFirst({ where: { id, companyId: company } });
   if (!record || record.status !== "FAILED") throw new Error("Failed Purchase Receipt not found");
+  const receiptItems = Array.isArray(record.items) ? record.items as Array<{ warehouse?: string }> : [];
+  assertNoShopReceiptWarehouses([record.warehouse, ...receiptItems.map((item) => item.warehouse ?? "")]);
   const locked = await prisma.storeAllocationPurchaseReceipt.updateMany({
     where: { id, companyId: company, status: "FAILED" },
     data: { status: "CREATING", error: null },

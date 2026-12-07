@@ -152,7 +152,7 @@ export function AppSidebar({
     hasSidebarPermission("purchasing.market_prices.read") ||
     hasSidebarPermission("purchasing.market_prices.manage");
   const canViewGrn = hasSidebarPermission("purchasing.grn.read");
-  const canViewGrnStorage = !isVaultOsDeployment() && [
+  const canViewGrnStorage = [
     "purchasing.grn_storage.read", "purchasing.grn_storage.read_all", "purchasing.grn_storage.manage",
   ].some(hasSidebarPermission);
   const canAdminNewItemRequests = hasSidebarPermission("new_item_requests.admin");

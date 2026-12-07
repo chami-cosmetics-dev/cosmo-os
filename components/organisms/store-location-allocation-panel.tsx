@@ -24,6 +24,7 @@ import {
   clampWalkthroughIndex,
 } from "@/lib/store-allocation/walkthrough";
 import { allocateByRopCoverage } from "@/lib/store-allocation/allocate";
+import { referenceAllocation } from "@/lib/store-allocation/shop-rop";
 
 type LookupItem = {
   sku: string;
@@ -996,7 +997,9 @@ export function StoreLocationAllocationPanel({ vaultOs = false }: { vaultOs?: bo
                             <tr key={row.id} className="border-b last:border-0">
                               <td className="px-2 py-2 text-muted-foreground">{company}</td>
                               <td className="px-2 py-2 font-medium">{item.sku}<div className="text-xs text-muted-foreground">{item.description}</div></td>
-                              <td className="px-2 py-2 text-xs text-muted-foreground">Barcode: {item.barcode || "-"}<br />ROP: {location.locationRop}<br />Stock: {location.stock}</td>
+                              <td className="px-2 py-2 text-xs text-muted-foreground">Barcode: {item.barcode || "-"}<br />ROP: {location.locationRop}<br />Stock: {location.stock}
+                                {!!location.ropReferences?.length && <div className="mt-2 space-y-1 border-t pt-2"><p>Reference breakdown — all quantities received at main warehouse</p>{referenceAllocation(location.ropReferences, location.qty, location.stock).map((ref) => <p key={ref.key}>{ref.label}: ROP {ref.rop} · Allocated {ref.qty}</p>)}</div>}
+                              </td>
                               <td className="px-2 py-2">
                                 <div className="flex items-center gap-2">
                                   <select
@@ -1189,6 +1192,11 @@ export function StoreLocationAllocationPanel({ vaultOs = false }: { vaultOs?: bo
                           {!sumOk && ` (${Math.abs(allocatedSum - takeSafe)} ${allocatedSum > takeSafe ? "over" : "under"} total qty)`}
                         </p>
                       )}
+                      {item.locations.filter((location) => location.ropReferences && location.ropReferences.length > 1).map((location) => <div key={location.columnKey} className="w-full rounded-md border p-3 text-sm">
+                        <p className="font-medium">{location.label}: ROP {location.locationRop} · Allocated {location.qty}</p>
+                        <p className="text-xs text-muted-foreground">Shop references only. The full purchase receipt quantity goes to the main warehouse.</p>
+                        {referenceAllocation(location.ropReferences!, location.qty, location.stock).map((ref) => <p key={ref.key} className="text-xs text-muted-foreground">{ref.label}: ROP {ref.rop} · Allocated {ref.qty}</p>)}
+                      </div>)}
                     </div>
                   )}
                 </div>

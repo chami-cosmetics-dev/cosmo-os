@@ -18,27 +18,42 @@ export type AllocateLocationResult = {
 /** Split by positive ROP gaps; outlets share equally and online fills by priority. */
 export function allocateByRopCoverage(takeQty: number, locations: Array<{ key: string; rop: number; stock: number; priority?: number; warehouseType?: string | null }>): AllocateLocationResult[] {
   const rows = locations.map((row) => ({ ...row, gap: Math.max(0, row.rop - row.stock), qty: 0 }));
-  const online = rows.filter((row) => row.warehouseType === "ONLINE" && row.priority != null).sort((a, b) => a.priority! - b.priority! || a.key.localeCompare(b.key));
+  const online = rows.filter((row) => row.warehouseType === "ONLINE").sort((a, b) => (a.priority ?? Number.MAX_SAFE_INTEGER) - (b.priority ?? Number.MAX_SAFE_INTEGER) || a.key.localeCompare(b.key));
   const outlets = rows.filter((row) => row.warehouseType === "OUTLET");
   const onlineGap = online.reduce((sum, row) => sum + row.gap, 0);
   const outletGap = outlets.reduce((sum, row) => sum + row.gap, 0);
   const totalGap = onlineGap + outletGap;
   const total = Number.isFinite(takeQty) ? Math.max(0, Math.floor(takeQty)) : 0;
-  if (totalGap > 0) {
-    // Round the group share once, preserving the total quantity.
-    let onlineQty = Math.round(total * onlineGap / totalGap);
-    const outletQty = total - onlineQty;
-    if (outlets.length) {
-      const each = Math.floor(outletQty / outlets.length);
-      const extra = outletQty % outlets.length;
-      [...outlets].sort((a, b) => a.stock - b.stock || a.key.localeCompare(b.key)).forEach((row, index) => {
-        row.qty = each + (index < extra ? 1 : 0);
-      });
-    }
-    for (const row of online) {
-      row.qty = Math.min(onlineQty, Math.ceil(row.gap));
-      onlineQty -= row.qty;
-    }
+  const gapQty = Math.min(total, Math.ceil(totalGap));
+  const onlineGapQty = totalGap > 0 ? Math.round(gapQty * onlineGap / totalGap) : 0;
+  const outletGapQty = gapQty - onlineGapQty;
+  const surplus = total - gapQty;
+  const onlineSurplus = online.length && outlets.length ? Math.ceil(surplus / 2) : online.length ? surplus : 0;
+  const outletSurplus = surplus - onlineSurplus;
+  let onlineQty = onlineGapQty;
+  for (const row of online) {
+    row.qty = Math.min(onlineQty, Math.ceil(row.gap));
+    onlineQty -= row.qty;
+  }
+  if (online.length) {
+    const onlineExtra = onlineQty + onlineSurplus;
+    const each = Math.floor(onlineExtra / online.length);
+    const remainder = onlineExtra % online.length;
+    online.forEach((row, index) => { row.qty += each + (index < remainder ? 1 : 0); });
+  }
+  const outletQty = outletGapQty + outletSurplus;
+  if (outlets.length) {
+    const each = Math.floor(outletQty / outlets.length);
+    const extra = outletQty % outlets.length;
+    [...outlets].sort((a, b) => a.stock - b.stock || a.key.localeCompare(b.key)).forEach((row, index) => {
+      row.qty = each + (index < extra ? 1 : 0);
+    });
+  }
+  const unallocated = total - rows.reduce((sum, row) => sum + row.qty, 0);
+  if (unallocated > 0 && rows.length) {
+    const fallback = online.length ? online : [...outlets].sort((a, b) => a.stock - b.stock || a.key.localeCompare(b.key));
+    const targets = fallback.length ? fallback : rows;
+    for (let index = 0; index < unallocated; index++) targets[index % targets.length].qty++;
   }
   return rows.map(({ key, qty }) => ({ key, qty }));
 }

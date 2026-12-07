@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { getGrnStorageAccess, locationWhere } from "@/lib/grn-storage/access";
 import { deleteStoredFile, isStoredFileInFolder, storageFolder } from "@/lib/file-storage";
 import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { ensureIntercompanyStorageFolders } from "@/lib/grn-storage/intercompany";
 import { syncGrnStorageStockReturn } from "@/lib/grn-storage/sync-return";
 
@@ -170,7 +171,7 @@ export async function GET(request: NextRequest) {
   }, select: piSelect }) : null;
   const pi = livePi || backfillPi;
   const grn = livePi?.purchaseReceipt;
-  const canConfirm = Boolean(grn?.handoverReceivedAt && grn.valuedAt && !grn.valuationConfirmedAt &&
+  const canConfirm = Boolean(!isVaultOsDeployment() && grn?.handoverReceivedAt && grn.valuedAt && !grn.valuationConfirmedAt &&
     !grn.receivedAt && grn.requiresValuationConfirmation &&
     hasPermission(await getCurrentUserContext(), "purchasing.grn.mark_valued"));
   return NextResponse.json({ parent, breadcrumbs, folders: folders.map((folder) => {
