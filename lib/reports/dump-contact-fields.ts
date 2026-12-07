@@ -16,7 +16,7 @@ import {
 } from "@/lib/reports/order-dump"
 import { formatIsoDate } from "@/lib/reports/csv"
 
-function phoneLookupKeys(raw: string | null | undefined): string[] {
+export function dumpPhoneKeys(raw: string | null | undefined): string[] {
   const trimmed = (raw ?? "").trim()
   if (!trimmed) return []
   const keys = new Set<string>()
@@ -102,7 +102,7 @@ export async function loadDumpContactFieldsByPhones(
       ...contact.phones.map((row) => row.phoneNumber),
     ]
     for (const raw of linkPhones) {
-      for (const key of phoneLookupKeys(raw)) {
+      for (const key of dumpPhoneKeys(raw)) {
         out.set(key, mergeDumpContactFields(out.get(key), fields))
       }
     }
@@ -111,7 +111,7 @@ export async function loadDumpContactFieldsByPhones(
   // Overlay Order/Adapt-derived stamps so dump rows are not blank when Contact Master
   // never received lastPurchaseAt (or the phone has no contact row yet).
   for (const phone of phones) {
-    const keys = phoneLookupKeys(phone)
+    const keys = dumpPhoneKeys(phone)
     if (keys.length === 0) continue
 
     const best = lastPurchaseAtForCheckoutPhones(lastByPhone, [phone])
@@ -135,9 +135,40 @@ export function dumpContactFieldsForPhone(
   byPhone: Map<string, DumpContactCsvFields>,
   phone: string | null | undefined,
 ): DumpContactCsvFields {
-  for (const key of phoneLookupKeys(phone)) {
+  for (const key of dumpPhoneKeys(phone)) {
     const hit = byPhone.get(key)
     if (hit) return hit
   }
   return { ...EMPTY_DUMP_CONTACT_CSV_FIELDS }
+}
+
+/**
+ * Allocated merchant for every contact phone, read directly: bulk allocation
+ * does not bump ContactMaster.updatedAt, so changes cannot be detected.
+ */
+export async function loadDumpAllocatedMerchants(
+  companyId: string,
+  aliasToRoster?: Map<string, AllocatedMerchantRosterMatch> | null,
+): Promise<Map<string, string>> {
+  const contacts = await prisma.contactMaster.findMany({
+    where: { companyId, assignedMerchant: { not: null } },
+    select: {
+      phoneNumber: true,
+      lastPurchaseAt: true,
+      purchaseLastOrderAt: true,
+      assignedMerchant: true,
+      phones: { select: { phoneNumber: true } },
+    },
+  })
+  const out = new Map<string, string>()
+  for (const contact of contacts) {
+    const { allocatedMerchant } = formatDumpContactCsvFields(contact, aliasToRoster)
+    if (!allocatedMerchant) continue
+    for (const raw of [contact.phoneNumber, ...contact.phones.map((row) => row.phoneNumber)]) {
+      for (const key of dumpPhoneKeys(raw)) {
+        if (!out.has(key)) out.set(key, allocatedMerchant)
+      }
+    }
+  }
+  return out
 }

@@ -37,6 +37,7 @@
   },
   "dependencies": {
     "@auth0/nextjs-auth0": "^4.15.0",
+    "@aws-sdk/client-s3": "^3.1185.0",
     "@prisma/client": "^6.19.2",
     "@vercel/blob": "^2.4.0",
     "archiver": "^5.3.2",
