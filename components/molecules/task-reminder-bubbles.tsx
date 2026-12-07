@@ -73,7 +73,7 @@ const CATEGORY_LABELS: Record<string, string> = {
   item_creation: "Item creation workflow",
   grn_storage_cleanup: "GRN Storage cleanup",
   shop_to_main: "Shop returns",
-  citypak_delivery_failed: "City Pack Delivery Failed",
+  citypak_delivery_failed: "City Pack Overdue (5+ days)",
   discontinued_pending: "Discontinued items pending",
   discontinued_shopify_draft: "Discontinued items to draft on Shopify",
   call_follow_up_mail_failed: "Call Follow-up Mails failed",
@@ -95,7 +95,7 @@ const CATEGORY_NODE_LABELS: Record<string, string> = {
   stock_request_restocked: "Back in stock",
   item_creation: "Item creation",
   shop_to_main: "Shop returns",
-  citypak_delivery_failed: "City Pack failed",
+  citypak_delivery_failed: "City Pack overdue",
   discontinued_pending: "Discontinued pending",
   discontinued_shopify_draft: "Shopify draft",
   call_follow_up_mail_failed: "Follow-up mail failed",
@@ -343,6 +343,10 @@ function ReminderListPanel({
 }) {
   const overdueCount = totalCount ?? items.length;
   const listCapped = totalCount != null && totalCount > items.length;
+  const slaLabel =
+    title === CATEGORY_LABELS.citypak_delivery_failed
+      ? "5 days"
+      : `${TASK_REMINDER_SLA_HOURS}h+`;
 
   return (
     <ReminderPanelShell
@@ -350,7 +354,7 @@ function ReminderListPanel({
       subtitle={
         <>
           <span className="text-red-400">{overdueCount}</span> overdue
-          {listCapped ? <> · showing {items.length}</> : null} · SLA {TASK_REMINDER_SLA_HOURS}h+
+          {listCapped ? <> · showing {items.length}</> : null} · SLA {slaLabel}
         </>
       }
       onClose={onClose}
@@ -383,7 +387,7 @@ function ReminderListPanel({
       <ul className="max-h-[min(24rem,55vh)] space-y-2 overflow-y-auto px-3 py-3">
         {items.length === 0 ? (
           <li className="rounded-md border border-dashed border-cyan-500/25 bg-slate-950/30 px-4 py-8 text-center text-sm text-cyan-200/70">
-            No overdue tasks in this queue ({TASK_REMINDER_SLA_HOURS}h+ SLA).
+            No overdue tasks in this queue ({slaLabel} SLA).
           </li>
         ) : (
           items.map((item) => (

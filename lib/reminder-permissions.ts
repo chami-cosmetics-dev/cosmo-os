@@ -98,7 +98,7 @@ const REMINDER_BUBBLE_LABELS: Record<ReminderBubbleCategory, string> = {
   purchasing_rop_threshold: "Purchasing ROP threshold",
   stock_request_restocked: "Wishlist items back in stock",
   item_creation: "Item creation workflow",
-  citypak_delivery_failed: "City Pack Delivery Failed",
+  citypak_delivery_failed: "City Pack Overdue (5+ days)",
   discontinued_pending: "Discontinued Items pending (+ bell notification)",
   discontinued_shopify_draft: "Discontinued Items for Shopify draft (+ bell notification)",
   grn_storage_cleanup: "GRN Storage cleanup",
