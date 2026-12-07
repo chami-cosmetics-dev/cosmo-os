@@ -11,6 +11,7 @@ type ReportSettings = Record<string, unknown>;
 
 export function mergeSalesReportSettings(saved?: ReportSettings) {
   const settings = JSON.parse(JSON.stringify(SALES_REPORT_DEFAULTS)) as ReportSettings;
+  settings.workingDays = [];
   if (!saved || typeof saved !== "object") return settings;
   const source = saved.maps ? { ...saved, ...(saved.maps as ReportSettings), ...(saved.options as ReportSettings) } : saved;
   for (const key of Object.keys(settings)) if (source[key] !== undefined) settings[key] = source[key];
@@ -21,7 +22,7 @@ export function salesReportSettingsForClient(settings: ReportSettings) {
   return {
     rows: settings.rows,
     saleAllocations: settings.saleAllocations,
-    maps: { ship: settings.ship, mer: settings.mer, special: settings.special, email: settings.email, override: settings.override, vatTo: settings.vatTo, noVatCoupons: settings.noVatCoupons, poya: settings.poya, outletWarehouses: settings.outletWarehouses },
+    maps: { ship: settings.ship, mer: settings.mer, special: settings.special, email: settings.email, override: settings.override, vatTo: settings.vatTo, noVatCoupons: settings.noVatCoupons, workingDays: settings.workingDays, outletWarehouses: settings.outletWarehouses },
     options: { shopifyDefault: settings.shopifyDefault, staffKeyword: settings.staffKeyword, vatLocation: settings.vatLocation, palmersBrand: settings.palmersBrand, excludeStatus: settings.excludeStatus },
   };
 }

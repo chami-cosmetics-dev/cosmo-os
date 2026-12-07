@@ -18,12 +18,23 @@ export function validateSalesReportConfig(settings: Record<string, unknown>): st
     const identity = `${outlet.toLowerCase()}|${name.toLowerCase()}`;
     if (names.has(identity)) return "A merchant appears twice under the same outlet";
     names.add(identity);
-    for (const field of ["showroomTarget", "onlineTarget"]) {
+    for (const field of ["showroomTarget", "onlineTarget", "vatTarget", "palmersTarget"]) {
       const value = row[field];
       if (value != null && value !== "" && (!Number.isFinite(Number(value)) || Number(value) < 0)) return "Targets must be nonnegative numbers";
     }
   }
   const maps = settings.maps && typeof settings.maps === "object" && !Array.isArray(settings.maps) ? settings.maps as Record<string, unknown> : {};
+  const workingDays = maps.workingDays ?? settings.workingDays ?? [];
+  if (!Array.isArray(workingDays)) return "Invalid outlet working days";
+  const dayKeys = new Set<string>();
+  for (const item of workingDays) {
+    if (!Array.isArray(item)) return "Invalid outlet working days row";
+    const [outlet, total, completed] = item;
+    if (!String(outlet ?? '').trim() || total === '' || completed === '' || total == null || completed == null || !Number.isFinite(Number(total)) || !Number.isFinite(Number(completed)) || Number(total) <= 0 || Number(total) > 31 || Number(completed) < 0 || Number(completed) > Number(total)) return "Enter an outlet, total working days (1–31), and completed days between zero and the total";
+    const identity = String(outlet).trim().toLowerCase();
+    if (dayKeys.has(identity)) return "Duplicate working days for an outlet";
+    dayKeys.add(identity);
+  }
   const warehouses = Array.isArray(maps.outletWarehouses) ? maps.outletWarehouses as unknown[][] : [];
   for (const item of rows as Array<Record<string, unknown>>) {
     const outlet = String(item.outlet).trim();
@@ -35,10 +46,11 @@ export function validateSalesReportConfig(settings: Record<string, unknown>): st
     for (const item of allocations) {
       if (!item || typeof item !== "object" || Array.isArray(item)) return "Invalid sale allocation";
       const allocation = item as Record<string, unknown>;
+      if (allocation.scope !== undefined && !["normal", "vatPalmers", "all"].includes(String(allocation.scope))) return "Invalid allocation sales selection";
       const from = String(allocation.from ?? "").trim(), to = String(allocation.to ?? "").trim();
       const fromDate = String(allocation.fromDate ?? ""), toDate = String(allocation.toDate ?? "");
-      const percent = Number(allocation.percent ?? 100);
-      if (!from || !to || from.toLowerCase() === to.toLowerCase() || !/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate) || fromDate > toDate || !Number.isFinite(percent) || percent <= 0 || percent > 100) return "Each sale allocation needs two different merchants, a valid date range, and a percentage from 1 to 100";
+      const percent = Number(allocation.mode === "amount" ? allocation.amount : allocation.percent ?? 100);
+      if (!from || !to || from.toLowerCase() === to.toLowerCase() || !/^\d{4}-\d{2}-\d{2}$/.test(fromDate) || !/^\d{4}-\d{2}-\d{2}$/.test(toDate) || fromDate > toDate || !Number.isFinite(percent) || percent <= 0 || (allocation.mode !== "amount" && percent > 100)) return "Each sale allocation needs two different merchants, a valid date range, and a positive amount or percentage from 1 to 100";
     }
   }
   return null;

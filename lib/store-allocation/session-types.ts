@@ -10,6 +10,7 @@ export type SessionLocationQty = {
   erpCompany?: string | null;
   warehouses: string[];
   locationRop: number;
+  ropReferences?: Array<{ key: string; label: string; rop: number }>;
   stock: number;
   need: number;
   sales90d: number;

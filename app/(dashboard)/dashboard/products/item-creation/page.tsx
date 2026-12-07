@@ -58,7 +58,7 @@ export default async function ItemCreationPage() {
     stores: canUseItemCreation(context, ITEM_CREATION_PERMISSIONS.stores),
   };
 
-  const initialFilters = getCurrentMonthFilters();
+  const initialFilters = { createdFrom: "", createdTo: "" };
   const initialItems = await listItemRequests(context, initialFilters);
 
   return (

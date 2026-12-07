@@ -26,12 +26,14 @@ function targetValue(cell: ExcelJS.Cell, label: string) {
 function targetTemplate(rows: Array<Record<string, unknown>>) {
   const workbook = new ExcelJS.Workbook();
   const sheet = workbook.addWorksheet("Targets & VAT");
-  sheet.columns = [{ header: "Outlet", key: "outlet", width: 24 }, { header: "Merchant", key: "merchant", width: 30 }, { header: "Showroom Target", key: "showroom", width: 20 }, { header: "Online Target", key: "online", width: 20 }];
+  sheet.columns = [{ header: "Outlet", key: "outlet", width: 24 }, { header: "Merchant", key: "merchant", width: 30 }, { header: "Showroom Target", key: "showroom", width: 20 }, { header: "Online Target", key: "online", width: 20 }, { header: "VAT Target", key: "vat", width: 20 }, { header: "Palmers Target", key: "palmers", width: 20 }];
   sheet.getRow(1).font = { bold: true, color: { argb: "FFFFFFFF" } };
   sheet.getRow(1).fill = { type: "pattern", pattern: "solid", fgColor: { argb: "FF1E3A5F" } };
-  for (const row of rows) sheet.addRow({ outlet: String(row.outlet ?? ""), merchant: String(row.name ?? ""), showroom: row.showroomTarget == null ? null : Number(row.showroomTarget), online: row.onlineTarget == null ? null : Number(row.onlineTarget) });
+  for (const row of rows) sheet.addRow({ outlet: String(row.outlet ?? ""), merchant: String(row.name ?? ""), showroom: row.showroomTarget == null ? null : Number(row.showroomTarget), online: row.onlineTarget == null ? null : Number(row.onlineTarget), vat: row.vatTarget == null ? null : Number(row.vatTarget), palmers: row.palmersTarget == null ? null : Number(row.palmersTarget) });
   sheet.getColumn("showroom").numFmt = "#,##0.00";
   sheet.getColumn("online").numFmt = "#,##0.00";
+  sheet.getColumn("vat").numFmt = "#,##0.00";
+  sheet.getColumn("palmers").numFmt = "#,##0.00";
   sheet.views = [{ state: "frozen", ySplit: 1 }];
   return workbook;
 }
@@ -81,12 +83,12 @@ export async function POST(request: NextRequest) {
     if (!sheet) throw new Error("The workbook has no worksheet");
     const headings = new Map<string, number>();
     sheet.getRow(1).eachCell((cell, column) => headings.set(cell.text.trim().toLowerCase(), column));
-    const outletColumn = headings.get("outlet"), merchantColumn = headings.get("merchant"), showroomColumn = headings.get("showroom target"), onlineColumn = headings.get("online target");
+    const outletColumn = headings.get("outlet"), merchantColumn = headings.get("merchant"), showroomColumn = headings.get("showroom target"), onlineColumn = headings.get("online target"), vatColumn = headings.get("vat target"), palmersColumn = headings.get("palmers target");
     if (!outletColumn || !merchantColumn || !showroomColumn || !onlineColumn) throw new Error("Use the downloaded template with Outlet, Merchant, Showroom Target, and Online Target columns");
     const settings = mergeSalesReportSettings(await loadSalesReportConfig(auth.companyId!));
     const rows = settings.rows as Array<Record<string, unknown>>;
     const configured = new Map(rows.map((row, index) => [`${String(row.outlet ?? "").trim().toLowerCase()}|${String(row.name ?? "").trim().toLowerCase()}`, index]));
-    const changes = new Map<number, { showroomTarget: number | null; onlineTarget: number | null }>();
+    const changes = new Map<number, { showroomTarget: number | null; onlineTarget: number | null; vatTarget?: number | null; palmersTarget?: number | null }>();
     for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber++) {
       const row = sheet.getRow(rowNumber);
       const outlet = text(row.getCell(outletColumn).value), merchant = text(row.getCell(merchantColumn).value);
@@ -97,9 +99,13 @@ export async function POST(request: NextRequest) {
       if (changes.has(index)) throw new Error(`Row ${rowNumber}: ${outlet} / ${merchant} appears more than once`);
       const showroom = targetValue(row.getCell(showroomColumn), `Row ${rowNumber} Showroom Target`);
       const online = targetValue(row.getCell(onlineColumn), `Row ${rowNumber} Online Target`);
+      const vat = vatColumn ? targetValue(row.getCell(vatColumn), `Row ${rowNumber} VAT Target`) : null;
+      const palmers = palmersColumn ? targetValue(row.getCell(palmersColumn), `Row ${rowNumber} Palmers Target`) : null;
       if ("error" in showroom) throw new Error(showroom.error);
       if ("error" in online) throw new Error(online.error);
-      changes.set(index, { showroomTarget: showroom.value, onlineTarget: online.value });
+      if (vat && "error" in vat) throw new Error(vat.error);
+      if (palmers && "error" in palmers) throw new Error(palmers.error);
+      changes.set(index, { showroomTarget: showroom.value, onlineTarget: online.value, ...(vat ? { vatTarget: vat.value } : {}), ...(palmers ? { palmersTarget: palmers.value } : {}) });
     }
     if (!changes.size) throw new Error("No target rows were found in the template");
     const next = { ...settings, rows: rows.map((row, index) => changes.has(index) ? { ...row, ...changes.get(index) } : row) };
