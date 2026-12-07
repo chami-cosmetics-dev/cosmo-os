@@ -285,11 +285,30 @@ function fifo(account: ClearingAccount, balance: TrialBalance, ledger: LedgerRow
   if (openingDebit > 0) queue.push({ source: null, originalCents: openingDebit, remainingCents: openingDebit, clearedCents: 0, unattributedOpeningBalance: true, allocations: [] });
   let unmatchedCreditsCents = openingCredit;
   const generalLedger: ClearingAccountTransaction[] = [];
+  const pendingCredits: Array<{ source: LedgerRow | null; remainingCents: number; ledgerIndex: number | null }> = [];
+  if (openingCredit > 0) pendingCredits.push({ source: null, remainingCents: openingCredit, ledgerIndex: null });
 
   for (const row of ledger) {
     const debitCents = cents(row.debit);
     const creditCents = cents(row.credit);
-    if (debitCents > 0) queue.push({ source: row, originalCents: debitCents, remainingCents: debitCents, clearedCents: 0, unattributedOpeningBalance: false, allocations: [] });
+    if (debitCents > 0) {
+      const entry: FifoQueueEntry = { source: row, originalCents: debitCents, remainingCents: debitCents, clearedCents: 0, unattributedOpeningBalance: false, allocations: [] };
+      while (entry.remainingCents > 0 && pendingCredits.length > 0) {
+        const credit = pendingCredits[0]!;
+        const amount = Math.min(entry.remainingCents, credit.remainingCents);
+        entry.remainingCents -= amount;
+        entry.clearedCents += amount;
+        credit.remainingCents -= amount;
+        unmatchedCreditsCents -= amount;
+        entry.allocations.push({ glEntryId: credit.source?.glEntryId ?? null, postingDate: credit.source?.postingDate ?? null, voucherType: credit.source?.voucherType ?? "Opening Credit", voucherNumber: credit.source?.voucherNumber ?? null, amount: money(amount) });
+        if (credit.ledgerIndex != null) {
+          generalLedger[credit.ledgerIndex]!.allocatedAmount += money(amount);
+          generalLedger[credit.ledgerIndex]!.unmatchedCredit -= money(amount);
+        }
+        if (credit.remainingCents <= 0) pendingCredits.shift();
+      }
+      if (entry.remainingCents > 0) queue.push(entry);
+    }
     let creditRemaining = creditCents;
     let allocatedCents = 0;
     while (creditRemaining > 0 && queue.length > 0) {
@@ -303,6 +322,7 @@ function fifo(account: ClearingAccount, balance: TrialBalance, ledger: LedgerRow
       if (first.remainingCents <= 0) queue.shift();
     }
     unmatchedCreditsCents += creditRemaining;
+    if (creditRemaining > 0) pendingCredits.push({ source: row, remainingCents: creditRemaining, ledgerIndex: generalLedger.length });
     generalLedger.push({
       ...row,
       direction: debitCents > 0 && creditCents > 0 ? "BOTH" : debitCents > 0 ? "IN" : "OUT",
