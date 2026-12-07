@@ -719,8 +719,31 @@ export async function GET(request: NextRequest) {
     }))
     .filter((row) => row.key.length > 0);
 
+  const cancelledSsrNames = [...new Set([...cancelledStockReturns, ...cancelledBackfillStockReturns].map((row) => row.name))];
+  const [liveSsrSuccessors, backfillSsrSuccessors] = cancelledSsrNames.length > 0
+    ? await Promise.all([
+        prisma.grnSupplierStockReturn.findMany({
+          where: { ...companyScope, deletedAt: null, amendedFrom: { in: cancelledSsrNames } },
+          select: { companyId: true, name: true, amendedFrom: true },
+        }),
+        prisma.grnBackfillSupplierStockReturn.findMany({
+          where: { ...companyScope, deletedAt: null, amendedFrom: { in: cancelledSsrNames } },
+          select: { companyId: true, name: true, amendedFrom: true },
+        }),
+      ])
+    : [[], []];
+  const amendedSsrSuccessors = new Map<string, string[]>();
+  for (const row of [...liveSsrSuccessors, ...backfillSsrSuccessors]) {
+    if (!row.amendedFrom) continue;
+    const key = `${row.companyId}:${row.amendedFrom}`;
+    const names = amendedSsrSuccessors.get(key) ?? [];
+    if (!names.includes(row.name)) names.push(row.name);
+    amendedSsrSuccessors.set(key, names);
+  }
+
   const serializeDeletedRecord = (
     row: {
+      companyId: string;
       name: string;
       supplier: string;
       supplierName: string | null;
@@ -736,6 +759,7 @@ export async function GET(request: NextRequest) {
   ) => ({
     documentType,
     name: row.name,
+    amendedTo: documentType === "SSR" ? amendedSsrSuccessors.get(`${row.companyId}:${row.name}`)?.join(", ") ?? null : null,
     companyName: companyResolver.displayName({
       documentName: row.name,
       rawCompany: erpCompanyFromPayload(row.rawPayload),
