@@ -1,4 +1,3 @@
-import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
 
@@ -9,7 +8,6 @@ export const GRN_STORAGE_MANAGE = "purchasing.grn_storage.manage";
 export async function getGrnStorageAccess(manage = false) {
   const context = await getCurrentUserContext();
   if (!context?.user?.companyId) return { ok: false as const, status: 401, error: "Not authenticated" };
-  if (isVaultOsDeployment()) return { ok: false as const, status: 404, error: "Not found" };
   const canManage = hasPermission(context, GRN_STORAGE_MANAGE);
   const canReadAll = canManage || hasPermission(context, GRN_STORAGE_READ_ALL);
   if (manage ? !canManage : !(canReadAll || hasPermission(context, GRN_STORAGE_READ))) {

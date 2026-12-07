@@ -915,6 +915,11 @@ export function ItemCreationPanel({
           <BrandAllocationPanel items={items} onRefresh={refreshRequests} />
         )}
 
+      {activeView !== "admin" && <form action={applyFilters} className="flex flex-wrap items-end gap-3 rounded-lg border bg-card p-4">
+        <label className="grid gap-1 text-xs font-medium text-muted-foreground">Created From<input name="createdFrom" type="date" defaultValue={filters.createdFrom ?? ""} className={inputClass} /></label>
+        <label className="grid gap-1 text-xs font-medium text-muted-foreground">Created To<input name="createdTo" type="date" defaultValue={filters.createdTo ?? ""} className={inputClass} /></label>
+        <button disabled={isPending} className={secondaryButtonClass}>Apply dates</button>
+      </form>}
       {(permissions.admin || permissions.adminViewer || permissions.manageAll) && activeView === "admin" && (
         <div className="space-y-4">
           {permissions.admin && <form action={submitCreate} className="rounded-lg border bg-card p-4">
