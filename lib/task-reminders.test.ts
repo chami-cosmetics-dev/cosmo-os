@@ -6,14 +6,12 @@ import {
   buildMerchantPaymentApprovalWhere,
   formatPlacedAge,
   hasReminderPermission,
-  isCitypakDeliveryFailedStatus,
   isTaskReminderOverdue,
-  mapCitypakDeliveryFailedReminder,
+  toCitypakOverdueOrder,
   mapMerchantDispatchPendingReminder,
   mapMerchantPaymentApprovalReminder,
   merchantOwnsCitypakDeliveryFailedOrder,
   merchantOwnsReminderOrder,
-  resolveCitypakDeliveryFailedSince,
   resolveDispatchReminderSince,
 } from "@/lib/task-reminders";
 import { TASK_REMINDER_SLA_MS } from "@/lib/task-reminder-sla";
@@ -239,14 +237,6 @@ describe("citypak delivery failed reminders", () => {
   const merchantB = "user-merchant-b";
   const sandali = "user-sandali";
 
-  it("accepts only attempt_failed status", () => {
-    expect(isCitypakDeliveryFailedStatus("attempt_failed")).toBe(true);
-    expect(isCitypakDeliveryFailedStatus("delivered")).toBe(false);
-    expect(isCitypakDeliveryFailedStatus("returned")).toBe(false);
-    expect(isCitypakDeliveryFailedStatus("in_transit")).toBe(false);
-    expect(isCitypakDeliveryFailedStatus(null)).toBe(false);
-  });
-
   it("scopes personal MER failures to owning merchant only", () => {
     const order = {
       assignedMerchantId: null,
@@ -278,59 +268,41 @@ describe("citypak delivery failed reminders", () => {
     ).toBe(false);
   });
 
-  it("maps reminder with waybill deep-link href", () => {
-    const reminder = mapCitypakDeliveryFailedReminder(
-      {
-        id: "wb-1",
-        waybillNo: "D17232326",
-        invoiceNumber: "60021512",
-        rawPayload: {
-          citypakStatus: "attempt_failed",
-          citypakStatusCheckedAt: "2026-11-26T12:00:00.000Z",
-        },
-        updatedAt: new Date("2026-11-26T12:00:00Z"),
-        order: {
-          id: "ord-1",
-          name: "60021512",
-          orderNumber: "60021512",
-          shopifyOrderId: null,
-        },
-      },
-      now,
-    );
-    expect(reminder).toMatchObject({
-      id: "citypak_delivery_failed:wb-1",
-      category: "citypak_delivery_failed",
-      orderId: "ord-1",
+  it("lists only open orders past the 5 calendar day window", () => {
+    // Colombo date of "today" is 2026-12-07.
+    const today = new Date("2026-12-07T04:00:00Z");
+    const waybill = (id: string, citypakStatus?: string) => ({
+      id,
+      waybillNo: "D17232326",
+      rawPayload: { citypakStatus },
+    });
+    const order = {
+      id: "ord-1",
+      name: "60021512",
+      orderNumber: "60021512",
+      shopifyOrderId: null,
+      dispatchedAt: new Date("2026-12-01T12:00:00Z"),
+      returns: [] as Array<{ createdAt: Date }>,
+      waybills: [waybill("wb-1", "attempt_failed")],
+    };
+
+    expect(toCitypakOverdueOrder(order, today)).toMatchObject({
+      daysSinceDispatch: 6,
       invoiceLabel: "60021512",
       href: "/dashboard/fulfillment/waybill-lookup?orderId=ord-1&waybillId=wb-1",
     });
-    expect(reminder?.body).toContain("D17232326");
+    // 2026-12-01T20:00Z is already 2 Dec in Colombo: day 5, still inside the window.
     expect(
-      mapCitypakDeliveryFailedReminder(
-        {
-          id: "wb-2",
-          waybillNo: "D1",
-          invoiceNumber: "1",
-          rawPayload: { citypakStatus: "delivered" },
-          order: {
-            id: "ord-2",
-            name: "1",
-            orderNumber: "1",
-            shopifyOrderId: null,
-          },
-        },
-        now,
-      ),
+      toCitypakOverdueOrder({ ...order, dispatchedAt: new Date("2026-12-01T20:00:00Z") }, today),
     ).toBeNull();
-  });
-
-  it("resolves waiting clock from citypakStatusCheckedAt", () => {
-    expect(
-      resolveCitypakDeliveryFailedSince({
-        rawPayload: { citypakStatusCheckedAt: "2026-11-26T06:00:00.000Z" },
-        updatedAt: new Date("2026-11-27T01:00:00Z"),
-      }),
-    ).toEqual(new Date("2026-11-26T06:00:00.000Z"));
+    for (const waybills of [
+      [waybill("wb-1", "returned")],
+      [waybill("wb-2", "in_transit"), waybill("wb-1", "delivered")],
+    ]) {
+      expect(toCitypakOverdueOrder({ ...order, waybills }, today)).toBeNull();
+    }
+    const returnedAt = (iso: string) => ({ ...order, returns: [{ createdAt: new Date(iso) }] });
+    expect(toCitypakOverdueOrder(returnedAt("2026-12-03T00:00:00Z"), today)).toBeNull();
+    expect(toCitypakOverdueOrder(returnedAt("2026-11-20T00:00:00Z"), today)).not.toBeNull();
   });
 });

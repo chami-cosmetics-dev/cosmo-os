@@ -14,6 +14,10 @@ import type {
   TodaySalesDto,
 } from "@/lib/merchant-dashboard/motivation-types";
 import { buildPeerBoard } from "@/lib/merchant-dashboard/peer-board";
+import {
+  listCitypakOverdueOrders,
+  type CitypakOverdueOrder,
+} from "@/lib/task-reminders";
 import { getMerchantDisplayName } from "@/lib/merchant-groups";
 import { isMerchantRoleName } from "@/lib/merchant-role";
 import { fetchCallCenterPerformanceRows } from "@/lib/page-data/call-center-performance";
@@ -193,6 +197,8 @@ export type MerchantDashboardPageData = {
     returnRatePct: number | null;
   };
   today: TodaySalesDto;
+  /** Dispatched to CityPak more than 5 days ago and still not delivered. */
+  citypakOverdue: CitypakOverdueOrder[];
   peerBoards: PeerBoardsDto;
   locationShare: LocationShareBundle;
   /** Your cosmetics.lk orders only — source / gateway / VAT item split. */
@@ -1113,6 +1119,7 @@ export async function getMerchantDashboardPageData(input: {
     nearestBirthdays,
     returns,
     today,
+    citypakOverdue: await listCitypakOverdueOrders(input.companyId, selectedMerchantId),
     peerBoards,
     locationShare,
     cosmeticsLkBreakdown,

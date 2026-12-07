@@ -221,15 +221,14 @@ export async function sweepCitypakWaybillStatuses(input?: {
   );
   const staleBefore = new Date(now.getTime() - staleMs).toISOString();
 
+  // Every API waybill, not just the newest: overdue shipments must keep being re-checked.
+  // shortcut: loads all rows to filter status in memory, move status to a column if the sweep slows.
   const candidates = await prisma.orderWaybill.findMany({
     where: {
       source: CITYPAK_WAYBILL_SOURCE,
       ...(input?.companyId ? { companyId: input.companyId } : {}),
     },
-    orderBy: { createdAt: "desc" },
     select: { id: true, companyId: true, rawPayload: true },
-    // Over-fetch: JSON status filtering is done in-process below.
-    take: limit * 4,
   });
 
   const due = candidates
@@ -239,6 +238,12 @@ export async function sweepCitypakWaybillStatuses(input?: {
       if (!checkedAt) return true;
       return checkedAt < staleBefore;
     })
+    // Never-checked first, then the longest unchecked, so every open shipment gets a turn.
+    .sort((a, b) =>
+      (readCitypakWaybillStatus(a.rawPayload).checkedAt ?? "").localeCompare(
+        readCitypakWaybillStatus(b.rawPayload).checkedAt ?? ""
+      )
+    )
     .slice(0, limit);
 
   return refreshSequentially(due);
