@@ -71,6 +71,7 @@ import { resolveEffectiveTotalTarget } from "@/lib/merchant-dashboard/channel-sa
 import type { MerchantDailyInvoiceRow } from "@/lib/page-data/merchant-dashboard-sales";
 import type { MerchantSalesMovement } from "@/lib/page-data/merchant-dashboard-sales-movement";
 
+import { CitypakOverdueCard } from "./citypak-overdue-card";
 import { MerchantSalesInsightsCard } from "./merchant-sales-insights-card";
 
 function parsePositiveTargetInput(value: string): number | null {
@@ -1310,6 +1311,7 @@ export function MerchantDashboardPanel({ initialData }: Props) {
             : "space-y-6"
         }
       >
+      <CitypakOverdueCard rows={data.citypakOverdue} />
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         <Card>
           <CardHeader className="pb-2">

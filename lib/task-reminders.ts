@@ -1066,24 +1066,67 @@ async function fetchShopToMainReminders(companyId: string, now: Date): Promise<C
   return { reminders, totalCount };
 }
 
-/** Exact CityPak stored status that qualifies for City Pack Delivery Failed. */
-export function isCitypakDeliveryFailedStatus(
-  status: string | null | undefined,
-): boolean {
-  return status === "attempt_failed";
+/** CityPak agreed to deliver within this many calendar days of dispatch. */
+export const CITYPAK_DELIVERY_SLA_DAYS = 5;
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const COLOMBO_OFFSET_MS = 5.5 * 60 * 60 * 1000;
+
+function colomboDayNumber(date: Date): number {
+  return Math.floor((date.getTime() + COLOMBO_OFFSET_MS) / DAY_MS);
 }
 
-export function resolveCitypakDeliveryFailedSince(input: {
-  rawPayload: unknown;
-  updatedAt?: Date | null;
-  uploadedAt?: Date | null;
-}): Date | null {
-  const snapshot = readCitypakWaybillStatus(input.rawPayload);
-  if (snapshot.checkedAt) {
-    const checked = new Date(snapshot.checkedAt);
-    if (!Number.isNaN(checked.getTime())) return checked;
-  }
-  return input.updatedAt ?? input.uploadedAt ?? null;
+export type CitypakOverdueOrder = {
+  orderId: string;
+  waybillId: string;
+  waybillNo: string;
+  invoiceLabel: string;
+  dispatchedAt: string;
+  daysSinceDispatch: number;
+  statusLabel: string;
+  href: string;
+};
+
+/** Null unless the order is past the CityPak delivery window and still open. */
+export function toCitypakOverdueOrder(
+  order: {
+    id: string;
+    name: string | null;
+    orderNumber: string | null;
+    shopifyOrderId: string | null;
+    dispatchedAt: Date | null;
+    returns: Array<{ createdAt: Date }>;
+    /** CityPak waybills, newest first. */
+    waybills: Array<{ id: string; waybillNo: string; rawPayload: unknown }>;
+  },
+  now: Date,
+): CitypakOverdueOrder | null {
+  const { dispatchedAt } = order;
+  const waybill = order.waybills[0];
+  if (!dispatchedAt || !waybill) return null;
+  const daysSinceDispatch = colomboDayNumber(now) - colomboDayNumber(dispatchedAt);
+  if (daysSinceDispatch <= CITYPAK_DELIVERY_SLA_DAYS) return null;
+  // A return recorded before this dispatch belongs to an earlier attempt.
+  if (order.returns.some((r) => r.createdAt >= dispatchedAt)) return null;
+  const latest = readCitypakWaybillStatus(waybill.rawPayload);
+  if (latest.status === "returned") return null;
+  const delivered = order.waybills.some(
+    (w) => readCitypakWaybillStatus(w.rawPayload).status === "delivered",
+  );
+  if (delivered) return null;
+  return {
+    orderId: order.id,
+    waybillId: waybill.id,
+    waybillNo: waybill.waybillNo,
+    invoiceLabel: orderInvoiceLabel(order),
+    dispatchedAt: dispatchedAt.toISOString(),
+    daysSinceDispatch,
+    statusLabel: latest.statusLabel ?? "Not checked",
+    href: taskReminderHref("/dashboard/fulfillment/waybill-lookup", {
+      waybillId: waybill.id,
+      orderId: order.id,
+    }),
+  };
 }
 
 /** Coupon strings on the order for DM/MER ownership (ERP may omit DM_General from MER-only extract). */
@@ -1135,48 +1178,62 @@ export function merchantOwnsCitypakDeliveryFailedOrder(
   return merchantCouponCodes.some((code) => isDmCouponCode(code));
 }
 
-export function mapCitypakDeliveryFailedReminder(
-  waybill: {
-    id: string;
-    waybillNo: string;
-    invoiceNumber: string;
-    rawPayload: unknown;
-    updatedAt?: Date | null;
-    uploadedAt?: Date | null;
-    order: {
-      id: string;
-      name: string | null;
-      orderNumber: string | null;
-      shopifyOrderId: string | null;
-    } | null;
-  },
-  now: Date,
-): TaskReminder | null {
-  if (!isCitypakDeliveryFailedStatus(readCitypakWaybillStatus(waybill.rawPayload).status)) {
-    return null;
+/** Overdue CityPak orders, oldest first. Pass a merchant to limit to the orders they own. */
+export async function listCitypakOverdueOrders(
+  companyId: string,
+  merchantUserId: string | null,
+  now: Date = new Date(),
+): Promise<CitypakOverdueOrder[]> {
+  let merchantCouponCodes: string[] = [];
+  if (merchantUserId) {
+    const merchant = await prisma.user.findFirst({
+      where: { id: merchantUserId, companyId },
+      select: { couponCodes: true, wholesaleCouponCodes: true },
+    });
+    merchantCouponCodes = [
+      ...(merchant?.couponCodes ?? []),
+      ...(merchant?.wholesaleCouponCodes ?? []),
+    ];
   }
-  const invoiceLabel = waybill.order
-    ? orderInvoiceLabel(waybill.order)
-    : waybill.invoiceNumber || waybill.waybillNo;
-  const since =
-    resolveCitypakDeliveryFailedSince(waybill) ?? now;
-  const waitingHours = waitingHoursSince(since, now);
-  return {
-    id: `citypak_delivery_failed:${waybill.id}`,
-    category: "citypak_delivery_failed",
-    title: "City Pack delivery failed",
-    body: `${invoiceLabel} · ${waybill.waybillNo} — delivery attempt failed (${waitingHours}h).`,
-    href: taskReminderHref("/dashboard/fulfillment/waybill-lookup", {
-      waybillId: waybill.id,
-      orderId: waybill.order?.id,
-    }),
-    waitingHours,
-    orderId: waybill.order?.id,
-    invoiceLabel,
-  };
-}
 
-const CITYPAK_DELIVERY_FAILED_FETCH_CAP = 500;
+  const orders = await prisma.order.findMany({
+    where: {
+      companyId,
+      dispatchedAt: { lt: new Date(now.getTime() - CITYPAK_DELIVERY_SLA_DAYS * DAY_MS) },
+      deliveryCompleteAt: null,
+      cancelledAt: null,
+      dispatchedByRiderId: null,
+      waybills: { some: { source: CITYPAK_WAYBILL_SOURCE } },
+    },
+    orderBy: { dispatchedAt: "asc" },
+    select: {
+      id: true,
+      name: true,
+      orderNumber: true,
+      shopifyOrderId: true,
+      assignedMerchantId: true,
+      sourceName: true,
+      discountCodes: true,
+      rawPayload: true,
+      dispatchedAt: true,
+      returns: { select: { createdAt: true } },
+      waybills: {
+        where: { source: CITYPAK_WAYBILL_SOURCE },
+        orderBy: { createdAt: "desc" },
+        select: { id: true, waybillNo: true, rawPayload: true },
+      },
+    },
+  });
+
+  return orders
+    .filter(
+      (order) =>
+        !merchantUserId ||
+        merchantOwnsCitypakDeliveryFailedOrder(order, merchantUserId, merchantCouponCodes),
+    )
+    .map((order) => toCitypakOverdueOrder(order, now))
+    .filter((row): row is CitypakOverdueOrder => row !== null);
+}
 
 async function fetchCitypakDeliveryFailedReminders(
   companyId: string,
@@ -1186,73 +1243,27 @@ async function fetchCitypakDeliveryFailedReminders(
   const audiences = resolveTaskReminderAudiences(context);
   const scopeToMerchant =
     audiences.has("merchant") && !audiences.has("admin");
-
-  let merchantCouponCodes: string[] = [];
-  if (scopeToMerchant) {
-    if (!context.userId) {
-      return { reminders: [], totalCount: 0 };
-    }
-    const merchant = await prisma.user.findFirst({
-      where: { id: context.userId, companyId },
-      select: { couponCodes: true, wholesaleCouponCodes: true },
-    });
-    merchantCouponCodes = [
-      ...(merchant?.couponCodes ?? []),
-      ...(merchant?.wholesaleCouponCodes ?? []),
-    ];
+  if (scopeToMerchant && !context.userId) {
+    return { reminders: [], totalCount: 0 };
   }
 
-  const rows = await prisma.orderWaybill.findMany({
-    where: {
-      companyId,
-      source: CITYPAK_WAYBILL_SOURCE,
-      orderId: { not: null },
-      rawPayload: {
-        path: ["citypakStatus"],
-        equals: "attempt_failed",
-      },
-    },
-    orderBy: { updatedAt: "asc" },
-    take: CITYPAK_DELIVERY_FAILED_FETCH_CAP,
-    select: {
-      id: true,
-      waybillNo: true,
-      invoiceNumber: true,
-      rawPayload: true,
-      uploadedAt: true,
-      updatedAt: true,
-      order: {
-        select: {
-          id: true,
-          name: true,
-          orderNumber: true,
-          shopifyOrderId: true,
-          assignedMerchantId: true,
-          sourceName: true,
-          discountCodes: true,
-          rawPayload: true,
-        },
-      },
-    },
-  });
-
-  const eligible = rows.filter((row) => {
-    if (!row.order) return false;
-    if (!isCitypakDeliveryFailedStatus(readCitypakWaybillStatus(row.rawPayload).status)) {
-      return false;
-    }
-    if (!scopeToMerchant || !context.userId) return true;
-    return merchantOwnsCitypakDeliveryFailedOrder(
-      row.order,
-      context.userId,
-      merchantCouponCodes,
-    );
-  });
-
-  const mapped = compactReminders(
-    eligible.map((row) => mapCitypakDeliveryFailedReminder(row, now)),
+  const rows = await listCitypakOverdueOrders(
+    companyId,
+    scopeToMerchant ? (context.userId ?? null) : null,
+    now,
   );
-  return toCappedReminders(mapped);
+  return toCappedReminders(
+    rows.map((row) => ({
+      id: `citypak_delivery_failed:${row.waybillId}`,
+      category: "citypak_delivery_failed",
+      title: "City Pack not delivered",
+      body: `${row.invoiceLabel} · ${row.waybillNo} — ${row.daysSinceDispatch} days since dispatch (${row.statusLabel}).`,
+      href: row.href,
+      waitingHours: waitingHoursSince(new Date(row.dispatchedAt), now),
+      orderId: row.orderId,
+      invoiceLabel: row.invoiceLabel,
+    })),
+  );
 }
 
 /**
