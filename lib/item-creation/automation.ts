@@ -388,6 +388,12 @@ function validBarcodes(payload: ErpItemWebhookPayload) {
   ];
 }
 
+async function getCurrentErp1Barcodes(cfg: OsfErpCredentials, itemCode: string): Promise<string[]> {
+  const item = await getErpDoc<ErpItemWebhookPayload>(cfg, "Item", itemCode);
+  if (!item) throw new Error(`Item ${itemCode} is not available in ERP1`);
+  return validBarcodes(item);
+}
+
 async function ensureErpBrand(cfg: OsfErpCredentials, brand: string) {
   const value = brand.trim();
   if (!value) return null;
@@ -430,6 +436,7 @@ async function ensureErpItem(input: {
   barcodes: string[];
   taxStatus: string;
   countryClaimType?: string | null;
+  erp2?: boolean;
 }) {
   const existing = await getErpDoc<Record<string, unknown>>(input.cfg, "Item", input.itemCode);
   if (existing) {
@@ -447,6 +454,7 @@ async function ensureErpItem(input: {
   await ensureErpBrand(input.cfg, input.brand);
   const itemName = input.itemName.trim() || input.itemCode;
   await createErpDoc(input.cfg, "Item", {
+    ...(input.erp2 ? { owner: "Guest" } : {}),
     item_code: input.itemCode,
     item_name: itemName,
     item_group: process.env.ITEM_CREATION_ERP_ITEM_GROUP ?? "Products",
@@ -462,7 +470,7 @@ async function ensureErpItem(input: {
 }
 
 async function ensureErp2Item(input: Parameters<typeof ensureErpItem>[0]) {
-  return ensureErpItem(input);
+  return ensureErpItem({ ...input, erp2: true });
 }
 
 export async function handleErp1ItemWebhook(companyIds: string[], payload: ErpItemWebhookPayload) {
@@ -607,14 +615,20 @@ export async function handleErp1ItemWebhook(companyIds: string[], payload: ErpIt
     });
 
     try {
-      const { erp2 } = await resolveErps(request.companyId);
+      const { erp1, erp2 } = await resolveErps(request.companyId);
+      if (!erp1) throw new Error("ERP1 instance is not configured");
       if (!erp2) throw new Error("ERP2 instance is not configured");
+      const currentBarcodes = await getCurrentErp1Barcodes(erp1.cfg, itemCode);
+      await prisma.itemCreationRequest.update({
+        where: { id: request.id },
+        data: { erp1Barcodes: currentBarcodes },
+      });
       const result = await ensureErp2Item({
         cfg: erp2.cfg,
         itemCode,
         itemName,
         brand,
-        barcodes,
+        barcodes: currentBarcodes,
         taxStatus: request.taxStatus,
         countryClaimType: request.countryClaimType,
       });
@@ -631,7 +645,7 @@ export async function handleErp1ItemWebhook(companyIds: string[], payload: ErpIt
         await activity(tx, request.id, "ERP2_ITEM_CREATED", "SYSTEM", null, {
           itemCode,
           brand,
-          barcodes,
+          barcodes: currentBarcodes,
           barcodeUpdated: result.barcodeUpdated,
           taxStatusUpdated: result.taxStatusUpdated,
           taxStatus: request.taxStatus,
@@ -856,12 +870,18 @@ export async function syncItemCreationSourceChanges(
     const existingCode = source === "SHOPIFY" ? request.erp1ItemCode : request.erp2ItemCode;
     if (existingCode) return;
     if (!slot) throw new Error(`${source === "SHOPIFY" ? "ERP1" : "ERP2"} instance is not configured`);
+    let sourceBarcodes = barcodes;
+    if (source === "ERP2" && request.erp1ItemCode) {
+      if (!erps.erp1) throw new Error("ERP1 instance is not configured");
+      sourceBarcodes = await getCurrentErp1Barcodes(erps.erp1.cfg, request.erp1ItemCode);
+    }
     const result = await ensureErpItem({
       cfg: slot.cfg,
+      erp2: source === "ERP2",
       itemCode: request.sku,
       itemName,
       brand,
-      barcodes,
+      barcodes: sourceBarcodes,
       taxStatus: request.taxStatus,
       countryClaimType: request.countryClaimType,
     });
@@ -877,6 +897,7 @@ export async function syncItemCreationSourceChanges(
       updated.push("ERP1");
     } else {
       Object.assign(patch, {
+        erp1Barcodes: sourceBarcodes,
         erp2ItemCode: result.itemCode,
         erp2ItemCreatedAt: new Date(),
         erp2ItemCreationStatus: "COMPLETED",
