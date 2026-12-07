@@ -242,6 +242,7 @@ function SsrDetails({ stockReturn }: { stockReturn: SupplierStockReturnRow }) {
 type DeletedGrnRecord = {
   documentType: "PR" | "SSR" | "PI";
   name: string;
+  amendedTo: string | null;
   companyName: string;
   supplier: string;
   supplierName: string | null;
@@ -2064,6 +2065,13 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
     [intercompanySupplierRuleForSupplier],
   );
 
+  const rowHasVisibleIssue = useCallback(
+    (row: PurchaseReceiptRow) =>
+      !row.isCancelled &&
+      (itemIssueCount(row) > 0 || hasPriceMismatchForPr(row) || rowMissingIntercompanySsr(row)),
+    [hasPriceMismatchForPr, rowMissingIntercompanySsr],
+  );
+
   const rowMismatchedForStage = useCallback((row: PurchaseReceiptRow, stage: GrnActionStage) => {
     if (stage === "handover") return row.tallyStatus === "issue" || rowMissingIntercompanySsr(row);
     if (stage === "valued") return hasPriceMismatchForPr(row);
@@ -2100,7 +2108,9 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                 (companyFilter === "all" || row.companyName === companyFilter) && rowNotReceivedByValuing(row),
               ).length : 0,
               pricing_review: key === "valued" ? rows.filter((row) => Boolean(row.valuedAt && row.handoverReceivedAt && rowRequiresPricingReview(row) && !row.valuationConfirmedAt && !row.receivedAt)).length : 0,
-              issues: key === "valued" ? rows.filter((row) => rowMismatchedForStage(row, "valued")).length : 0,
+              issues: key === "valued" ? data.purchaseReceipts.filter((row) =>
+                (companyFilter === "all" || row.companyName === companyFilter) && rowHasVisibleIssue(row),
+              ).length : 0,
               mismatch,
               verify,
               not_received: notReceived,
@@ -2111,7 +2121,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
           ];
         }),
       ) as Record<GrnActionStage, Record<GrnStageStatusFilter, number>>,
-    [allowedStageFilters, companyFilter, data.purchaseReceipts, rowBelongsToStage, rowCompletedForStage, rowMismatchedForStage, rowNeedsVerification, rowNotReceivedByValuing, rowRequiresPricingReview],
+    [allowedStageFilters, companyFilter, data.purchaseReceipts, rowBelongsToStage, rowCompletedForStage, rowHasVisibleIssue, rowMismatchedForStage, rowNeedsVerification, rowNotReceivedByValuing, rowRequiresPricingReview],
   );
 
   const filteredPrs = useMemo(() => {
@@ -2122,7 +2132,8 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
         const matchesSearch = [row.name, row.adjustmentNo, row.supplier, row.supplierName, row.grnBy, row.companyName]
           .filter(Boolean)
           .some((value) => value!.toLowerCase().includes(term));
-        return matchesSearch && !row.isCancelled;
+        if (!matchesSearch) return false;
+        if (!(stageFilter.stage === "valued" && stageFilter.status === "issues")) return !row.isCancelled;
       }
       const matchesStage =
         allowedStageFilters.length === 0
@@ -2144,7 +2155,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
           : stageFilter.stage === "valued" && stageFilter.status === "pricing_review"
             ? rowBelongsToStage(row, "valued") && Boolean(row.valuedAt && row.handoverReceivedAt && rowRequiresPricingReview(row) && !row.valuationConfirmedAt && !row.receivedAt)
           : stageFilter.stage === "valued" && stageFilter.status === "issues"
-            ? rowBelongsToStage(row, "valued") && rowMismatchedForStage(row, "valued")
+            ? rowHasVisibleIssue(row)
             : rowBelongsToStage(row, stageFilter.stage) &&
         (stageFilter.status === "all" ||
           (stageFilter.status === "pending" && !rowCompletedForStage(row, stageFilter.stage)) ||
@@ -2152,7 +2163,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
           (stageFilter.status === "mismatch" && rowMismatchedForStage(row, stageFilter.stage)));
       return matchesStage;
     });
-  }, [allowedStageFilters.length, companyFilter, data.purchaseReceipts, rowBelongsToStage, rowCompletedForStage, rowMismatchedForStage, rowNeedsVerification, rowNotReceivedByValuing, rowRequiresPricingReview, search, stageFilter.stage, stageFilter.status]);
+  }, [allowedStageFilters.length, companyFilter, data.purchaseReceipts, rowBelongsToStage, rowCompletedForStage, rowHasVisibleIssue, rowMismatchedForStage, rowNeedsVerification, rowNotReceivedByValuing, rowRequiresPricingReview, search, stageFilter.stage, stageFilter.status]);
 
   const fieldForStage = useCallback((stage: GrnActionStage): "handoverAt" | "valuedAt" | "receivedAt" => {
     if (stage === "handover") return "handoverAt";
@@ -3120,7 +3131,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                       {row.amendedFrom && (
                         <div className="text-xs text-muted-foreground">Amended from {row.amendedFrom}</div>
                       )}
-                      {(itemIssueCount(row) > 0 || priceIssueCountForPr(row) > 0 || rowMissingIntercompanySsr(row)) && (
+                      {rowHasVisibleIssue(row) && (
                         <div className="mt-1 flex flex-wrap gap-1">
                           {rowMissingIntercompanySsr(row) && (
                             <button
@@ -4187,6 +4198,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                             {row.name}<ExternalLink className="size-3.5" />
                           </a>
                         ) : row.name}
+                        {row.amendedTo && <div className="text-xs text-muted-foreground">Amended to {row.amendedTo}</div>}
                       </TableCell>
                       <TableCell>{row.companyName}</TableCell>
                       <TableCell>{row.supplierName ?? row.supplier}</TableCell>

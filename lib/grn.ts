@@ -428,16 +428,42 @@ export async function ingestSupplierStockReturnFromWebhook(
       where: { companyId_name: { companyId, name: data.name } },
       select: { purchaseReceiptName: true },
     });
-    const amendedFromStockReturn = data.amended_from
-      ? await tx.grnSupplierStockReturn.findUnique({
-          where: { companyId_name: { companyId, name: data.amended_from } },
-          select: { purchaseReceiptName: true },
-        })
-      : null;
-    const carriedPurchaseReceiptReference =
-      existing?.purchaseReceiptName ?? amendedFromStockReturn?.purchaseReceiptName ?? null;
+    const predecessorName = data.amended_from && data.amended_from !== data.name ? data.amended_from : null;
+    const [amendedFromStockReturn, amendedFromBackfillStockReturn, reverseReceipts, liveLinks, backfillLinks] = predecessorName
+      ? await Promise.all([
+          tx.grnSupplierStockReturn.findUnique({
+            where: { companyId_name: { companyId, name: predecessorName } },
+            select: { purchaseReceiptName: true },
+          }),
+          tx.grnBackfillSupplierStockReturn.findUnique({
+            where: { companyId_name: { companyId, name: predecessorName } },
+            select: { purchaseReceiptName: true },
+          }),
+          tx.grnPurchaseReceipt.findMany({
+            where: { companyId, supplierStockReturnName: predecessorName, deletedAt: null, docstatus: { not: 2 } },
+            select: { name: true },
+          }),
+          tx.grnSupplierStockReturnPurchaseReceipt.findMany({
+            where: { companyId, supplierStockReturn: { name: predecessorName } },
+            select: { purchaseReceipt: { select: { name: true } } },
+          }),
+          tx.grnBackfillSupplierStockReturnPurchaseReceipt.findMany({
+            where: { companyId, supplierStockReturn: { name: predecessorName } },
+            select: { purchaseReceipt: { select: { name: true } } },
+          }),
+        ])
+      : [null, null, [], [], []] as const;
+    const predecessorReceiptNames = [...new Set([
+      amendedFromStockReturn?.purchaseReceiptName,
+      amendedFromBackfillStockReturn?.purchaseReceiptName,
+      ...reverseReceipts.map((receipt) => receipt.name),
+      ...liveLinks.map((link) => link.purchaseReceipt.name),
+      ...backfillLinks.map((link) => link.purchaseReceipt.name),
+    ].filter((name): name is string => Boolean(name)))];
+    const carriedPurchaseReceiptReference = existing?.purchaseReceiptName ??
+      (predecessorReceiptNames.length === 1 ? predecessorReceiptNames[0] : null);
     const carriedPurchaseReceipt = carriedPurchaseReceiptReference
-      ? await prisma.grnPurchaseReceipt.findFirst({
+      ? await tx.grnPurchaseReceipt.findFirst({
           where: { companyId, name: carriedPurchaseReceiptReference, docstatus: { not: 2 } },
           select: {
             id: true,
