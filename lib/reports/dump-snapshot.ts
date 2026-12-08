@@ -1,11 +1,10 @@
 /**
- * Saved copy of a slow item report. Built nightly into a private R2 bucket;
+ * Saved copy of a slow item report. Built nightly into private Cloudinary storage;
  * a download reuses it and rebuilds only what changed since.
  */
 import { gunzipSync, gzipSync } from "node:zlib";
 
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-
+import { readStoredRawFile, replaceStoredRawFile } from "@/lib/file-storage";
 import { resolveCustomerPhone } from "@/lib/order-sms-resolvers";
 import { prisma } from "@/lib/prisma";
 import { dumpPhoneKeys } from "@/lib/reports/dump-contact-fields";
@@ -19,50 +18,21 @@ export const SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000;
 export const SNAPSHOT_MAX_CHANGED_ORDERS = 4000;
 export const SNAPSHOT_MAX_CHANGED_PHONES = 8000;
 
+/** Opt-in: saving customer data to hosted storage is a deliberate step, not a side effect of deploying. */
 export function isSnapshotStorageConfigured() {
-  return Boolean(
-    process.env.REPORTS_R2_ENDPOINT &&
-      process.env.REPORTS_R2_BUCKET &&
-      process.env.REPORTS_R2_ACCESS_KEY_ID &&
-      process.env.REPORTS_R2_SECRET_ACCESS_KEY,
-  );
+  return process.env.REPORTS_SNAPSHOT_ENABLED === "1";
 }
 
-function r2() {
-  return new S3Client({
-    region: "auto",
-    endpoint: process.env.REPORTS_R2_ENDPOINT,
-    credentials: {
-      accessKeyId: process.env.REPORTS_R2_ACCESS_KEY_ID!,
-      secretAccessKey: process.env.REPORTS_R2_SECRET_ACCESS_KEY!,
-    },
-  });
-}
-
-const objectKey = (companyId: string) => `report-snapshots/${companyId}/invoice-item-warehouse-360.json.gz`;
+const publicId = (companyId: string) =>
+  `cosmo-os/report-snapshots/${companyId}/invoice-item-warehouse-360.json.gz`;
 
 export async function saveDumpSnapshot(companyId: string, snapshot: DumpSnapshot) {
-  await r2().send(
-    new PutObjectCommand({
-      Bucket: process.env.REPORTS_R2_BUCKET,
-      Key: objectKey(companyId),
-      Body: gzipSync(JSON.stringify(snapshot)),
-      ContentType: "application/gzip",
-    }),
-  );
+  await replaceStoredRawFile(publicId(companyId), gzipSync(JSON.stringify(snapshot)));
 }
 
 export async function loadDumpSnapshot(companyId: string): Promise<DumpSnapshot | null> {
-  try {
-    const object = await r2().send(
-      new GetObjectCommand({ Bucket: process.env.REPORTS_R2_BUCKET, Key: objectKey(companyId) }),
-    );
-    const bytes = await object.Body!.transformToByteArray();
-    return JSON.parse(gunzipSync(bytes).toString("utf8")) as DumpSnapshot;
-  } catch (error) {
-    if (error instanceof Error && error.name === "NoSuchKey") return null;
-    throw error;
-  }
+  const bytes = await readStoredRawFile(publicId(companyId));
+  return bytes ? (JSON.parse(gunzipSync(bytes).toString("utf8")) as DumpSnapshot) : null;
 }
 
 /** Orders and customer phones touched since the snapshot was built. */
