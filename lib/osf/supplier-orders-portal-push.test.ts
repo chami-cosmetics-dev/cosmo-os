@@ -17,9 +17,12 @@ import { prisma } from "@/lib/prisma";
 import { computeSupplierOrderSnapshot } from "@/lib/osf/supplier-orders-reorder";
 import {
   buildOsfPortalPushPayload,
+  chunkOsfPortalPushRows,
   prepareOsfPortalPush,
+  pushOsfRowsToSupplierPortalInChunks,
   pushPreparedOsfToSupplierPortal,
   COSMO_OSF_CONTRACT_VERSION,
+  OSF_PORTAL_PUSH_CHUNK_SIZE,
   SupplierPortalPushError,
 } from "@/lib/osf/supplier-orders-portal-push";
 
@@ -50,18 +53,26 @@ describe("buildOsfPortalPushPayload (Phase G)", () => {
     );
     vi.mocked(prisma.productItem.findMany).mockResolvedValue([
       {
+        id: "pi_1",
         sku: "SKU-1",
         productTitle: "Serum",
         barcode: "111",
+        imageUrl: "https://cdn.shopify.com/a.png",
+        shopifyProductId: "111",
+        shopifyVariantId: "222",
         vendorId: "vend_a",
         erp1ProductPriority: "A",
         erp2ProductPriority: null,
         vendor: { id: "vend_a", name: "Brand A" },
       },
       {
+        id: "pi_2",
         sku: "SKU-2",
         productTitle: "Cream",
         barcode: null,
+        imageUrl: null,
+        shopifyProductId: "333",
+        shopifyVariantId: "444",
         vendorId: "vend_b",
         erp1ProductPriority: null,
         erp2ProductPriority: "B",
@@ -118,6 +129,10 @@ describe("buildOsfPortalPushPayload (Phase G)", () => {
         priorities: { erp1: "A", erp2: null },
         quantity: { totalOrderQty: 12 },
         snapshot,
+        imageUrl: "https://cdn.shopify.com/a.png",
+        cosmoProductItemId: "pi_1",
+        shopifyProductId: "111",
+        shopifyVariantId: "222",
       },
       {
         lineKey: "SKU-2",
@@ -162,9 +177,13 @@ describe("buildOsfPortalPushPayload (Phase G)", () => {
     );
     vi.mocked(prisma.productItem.findMany).mockResolvedValue([
       {
+        id: "pi_x",
         sku: "SKU-X",
         productTitle: "X",
         barcode: null,
+        imageUrl: null,
+        shopifyProductId: "1",
+        shopifyVariantId: "2",
         vendorId: null,
         erp1ProductPriority: null,
         erp2ProductPriority: null,
@@ -193,6 +212,153 @@ describe("buildOsfPortalPushPayload (Phase G)", () => {
   });
 });
 
+describe("chunkOsfPortalPushRows", () => {
+  it("splits rows into fixed-size batches and keeps a remainder", () => {
+    const rows = Array.from({ length: 850 }, (_, i) => ({ sku: `SKU-${i}` }));
+    const batches = chunkOsfPortalPushRows(rows, 400);
+    expect(OSF_PORTAL_PUSH_CHUNK_SIZE).toBe(400);
+    expect(batches).toHaveLength(3);
+    expect(batches.map((b) => b.length)).toEqual([400, 400, 50]);
+    expect(batches[0]?.[0]?.sku).toBe("SKU-0");
+    expect(batches[2]?.[49]?.sku).toBe("SKU-849");
+  });
+});
+
+describe("pushOsfRowsToSupplierPortalInChunks", () => {
+  const actor = { companyId: "company-a", actorUserId: "user-a" };
+  const token = "synthetic_portal_secret";
+
+  beforeEach(() => {
+    vi.stubEnv("SUPPLIER_PORTAL_BASE_URL", "https://portal.example.test");
+    vi.stubEnv("SUPPLIER_PORTAL_INTEGRATION_TOKEN", token);
+    vi.mocked(computeSupplierOrderSnapshot).mockReset();
+    vi.mocked(prisma.productItem.findMany).mockReset();
+    vi.mocked(prisma.supplier.findMany).mockReset();
+    vi.mocked(prisma.supplier.findMany).mockResolvedValue([]);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+
+  it("posts sequential chunks and aggregates import results", async () => {
+    const rows = Array.from({ length: 5 }, (_, i) => ({
+      sku: `SKU-${i + 1}`,
+      description: `Item ${i + 1}`,
+      reorderQty: i + 1,
+      allocations: [] as [],
+    }));
+    vi.mocked(computeSupplierOrderSnapshot).mockImplementation(async (_companyId, skus) => ({
+      asOfDate: "2026-11-23",
+      totalOrderQty: new Map(skus.map((sku) => [sku, 1])),
+      snapshots: new Map(),
+    }));
+    vi.mocked(prisma.productItem.findMany).mockImplementation(async ({ where }) => {
+      const skus = (where as { sku?: { in?: string[] } })?.sku?.in ?? [];
+      return skus.map((sku) => ({
+        id: `pi_${sku}`,
+        sku,
+        productTitle: sku,
+        barcode: null,
+        imageUrl: null,
+        shopifyProductId: "1",
+        shopifyVariantId: "2",
+        vendorId: "brand",
+        erp1ProductPriority: null,
+        erp2ProductPriority: null,
+        vendor: { id: "brand", name: "Brand" },
+      })) as never;
+    });
+
+    const bodies: unknown[] = [];
+    const transport = vi.fn<typeof fetch>(async (_url, options) => {
+      bodies.push(JSON.parse(String(options?.body)));
+      const importId = `import-${bodies.length}`;
+      return Response.json(
+        {
+          importId,
+          status: "DRAFT",
+          replay: false,
+          deepLinkPath: `/staff/osf-imports/${importId}`,
+        },
+        { status: 201 },
+      );
+    });
+    vi.stubGlobal("fetch", transport);
+
+    const result = await pushOsfRowsToSupplierPortalInChunks({
+      ...actor,
+      rows,
+      chunkSize: 2,
+    });
+
+    expect(transport).toHaveBeenCalledTimes(3);
+    expect(result.itemCount).toBe(5);
+    expect(result.chunkCount).toBe(3);
+    expect(result.chunks.map((c) => c.itemCount)).toEqual([2, 2, 1]);
+    expect(result.importId).toBe("import-3");
+    expect(bodies.map((body) => (body as { items: unknown[] }).items.length)).toEqual([2, 2, 1]);
+  });
+
+  it("reports partial progress when a later chunk fails", async () => {
+    const rows = Array.from({ length: 4 }, (_, i) => ({
+      sku: `SKU-${i + 1}`,
+      description: `Item ${i + 1}`,
+      reorderQty: 1,
+      allocations: [] as [],
+    }));
+    vi.mocked(computeSupplierOrderSnapshot).mockResolvedValue({
+      asOfDate: "2026-11-23",
+      totalOrderQty: new Map(rows.map((row) => [row.sku, 1])),
+      snapshots: new Map(),
+    });
+    vi.mocked(prisma.productItem.findMany).mockResolvedValue(
+      rows.map((row) => ({
+        sku: row.sku,
+        productTitle: row.sku,
+        barcode: null,
+        imageUrl: null,
+        vendorId: "brand",
+        erp1ProductPriority: null,
+        erp2ProductPriority: null,
+        vendor: { id: "brand", name: "Brand" },
+      })) as never,
+    );
+
+    let calls = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async () => {
+        calls += 1;
+        if (calls === 1) {
+          return Response.json(
+            {
+              importId: "import-1",
+              status: "DRAFT",
+              replay: false,
+              deepLinkPath: "/staff/osf-imports/import-1",
+            },
+            { status: 201 },
+          );
+        }
+        return Response.json({ error: { message: "boom" } }, { status: 503 });
+      }),
+    );
+
+    await expect(
+      pushOsfRowsToSupplierPortalInChunks({
+        ...actor,
+        rows,
+        chunkSize: 2,
+      }),
+    ).rejects.toMatchObject({
+      status: 503,
+      message: expect.stringContaining("Sent 2 of 4 lines"),
+    });
+  });
+});
+
 describe("prepared OSF transfer", () => {
   const actor = { companyId: "company-a", actorUserId: "user-a" };
   const token = "synthetic_portal_secret";
@@ -208,8 +374,16 @@ describe("prepared OSF transfer", () => {
     vi.setSystemTime(new Date("2026-11-21T00:00:00Z"));
     vi.mocked(computeSupplierOrderSnapshot).mockResolvedValue(computed([["SKU-1", 12]]));
     vi.mocked(prisma.productItem.findMany).mockResolvedValue([{
-      sku: "SKU-1", productTitle: "Synthetic", barcode: null, vendorId: "brand",
-      erp1ProductPriority: null, erp2ProductPriority: null,
+      id: "pi_1",
+      sku: "SKU-1",
+      productTitle: "Synthetic",
+      barcode: null,
+      imageUrl: null,
+      shopifyProductId: "1",
+      shopifyVariantId: "2",
+      vendorId: "brand",
+      erp1ProductPriority: null,
+      erp2ProductPriority: null,
       vendor: { id: "brand", name: "Synthetic Brand" },
     }] as never);
     vi.mocked(prisma.supplier.findMany).mockResolvedValue([]);

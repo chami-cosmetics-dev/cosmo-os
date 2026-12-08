@@ -14,18 +14,31 @@ import {
   releasePreviousNumberAllocations,
   transferAbsorbedNumbers,
 } from "@/lib/customer-insight/phone-contact-collapse";
-import { loyaltyOutreachStageLabel } from "@/lib/customer-insight/loyalty-outreach";
+import {
+  loyaltyOutreachStageLabel,
+  pendingLoyaltySuggestion,
+} from "@/lib/customer-insight/loyalty-outreach";
 import {
   loyaltyCode,
   loyaltyLabel,
 } from "@/lib/customer-insight/loyalty-tier";
 import { merchantMatchKeysForUser } from "@/lib/customer-insight/ownership";
-import type { AllocatedFilterResultDto, LoyaltyTierKey } from "@/lib/customer-insight/types";
-import { findContactsByPurchasedBrandRanked } from "@/lib/page-data/contact-brand-ids";
+import type {
+  AllocatedFilterResultDto,
+  LoyaltyEligibilityDto,
+  LoyaltyTierKey,
+} from "@/lib/customer-insight/types";
+import {
+  findContactsByPurchasedBrandRanked,
+  type BrandPurchaseRank,
+} from "@/lib/page-data/contact-brand-ids";
 import { findContactsByPurchasedItemRanked } from "@/lib/customer-insight/item-filter";
 import { findContactsByPurchasedItemStatusRanked } from "@/lib/customer-insight/item-status-filter";
 import { resolveAssignedMerchantFilterLabels } from "@/lib/customer-insight/merchant-label-aliases";
-import { purchaseAtsForLoadedContacts } from "@/lib/customer-insight/first-purchase";
+import {
+  laterDate,
+  purchaseAtsForLoadedContacts,
+} from "@/lib/customer-insight/first-purchase";
 import { prisma } from "@/lib/prisma";
 
 export type MonthDay = { month: number; day: number };
@@ -184,6 +197,40 @@ export function mergeRankedSpendMaps(
     .sort((a, b) => b[1] - a[1])
     .map(([contactId]) => contactId);
   return { spendById, sortedContactIds };
+}
+
+/**
+ * Newest completed brand purchase across OR-selected brands.
+ * Used so Purchased from / No purchase date filters scope to the brand, not overall last buy.
+ */
+export function mergeBrandLastPurchaseAts(
+  rankLists: BrandPurchaseRank[][]
+): Map<string, Date> {
+  const lastById = new Map<string, Date>();
+  for (const ranks of rankLists) {
+    for (const row of ranks) {
+      if (!row.lastPurchaseAt) continue;
+      const next = laterDate(lastById.get(row.contactId), row.lastPurchaseAt);
+      if (next) lastById.set(row.contactId, next);
+    }
+  }
+  return lastById;
+}
+
+/** Fold absorbed-contact brand last dates onto keepers (newest wins). */
+export function transferAbsorbedDates(
+  dateById: Map<string, Date>,
+  absorbedIdsByKeeperId: Map<string, string[]>
+) {
+  for (const [keeperId, absorbed] of absorbedIdsByKeeperId) {
+    let best = dateById.get(keeperId) ?? null;
+    for (const id of absorbed) {
+      const at = dateById.get(id);
+      if (at) best = laterDate(best, at);
+      dateById.delete(id);
+    }
+    if (best) dateById.set(keeperId, best);
+  }
 }
 
 const CONTACT_ID_IN_CHUNK = 800;
@@ -501,16 +548,22 @@ async function buildAllocationWhere(input: FilterQueryInput): Promise<{
     where.AND = [...existingAnd, ...osRegClause];
   }
 
+  // Brand selected → purchase dates come from brand scan (post-filter), not overall last buy.
+  const brandScopedPurchaseDates = (input.brands ?? []).some((b) => b.trim());
+
   const purchasedBounds = purchasedAtBounds(input.purchasedFrom, input.purchasedTo);
-  if (purchasedBounds) {
+  if (purchasedBounds && !brandScopedPurchaseDates) {
     andWhere(where, { purchaseLastOrderAt: purchasedBounds });
   }
 
-  if (input.noPurchaseFrom && input.noPurchaseTo) {
+  if (input.noPurchaseFrom && input.noPurchaseTo && !brandScopedPurchaseDates) {
     andWhere(where, noPurchaseDateRangeWhere(input.noPurchaseFrom, input.noPurchaseTo));
   }
 
-  if (input.noPurchaseMonths === 3 || input.noPurchaseMonths === 6) {
+  if (
+    (input.noPurchaseMonths === 3 || input.noPurchaseMonths === 6) &&
+    !brandScopedPurchaseDates
+  ) {
     andWhere(where, noPurchaseMonthsWhere(input.noPurchaseMonths));
   }
 
@@ -690,6 +743,9 @@ export async function filterAllocatedContacts(
         ranks.map((r) => ({ contactId: r.contactId, spend: r.brandSpend }))
       )
     );
+  const brandLastPurchaseById = hasBrands
+    ? mergeBrandLastPurchaseAts(brandRankLists)
+    : new Map<string, Date>();
 
   if (hasBrands && brandSortedIds.length === 0) {
     return emptyResult();
@@ -844,8 +900,11 @@ export async function filterAllocatedContacts(
     }
 
     // Same rule as insight detail: newest completed Cosmo createdAt / Adapt invoiceDate.
+    // With brand filter: use that brand's last completed sale, not overall last buy.
     // Do not merge ContactMaster.lastPurchaseAt (place-stamp; can be in-progress / void).
-    const lastPurchaseAt = purchaseAts.last.get(contact.id) ?? null;
+    const lastPurchaseAt = hasBrands
+      ? brandLastPurchaseById.get(contact.id) ?? null
+      : purchaseAts.last.get(contact.id) ?? null;
 
     if (!sqlPaginate) {
       if (
@@ -922,6 +981,9 @@ export async function filterAllocatedContacts(
   }
   transferAbsorbedNumbers(brandSpendById, absorbedIdsByKeeperId);
   transferAbsorbedNumbers(itemSpendById, absorbedIdsByKeeperId);
+  if (hasBrands) {
+    transferAbsorbedDates(brandLastPurchaseById, absorbedIdsByKeeperId);
+  }
 
   const lifetimeById = await lifetimeTotalsByContactId(
     input.companyId,
@@ -950,6 +1012,7 @@ export async function filterAllocatedContacts(
     lastContactedAt: Date | null;
     callUpdateStatus: string;
     key: LoyaltyTierKey;
+    loyaltyEligibility: LoyaltyEligibilityDto | null;
     loyaltyOutreachStatus: string | null;
     osRegKind: "new" | "already_registered" | null;
   }> = [];
@@ -957,8 +1020,19 @@ export async function filterAllocatedContacts(
   for (const contact of linkedEligible) {
     const lifetimeTotal = lifetimeById.get(contact.id) ?? 0;
 
-    // Badge = registered only; spend stays on lifetimeTotal / filters.
+    // Registered badge vs pending Gold/Platinum eligibility (spend-based).
     const key = effectiveLoyaltyTierKey(contact.loyaltyAssignedTier);
+    const pending = pendingLoyaltySuggestion(
+      contact.loyaltyAssignedTier,
+      lifetimeTotal
+    );
+    const loyaltyEligibility: LoyaltyEligibilityDto | null = pending
+      ? {
+          suggestedTier: pending.suggestedTier,
+          kind: pending.kind,
+          currentAssigned: pending.currentAssigned,
+        }
+      : null;
     if (!sqlPaginate) {
       if (input.minTotal != null && lifetimeTotal < input.minTotal) continue;
       if (input.maxTotal != null && lifetimeTotal > input.maxTotal) continue;
@@ -986,10 +1060,13 @@ export async function filterAllocatedContacts(
       brandSpend,
       itemSpend,
       assignedMerchant: contact.assignedMerchant,
-      lastPurchaseAt: purchaseAts.last.get(contact.id) ?? null,
+      lastPurchaseAt: hasBrands
+        ? brandLastPurchaseById.get(contact.id) ?? null
+        : purchaseAts.last.get(contact.id) ?? null,
       lastContactedAt: contacted.get(contact.id) ?? null,
       callUpdateStatus: displayCallCenterCategory(contact.category),
       key,
+      loyaltyEligibility,
       loyaltyOutreachStatus: contact.loyaltyOutreachStatus,
       osRegKind: osRegScopeActive
         ? contact.osRegistrationCreated
@@ -1035,6 +1112,7 @@ export async function filterAllocatedContacts(
           label: loyaltyLabel(row.key),
           code: loyaltyCode(row.key),
         },
+        loyaltyEligibility: row.loyaltyEligibility,
         assignedMerchant: row.assignedMerchant,
         lastPurchaseAt: row.lastPurchaseAt?.toISOString() ?? null,
         firstPurchaseAt: purchaseAts.first.get(row.contactId)?.toISOString() ?? null,

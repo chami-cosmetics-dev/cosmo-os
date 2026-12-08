@@ -2,8 +2,13 @@ import { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 
 import { loadKokoRefNumbersForOrders } from "@/lib/approval-koko-list";
+import { loadAssignedMerchantAliasMap } from "@/lib/customer-insight/allocation-summary";
 import { prisma } from "@/lib/prisma";
 import { logReportDownload } from "@/lib/report-download-log";
+import {
+  dumpContactFieldsForPhone,
+  loadDumpContactFieldsByPhones,
+} from "@/lib/reports/dump-contact-fields";
 import {
   addDays,
   endOfDay,
@@ -20,9 +25,13 @@ import {
   DUMP_TOTAL_HEADER,
   countCsvDataRows,
   dumpExposeHeaders,
+  dumpInvoiceKeyPages,
+  dumpKeyWindowFilter,
+  readDumpKeyWindow,
 } from "@/lib/reports/dump-download";
 import {
-  ADAPT_DUMP_PAGE_SIZE,
+  ADAPT_DUMP_INVOICE_PAGE_SIZE,
+  ADAPT_DUMP_ITEM_PAGE_SIZE,
   adaptDumpCursor,
   buildAdaptCatalogMap,
   getHistoricalOrderInvoiceCsvHeaders,
@@ -39,6 +48,7 @@ import {
   type AdaptCatalogHit,
 } from "@/lib/reports/adapt-history-dump";
 import { dumpInvoiceShippingRuleFromStored } from "@/lib/reports/dump-invoice-shipping";
+import { fetchErpPaymentLegsByInvoice } from "@/lib/book-notes/erp-payment-legs";
 import {
   createOrderInvoiceItemRow,
   createOrderInvoiceRow,
@@ -78,18 +88,153 @@ function parseRangeKind(value: string | null): RangeKind {
   return "last-90";
 }
 
-function dumpOrderPaymentGateway(order: {
+function dumpOrderPaymentGateway(
+  order: {
+    paymentGatewayPrimary: string | null;
+    paymentGatewayNames: string[];
+    paymentEntries: Array<{ modeOfPayment: string | null }>;
+    rawPayload: unknown;
+    financialStatus?: string | null;
+  },
+  extraModes: string[] = [],
+) {
+  return resolveDumpPaymentGateway({
+    paymentGatewayPrimary: order.paymentGatewayPrimary,
+    paymentGatewayNames: order.paymentGatewayNames,
+    paymentEntryModes: [
+      ...order.paymentEntries.map((entry) => entry.modeOfPayment),
+      ...extraModes,
+    ],
+    rawPayload: order.rawPayload,
+    financialStatus: order.financialStatus,
+  });
+}
+
+type DumpErpPaymentOrder = {
+  id: string;
+  name: string | null;
+  erpnextInvoiceId: string | null;
   paymentGatewayPrimary: string | null;
   paymentGatewayNames: string[];
   paymentEntries: Array<{ modeOfPayment: string | null }>;
   rawPayload: unknown;
+  financialStatus: string | null;
+  companyLocation: {
+    erpnextInstance: {
+      baseUrl: string;
+      apiKey: string;
+      apiSecret: string;
+    } | null;
+  };
+};
+
+/** Live ERP Payment Entry modes for paid Cosmo rows that still lack a gateway. */
+async function loadDumpErpPaymentModes(orders: DumpErpPaymentOrder[]) {
+  const out = new Map<string, string[]>();
+  const missing = orders.filter((order) => !dumpOrderPaymentGateway(order));
+  if (missing.length === 0) return out;
+
+  type CredBucket = {
+    baseUrl: string;
+    apiKey: string;
+    apiSecret: string;
+    orders: DumpErpPaymentOrder[];
+  };
+  const byCred = new Map<string, CredBucket>();
+
+  for (const order of missing) {
+    const instance = order.companyLocation.erpnextInstance;
+    if (!instance?.baseUrl || !instance.apiKey || !instance.apiSecret) continue;
+    const key = `${instance.baseUrl}::${instance.apiKey}`;
+    const bucket = byCred.get(key) ?? {
+      baseUrl: instance.baseUrl,
+      apiKey: instance.apiKey,
+      apiSecret: instance.apiSecret,
+      orders: [],
+    };
+    bucket.orders.push(order);
+    byCred.set(key, bucket);
+  }
+
+  await Promise.all(
+    [...byCred.values()].map(async (bucket) => {
+      const invoiceNames = bucket.orders
+        .map((order) => order.erpnextInvoiceId?.trim() || order.name?.trim() || "")
+        .filter(Boolean);
+      if (invoiceNames.length === 0) return;
+      const legsByInvoice = await fetchDumpErpPaymentLegs({
+        baseUrl: bucket.baseUrl,
+        apiKey: bucket.apiKey,
+        apiSecret: bucket.apiSecret,
+        invoiceNames,
+      });
+      for (const order of bucket.orders) {
+        const invoice = order.erpnextInvoiceId?.trim() || order.name?.trim() || "";
+        if (!invoice) continue;
+        const modes = (legsByInvoice.get(invoice) ?? [])
+          .map((leg) => leg.modeOfPayment?.trim() ?? "")
+          .filter(Boolean);
+        if (modes.length > 0) out.set(order.id, modes);
+      }
+    }),
+  );
+
+  return out;
+}
+
+const DUMP_ERP_BUDGET_MS = 4500;
+const DUMP_ERP_INVOICE_CHUNK = 60;
+const DUMP_ERP_WORKERS = 4;
+const DUMP_REFERENCE_TTL_MS = 2 * 60 * 1000;
+
+type DumpReferenceData = {
+  expiresAt: number;
+  couponToMerchant: ReturnType<typeof buildCouponToMerchantMap>;
+  userToGroup: Awaited<ReturnType<typeof getMerchantGroupUserMap>>;
+  shopifyUserIdToEmail: ReturnType<typeof buildShopifyUserIdToEmailMap>;
+  erpnextUsernameToEmail: ReturnType<typeof buildErpnextUsernameToEmailMap>;
+  vendorNames: string[];
+  aliasToRoster: Awaited<ReturnType<typeof loadAssignedMerchantAliasMap>>;
+  brandCatalog: Map<string, AdaptCatalogHit> | null;
+};
+
+const dumpReferenceCache = new Map<string, DumpReferenceData>();
+
+/** Small ERP lookups in parallel, stopped after one shared budget so a dump page cannot stall on ERP. */
+async function fetchDumpErpPaymentLegs(input: {
+  baseUrl: string;
+  apiKey: string;
+  apiSecret: string;
+  invoiceNames: string[];
 }) {
-  return resolveDumpPaymentGateway({
-    paymentGatewayPrimary: order.paymentGatewayPrimary,
-    paymentGatewayNames: order.paymentGatewayNames,
-    paymentEntryModes: order.paymentEntries.map((entry) => entry.modeOfPayment),
-    rawPayload: order.rawPayload,
-  });
+  const names = [...new Set(input.invoiceNames.map((name) => name.trim()).filter(Boolean))];
+  const merged: Awaited<ReturnType<typeof fetchErpPaymentLegsByInvoice>> = new Map();
+  const chunks: string[][] = [];
+  for (let i = 0; i < names.length; i += DUMP_ERP_INVOICE_CHUNK) {
+    chunks.push(names.slice(i, i + DUMP_ERP_INVOICE_CHUNK));
+  }
+  const deadline = Date.now() + DUMP_ERP_BUDGET_MS;
+  let index = 0;
+
+  const worker = async () => {
+    while (index < chunks.length) {
+      const remaining = deadline - Date.now();
+      if (remaining < 400) return;
+      const invoiceNames = chunks[index];
+      index += 1;
+      const part = await fetchErpPaymentLegsByInvoice({
+        baseUrl: input.baseUrl,
+        apiKey: input.apiKey,
+        apiSecret: input.apiSecret,
+        invoiceNames,
+        timeoutMs: remaining,
+      });
+      for (const [invoice, legs] of part) merged.set(invoice, legs);
+    }
+  };
+
+  await Promise.all(Array.from({ length: Math.min(DUMP_ERP_WORKERS, chunks.length) }, () => worker()));
+  return merged;
 }
 
 async function loadDumpBrandCatalog(companyId: string) {
@@ -104,6 +249,79 @@ async function loadDumpBrandCatalog(companyId: string) {
       vendorName: item.vendor?.name ?? null,
     })),
   );
+}
+
+async function loadDumpReferenceData(companyId: string): Promise<DumpReferenceData> {
+  const cached = dumpReferenceCache.get(companyId);
+  if (cached && cached.expiresAt > Date.now()) return cached;
+
+  const [merchantUsers, userToGroup, creatorUsers, vendors, aliasToRoster] = await Promise.all([
+    prisma.user.findMany({
+      where: { companyId, couponCodes: { isEmpty: false } },
+      select: { id: true, knownName: true, name: true, email: true, couponCodes: true },
+    }),
+    getMerchantGroupUserMap(companyId),
+    prisma.user.findMany({
+      where: {
+        companyId,
+        OR: [{ shopifyUserIds: { isEmpty: false } }, { erpnextUsername: { not: null } }],
+      },
+      select: { email: true, shopifyUserIds: true, erpnextUsername: true },
+    }),
+    prisma.vendor.findMany({
+      where: { companyId },
+      select: { name: true },
+      orderBy: { name: "asc" },
+    }),
+    loadAssignedMerchantAliasMap(companyId),
+  ]);
+
+  const data: DumpReferenceData = {
+    expiresAt: Date.now() + DUMP_REFERENCE_TTL_MS,
+    couponToMerchant: buildCouponToMerchantMap(merchantUsers, userToGroup),
+    userToGroup,
+    shopifyUserIdToEmail: buildShopifyUserIdToEmailMap(creatorUsers),
+    erpnextUsernameToEmail: buildErpnextUsernameToEmailMap(creatorUsers),
+    vendorNames: vendors.map((vendor) => vendor.name),
+    aliasToRoster,
+    brandCatalog: null,
+  };
+  dumpReferenceCache.set(companyId, data);
+  return data;
+}
+
+async function loadCachedDumpBrandCatalog(companyId: string, refs: DumpReferenceData) {
+  if (!refs.brandCatalog) refs.brandCatalog = await loadDumpBrandCatalog(companyId);
+  return refs.brandCatalog;
+}
+
+async function historicalDumpHasLiveOrders(where: Prisma.OrderWhereInput, knownCount: number | null) {
+  if (knownCount != null) return knownCount > 0;
+  const row = await prisma.order.findFirst({ where, select: { id: true } });
+  return row != null;
+}
+
+async function loadOrderDumpPageLookups(input: {
+  companyId: string;
+  orders: DumpErpPaymentOrder[];
+  refs: DumpReferenceData;
+  includeBrandCatalog: boolean;
+}) {
+  const ids = input.orders.map((order) => order.id);
+  const [manualCreatorEmails, kokoRefNumbers, erpPaymentModes, contactByPhone, brandCatalog] = await Promise.all([
+    loadManualCreatorEmails(input.companyId, ids),
+    loadKokoRefNumbersForOrders(input.companyId, ids),
+    loadDumpErpPaymentModes(input.orders),
+    loadDumpContactFieldsByPhones(
+      input.companyId,
+      input.orders.map((order) => resolveCustomerPhone(order)),
+      input.refs.aliasToRoster,
+    ),
+    input.includeBrandCatalog
+      ? loadCachedDumpBrandCatalog(input.companyId, input.refs)
+      : Promise.resolve(new Map<string, AdaptCatalogHit>()),
+  ]);
+  return { manualCreatorEmails, kokoRefNumbers, erpPaymentModes, contactByPhone, brandCatalog };
 }
 
 function dumpLineBrand(input: {
@@ -371,10 +589,13 @@ function getReportLabel(report: ReportKind, range: RangeKind) {
 /**
  * One HTTP page, sized to stay under the ~4.5MB response cap.
  * A single 22k-row stream was cut at 18,327. The client concatenates pages.
+ * Invoice dumps also accept a keyset window so several pages can be built at once.
  * createdAt + id only so the cursor stays stable.
  */
 const DUMP_INVOICE_EXPORT_ORDERS = 2000;
-const DUMP_ITEM_EXPORT_ORDERS = 250;
+/** Extra rows allowed inside a window when orders are inserted mid-download. */
+const DUMP_INVOICE_WINDOW_SLACK = 50;
+const DUMP_ITEM_EXPORT_ORDERS = 400;
 const DUMP_ORDER_ORDER_BY = [
   { createdAt: "desc" as const },
   { id: "desc" as const },
@@ -436,8 +657,21 @@ const YEAR_HISTORY_DUMP_SELECT = {
   financialStatus: true,
   merchantKnownName: true,
   lineItems: true,
+  origin: true,
+  importBatchId: true,
   companyLocation: { select: { companyId: true, name: true } },
-  contact: { select: { companyId: true, name: true, phoneNumber: true, email: true, address: true } },
+  contact: {
+    select: {
+      companyId: true,
+      name: true,
+      phoneNumber: true,
+      email: true,
+      address: true,
+      lastPurchaseAt: true,
+      purchaseLastOrderAt: true,
+      assignedMerchant: true,
+    },
+  },
 } satisfies Prisma.AdaptPurchaseHistorySelect;
 
 async function loadManualCreatorEmails(companyId: string, orderIds: string[]) {
@@ -503,6 +737,12 @@ export async function GET(request: NextRequest) {
   }
   const { from, to, label } = bounds;
   const after = request.nextUrl.searchParams.get("after")?.trim() ?? "";
+  const dumpWindowResult = readDumpKeyWindow(request.nextUrl.searchParams);
+  if ("error" in dumpWindowResult) {
+    return NextResponse.json({ error: dumpWindowResult.error }, { status: 400 });
+  }
+  const dumpWindow = dumpWindowResult.window;
+  const finalizeDump = request.nextUrl.searchParams.get("finalize") === "1";
   const yearHistoryDump = isHistoricalDumpRange(range);
   if (yearHistoryDump && (!from || !to)) {
     return NextResponse.json({ error: "Invalid date range. Use YYYY-MM-DD dates." }, { status: 400 });
@@ -544,6 +784,35 @@ export async function GET(request: NextRequest) {
       ? `order-invoice-item-${label}.csv`
       : `order-invoice-${label}.csv`;
 
+  if (dumpWindow && (report !== "invoice" || yearHistoryDump)) {
+    return NextResponse.json(
+      { error: "Paged windows are only available for live invoice dumps" },
+      { status: 400 },
+    );
+  }
+
+  if (request.nextUrl.searchParams.get("plan") === "cursors") {
+    if (report !== "invoice" || yearHistoryDump) {
+      return NextResponse.json(
+        { error: "Cursor plan is only available for live invoice dumps" },
+        { status: 400 },
+      );
+    }
+    const rows = await prisma.order.findMany({
+      where: orderWhere,
+      orderBy: DUMP_ORDER_ORDER_BY,
+      select: { id: true, createdAt: true },
+    });
+    return NextResponse.json({
+      total: rows.length,
+      pageSize: DUMP_INVOICE_EXPORT_ORDERS,
+      pages: dumpInvoiceKeyPages(
+        rows.map((row) => ({ id: row.id, createdAt: row.createdAt.toISOString() })),
+        DUMP_INVOICE_EXPORT_ORDERS,
+      ),
+    });
+  }
+
   const includeHeader = request.nextUrl.searchParams.get("header") !== "0";
   const parts: string[] = [];
   const write = (text: string) => {
@@ -559,36 +828,28 @@ export async function GET(request: NextRequest) {
 
     if (yearHistoryDump && adaptWhere) {
       const yearCursor = parseHistoricalDumpCursor(after);
-      const [adaptInvoiceCount, liveRows, merchantUsers, userToGroup, creatorUsers, vendors] = await Promise.all([
-        prisma.adaptPurchaseHistory.count({ where: adaptWhere }),
-        report === "invoice-item"
-          ? prisma.orderLineItem.count({ where: { order: orderWhere } })
-          : prisma.order.count({ where: orderWhere }),
-        prisma.user.findMany({
-          where: { companyId, couponCodes: { isEmpty: false } },
-          select: { id: true, knownName: true, name: true, email: true, couponCodes: true },
-        }),
-        getMerchantGroupUserMap(companyId),
-        prisma.user.findMany({
-          where: { companyId, OR: [{ shopifyUserIds: { isEmpty: false } }, { erpnextUsername: { not: null } }] },
-          select: { email: true, shopifyUserIds: true, erpnextUsername: true },
-        }),
-        prisma.vendor.findMany({
-          where: { companyId },
-          select: { name: true },
-          orderBy: { name: "asc" },
-        }),
-      ]);
-      totalCsvRows = adaptInvoiceCount + liveRows;
-      const couponToMerchant = buildCouponToMerchantMap(merchantUsers, userToGroup);
-      const shopifyUserIdToEmail = buildShopifyUserIdToEmailMap(creatorUsers);
-      const erpnextUsernameToEmail = buildErpnextUsernameToEmailMap(creatorUsers);
-      const vendorNames = vendors.map((vendor) => vendor.name);
-      let brandCatalog: Map<string, AdaptCatalogHit> | null = null;
-      const getBrandCatalog = async () => {
-        if (!brandCatalog) brandCatalog = await loadDumpBrandCatalog(companyId);
-        return brandCatalog;
-      };
+      const refs = await loadDumpReferenceData(companyId);
+      const {
+        couponToMerchant,
+        userToGroup,
+        shopifyUserIdToEmail,
+        erpnextUsernameToEmail,
+        vendorNames,
+        aliasToRoster,
+      } = refs;
+      let knownLiveRows: number | null = null;
+      if (!after) {
+        const [adaptInvoiceCount, countedLiveRows] = await Promise.all([
+          prisma.adaptPurchaseHistory.count({ where: adaptWhere }),
+          report === "invoice-item"
+            ? prisma.orderLineItem.count({ where: { order: orderWhere } })
+            : prisma.order.count({ where: orderWhere }),
+        ]);
+        knownLiveRows = countedLiveRows;
+        totalCsvRows = adaptInvoiceCount + countedLiveRows;
+      }
+      const adaptPageSize =
+        report === "invoice-item" ? ADAPT_DUMP_ITEM_PAGE_SIZE : ADAPT_DUMP_INVOICE_PAGE_SIZE;
 
       let orderPhase = yearCursor.phase === "order";
       let orderCursorId = yearCursor.phase === "order" ? yearCursor.id : "";
@@ -597,15 +858,15 @@ export async function GET(request: NextRequest) {
         const fetchedAdapt = await prisma.adaptPurchaseHistory.findMany({
           where: adaptWhere,
           orderBy: [{ invoiceDate: "asc" }, { id: "asc" }],
-          take: ADAPT_DUMP_PAGE_SIZE + 1,
+          take: adaptPageSize + 1,
           ...(yearCursor.id ? { skip: 1, cursor: { id: yearCursor.id } } : {}),
           select: YEAR_HISTORY_DUMP_SELECT,
         });
-        const hasMoreAdapt = fetchedAdapt.length > ADAPT_DUMP_PAGE_SIZE;
-        const adaptPage = hasMoreAdapt ? fetchedAdapt.slice(0, ADAPT_DUMP_PAGE_SIZE) : fetchedAdapt;
+        const hasMoreAdapt = fetchedAdapt.length > adaptPageSize;
+        const adaptPage = hasMoreAdapt ? fetchedAdapt.slice(0, adaptPageSize) : fetchedAdapt;
 
         if (adaptPage.length > 0) {
-          const catalog = await getBrandCatalog();
+          const catalog = await loadCachedDumpBrandCatalog(companyId, refs);
 
           for (const invoice of adaptPage) {
             const location = invoice.companyLocation?.companyId === companyId ? invoice.companyLocation : null;
@@ -621,25 +882,27 @@ export async function GET(request: NextRequest) {
               merchantKnownName: invoice.merchantKnownName,
               financialStatus: invoice.financialStatus,
               lineItems: invoice.lineItems,
+              origin: invoice.origin,
+              importBatchId: invoice.importBatchId,
               contact,
             };
             if (report === "invoice-item") {
-              for (const row of mapAdaptInvoiceToDumpItemRows(input, catalog, vendorNames)) {
+              for (const row of mapAdaptInvoiceToDumpItemRows(input, catalog, vendorNames, aliasToRoster)) {
                 write(formatCsvDataLine(csvHeaders, row));
               }
             } else {
-              write(formatCsvDataLine(csvHeaders, mapAdaptInvoiceToDumpInvoiceRow(input, catalog, vendorNames)));
+              write(formatCsvDataLine(csvHeaders, mapAdaptInvoiceToDumpInvoiceRow(input, catalog, vendorNames, aliasToRoster)));
             }
           }
 
           if (hasMoreAdapt) {
             hasMore = true;
             nextCursor = adaptDumpCursor(adaptPage.at(-1)!.id);
-          } else if (liveRows > 0) {
+          } else if (await historicalDumpHasLiveOrders(orderWhere, knownLiveRows)) {
             hasMore = true;
             nextCursor = orderDumpStartCursor();
           }
-        } else if (liveRows > 0) {
+        } else if (await historicalDumpHasLiveOrders(orderWhere, knownLiveRows)) {
           orderPhase = true;
           orderCursorId = "";
         }
@@ -662,23 +925,31 @@ export async function GET(request: NextRequest) {
           const orders = hasMore ? fetchedOrders.slice(0, DUMP_ITEM_EXPORT_ORDERS) : fetchedOrders;
           nextCursor = hasMore ? orderDumpCursor(orders.at(-1)?.id ?? "") : "";
           if (orders.length > 0) {
-            const orderIdToManualCreatorEmail = await loadManualCreatorEmails(
+            const {
+              manualCreatorEmails: orderIdToManualCreatorEmail,
+              kokoRefNumbers: orderIdToKokoRefNumber,
+              erpPaymentModes,
+              contactByPhone,
+              brandCatalog: catalog,
+            } = await loadOrderDumpPageLookups({
               companyId,
-              orders.map((order) => order.id),
-            );
-            const orderIdToKokoRefNumber = await loadKokoRefNumbersForOrders(
-              companyId,
-              orders.map((order) => order.id),
-            );
-            const catalog = await getBrandCatalog();
+              orders,
+              refs,
+              includeBrandCatalog: true,
+            });
             await writeOrderedConcurrentLines(orders, write, async (order) => {
               const customerName =
                 getCustomerName(order.shippingAddress) ||
                 getCustomerName(order.billingAddress) ||
                 order.customerEmail ||
                 "";
-              const paymentGateway = dumpOrderPaymentGateway(order);
+              const paymentGateway = dumpOrderPaymentGateway(
+                order,
+                erpPaymentModes.get(order.id) ?? [],
+              );
               const invoiceNo = order.name ?? order.orderNumber ?? order.shopifyOrderId;
+              const customerPhone = resolveCustomerPhone(order) ?? null;
+              const contactFields = dumpContactFieldsForPhone(contactByPhone, customerPhone);
               const createdBy = resolveOrderCreatedByEmail({
                 sourceName: order.sourceName,
                 shopifyUserId: order.shopifyUserId,
@@ -768,7 +1039,9 @@ export async function GET(request: NextRequest) {
                   locationName: order.companyLocation.name,
                   customerName,
                   customerEmail: order.customerEmail,
-                  customerPhone: resolveCustomerPhone(order) ?? null,
+                  customerPhone,
+                  lastPurchaseDate: contactFields.lastPurchaseDate,
+                  allocatedMerchant: contactFields.allocatedMerchant,
                   sku: item.productItem.sku,
                   barcode: item.productItem.barcode,
                   brand: dumpLineBrand({
@@ -817,21 +1090,27 @@ export async function GET(request: NextRequest) {
           const orders = hasMore ? fetchedOrders.slice(0, DUMP_INVOICE_EXPORT_ORDERS) : fetchedOrders;
           nextCursor = hasMore ? orderDumpCursor(orders.at(-1)?.id ?? "") : "";
           if (orders.length > 0) {
-            const orderIdToManualCreatorEmail = await loadManualCreatorEmails(
+            const {
+              manualCreatorEmails: orderIdToManualCreatorEmail,
+              kokoRefNumbers: orderIdToKokoRefNumber,
+              erpPaymentModes,
+              contactByPhone,
+            } = await loadOrderDumpPageLookups({
               companyId,
-              orders.map((order) => order.id),
-            );
-            const orderIdToKokoRefNumber = await loadKokoRefNumbersForOrders(
-              companyId,
-              orders.map((order) => order.id),
-            );
+              orders,
+              refs,
+              includeBrandCatalog: false,
+            });
             await writeOrderedConcurrentLines(orders, write, async (order) => {
               const customerName =
                 getCustomerName(order.shippingAddress) ||
                 getCustomerName(order.billingAddress) ||
                 order.customerEmail ||
                 "";
-              const paymentGateway = dumpOrderPaymentGateway(order);
+              const paymentGateway = dumpOrderPaymentGateway(
+                order,
+                erpPaymentModes.get(order.id) ?? [],
+              );
               const merchantCouponCode = getMerchantCouponCode({
                 sourceName: order.sourceName,
                 discountCodes: order.discountCodes,
@@ -853,6 +1132,8 @@ export async function GET(request: NextRequest) {
                 userToGroup,
               });
               const invoiceNo = order.name ?? order.orderNumber ?? order.shopifyOrderId;
+              const customerPhone = resolveCustomerPhone(order) ?? null;
+              const contactFields = dumpContactFieldsForPhone(contactByPhone, customerPhone);
               const createdBy = resolveOrderCreatedByEmail({
                 sourceName: order.sourceName,
                 shopifyUserId: order.shopifyUserId,
@@ -892,7 +1173,9 @@ export async function GET(request: NextRequest) {
                 posWarehouse: order.erpnextWarehouse ?? null,
                 customerName,
                 customerEmail: order.customerEmail,
-                customerPhone: resolveCustomerPhone(order) ?? null,
+                customerPhone,
+                lastPurchaseDate: contactFields.lastPurchaseDate,
+                allocatedMerchant: contactFields.allocatedMerchant,
                 shippingPhone: resolveShippingPhone(order) ?? null,
                 billingAddress: formatAddress(order.billingAddress),
                 shippingAddress,
@@ -932,51 +1215,27 @@ export async function GET(request: NextRequest) {
         }
       }
     } else {
-      const [totalOrders, merchantUsers, userToGroup, creatorUsers, totalLineItems, vendors] = await Promise.all([
-        prisma.order.count({ where: orderWhere }),
-        prisma.user.findMany({
-          where: {
-            companyId,
-            couponCodes: { isEmpty: false },
-          },
-          select: {
-            id: true,
-            knownName: true,
-            name: true,
-            email: true,
-            couponCodes: true,
-          },
-        }),
-        getMerchantGroupUserMap(companyId),
-        prisma.user.findMany({
-          where: {
-            companyId,
-            OR: [
-              { shopifyUserIds: { isEmpty: false } },
-              { erpnextUsername: { not: null } },
-            ],
-          },
-          select: {
-            email: true,
-            shopifyUserIds: true,
-            erpnextUsername: true,
-          },
-        }),
-        report === "invoice-item"
-          ? prisma.orderLineItem.count({ where: { order: orderWhere } })
-          : Promise.resolve(0),
-        prisma.vendor.findMany({
-          where: { companyId },
-          select: { name: true },
-          orderBy: { name: "asc" },
-        }),
-      ]);
-      const couponToMerchant = buildCouponToMerchantMap(merchantUsers, userToGroup);
-      const shopifyUserIdToEmail = buildShopifyUserIdToEmailMap(creatorUsers);
-      const erpnextUsernameToEmail = buildErpnextUsernameToEmailMap(creatorUsers);
-      const vendorNames = vendors.map((vendor) => vendor.name);
-      totalCsvRows = report === "invoice-item" ? totalLineItems : totalOrders;
-      const brandCatalog = report === "invoice-item" ? await loadDumpBrandCatalog(companyId) : new Map<string, AdaptCatalogHit>();
+      const refs = await loadDumpReferenceData(companyId);
+      const {
+        couponToMerchant,
+        userToGroup,
+        shopifyUserIdToEmail,
+        erpnextUsernameToEmail,
+        vendorNames,
+        aliasToRoster,
+      } = refs;
+      if (!after && !dumpWindow) {
+        const [totalOrders, totalLineItems] = await Promise.all([
+          prisma.order.count({ where: orderWhere }),
+          report === "invoice-item"
+            ? prisma.orderLineItem.count({ where: { order: orderWhere } })
+            : Promise.resolve(0),
+        ]);
+        totalCsvRows = report === "invoice-item" ? totalLineItems : totalOrders;
+      }
+      const brandCatalog = report === "invoice-item"
+        ? await loadCachedDumpBrandCatalog(companyId, refs)
+        : new Map<string, AdaptCatalogHit>();
 
         if (report === "invoice-item") {
             const fetchedOrders = await prisma.order.findMany({
@@ -990,22 +1249,30 @@ export async function GET(request: NextRequest) {
             const orders = hasMore ? fetchedOrders.slice(0, DUMP_ITEM_EXPORT_ORDERS) : fetchedOrders;
             nextCursor = orders.at(-1)?.id ?? "";
             if (orders.length > 0) {
-            const orderIdToManualCreatorEmail = await loadManualCreatorEmails(
+            const {
+              manualCreatorEmails: orderIdToManualCreatorEmail,
+              kokoRefNumbers: orderIdToKokoRefNumber,
+              erpPaymentModes,
+              contactByPhone,
+            } = await loadOrderDumpPageLookups({
               companyId,
-              orders.map((order) => order.id),
-            );
-            const orderIdToKokoRefNumber = await loadKokoRefNumbersForOrders(
-              companyId,
-              orders.map((order) => order.id),
-            );
+              orders,
+              refs,
+              includeBrandCatalog: false,
+            });
             await writeOrderedConcurrentLines(orders, write, async (order) => {
       const customerName =
         getCustomerName(order.shippingAddress) ||
         getCustomerName(order.billingAddress) ||
         order.customerEmail ||
         "";
-      const paymentGateway = dumpOrderPaymentGateway(order);
+      const paymentGateway = dumpOrderPaymentGateway(
+        order,
+        erpPaymentModes.get(order.id) ?? [],
+      );
       const invoiceNo = order.name ?? order.orderNumber ?? order.shopifyOrderId;
+      const customerPhone = resolveCustomerPhone(order) ?? null;
+      const contactFields = dumpContactFieldsForPhone(contactByPhone, customerPhone);
       const createdBy = resolveOrderCreatedByEmail({
         sourceName: order.sourceName,
         shopifyUserId: order.shopifyUserId,
@@ -1098,7 +1365,9 @@ export async function GET(request: NextRequest) {
           locationName: order.companyLocation.name,
           customerName,
           customerEmail: order.customerEmail,
-          customerPhone: resolveCustomerPhone(order) ?? null,
+          customerPhone,
+          lastPurchaseDate: contactFields.lastPurchaseDate,
+          allocatedMerchant: contactFields.allocatedMerchant,
           sku: item.productItem.sku,
           barcode: item.productItem.barcode,
           brand: dumpLineBrand({
@@ -1137,31 +1406,48 @@ export async function GET(request: NextRequest) {
             }
         } else {
             const fetchedOrders = await prisma.order.findMany({
-              where: orderWhere,
+              where: dumpWindow ? { AND: [orderWhere, dumpKeyWindowFilter(dumpWindow)] } : orderWhere,
               orderBy: DUMP_ORDER_ORDER_BY,
-              take: DUMP_INVOICE_EXPORT_ORDERS + 1,
-              ...(after ? { skip: 1, cursor: { id: after } } : {}),
+              ...(dumpWindow
+                ? { take: DUMP_INVOICE_EXPORT_ORDERS + DUMP_INVOICE_WINDOW_SLACK + 1 }
+                : {
+                    take: DUMP_INVOICE_EXPORT_ORDERS + 1,
+                    ...(after ? { skip: 1, cursor: { id: after } } : {}),
+                  }),
               include: ORDER_DUMP_INVOICE_INCLUDE,
             });
-            hasMore = fetchedOrders.length > DUMP_INVOICE_EXPORT_ORDERS;
-            const orders = hasMore ? fetchedOrders.slice(0, DUMP_INVOICE_EXPORT_ORDERS) : fetchedOrders;
-            nextCursor = orders.at(-1)?.id ?? "";
+            if (dumpWindow && fetchedOrders.length > DUMP_INVOICE_EXPORT_ORDERS + DUMP_INVOICE_WINDOW_SLACK) {
+              throw new Error("Dump page is too large. Please try again.");
+            }
+            const orders = dumpWindow || fetchedOrders.length <= DUMP_INVOICE_EXPORT_ORDERS
+              ? fetchedOrders
+              : fetchedOrders.slice(0, DUMP_INVOICE_EXPORT_ORDERS);
+            if (!dumpWindow) {
+              hasMore = fetchedOrders.length > DUMP_INVOICE_EXPORT_ORDERS;
+              nextCursor = orders.at(-1)?.id ?? "";
+            }
             if (orders.length > 0) {
-            const orderIdToManualCreatorEmail = await loadManualCreatorEmails(
+            const {
+              manualCreatorEmails: orderIdToManualCreatorEmail,
+              kokoRefNumbers: orderIdToKokoRefNumber,
+              erpPaymentModes,
+              contactByPhone,
+            } = await loadOrderDumpPageLookups({
               companyId,
-              orders.map((order) => order.id),
-            );
-            const orderIdToKokoRefNumber = await loadKokoRefNumbersForOrders(
-              companyId,
-              orders.map((order) => order.id),
-            );
+              orders,
+              refs,
+              includeBrandCatalog: false,
+            });
             await writeOrderedConcurrentLines(orders, write, async (order) => {
     const customerName =
       getCustomerName(order.shippingAddress) ||
       getCustomerName(order.billingAddress) ||
       order.customerEmail ||
       "";
-    const paymentGateway = dumpOrderPaymentGateway(order);
+    const paymentGateway = dumpOrderPaymentGateway(
+      order,
+      erpPaymentModes.get(order.id) ?? [],
+    );
     const merchantCouponCode = getMerchantCouponCode({
       sourceName: order.sourceName,
       discountCodes: order.discountCodes,
@@ -1183,6 +1469,8 @@ export async function GET(request: NextRequest) {
       userToGroup,
     });
     const invoiceNo = order.name ?? order.orderNumber ?? order.shopifyOrderId;
+    const customerPhone = resolveCustomerPhone(order) ?? null;
+    const contactFields = dumpContactFieldsForPhone(contactByPhone, customerPhone);
     const createdBy = resolveOrderCreatedByEmail({
       sourceName: order.sourceName,
       shopifyUserId: order.shopifyUserId,
@@ -1222,7 +1510,9 @@ export async function GET(request: NextRequest) {
       posWarehouse: order.erpnextWarehouse ?? null,
       customerName,
       customerEmail: order.customerEmail,
-      customerPhone: resolveCustomerPhone(order) ?? null,
+      customerPhone,
+      lastPurchaseDate: contactFields.lastPurchaseDate,
+      allocatedMerchant: contactFields.allocatedMerchant,
       shippingPhone: resolveShippingPhone(order) ?? null,
       billingAddress: formatAddress(order.billingAddress),
       shippingAddress,
@@ -1263,7 +1553,7 @@ export async function GET(request: NextRequest) {
 
     }
 
-    if (!hasMore && !request.signal.aborted) {
+    if (!request.signal.aborted && ((!hasMore && !dumpWindow) || (dumpWindow && finalizeDump))) {
       await logReportDownload({
         companyId,
         userId: auth.context?.user?.id,

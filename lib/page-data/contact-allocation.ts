@@ -5,11 +5,14 @@ import {
   withStaffSalesAssignee,
   withStaffSalesAssignedMerchant,
 } from "@/lib/contacts/staff-sales-allocation";
-import { isMerchantRoleName } from "@/lib/merchant-role";
+import { lifetimeTotalsByContactId } from "@/lib/customer-insight/lifetime-totals-batch";
+import { pendingLoyaltySuggestion } from "@/lib/customer-insight/loyalty-outreach";
 import {
   canonicalizeAssignedMerchantLabels,
   expandAssignedMerchantFilter,
 } from "@/lib/customer-insight/merchant-label-aliases";
+import type { LoyaltyEligibilityDto } from "@/lib/customer-insight/types";
+import { isMerchantRoleName } from "@/lib/merchant-role";
 import { prisma } from "@/lib/prisma";
 
 const PREVIEW_LIMIT = 200;
@@ -58,6 +61,8 @@ export type ContactAllocationContact = {
   assignedMerchant: string | null;
   lastPurchaseAt: string | null;
   updatedAt: string;
+  /** Pending Gold/Platinum from lifetime spend; null when not eligible. */
+  loyaltyEligibility: LoyaltyEligibilityDto | null;
 };
 
 export type ContactAllocationAssignee = {
@@ -107,6 +112,7 @@ type ContactAllocationDbRow = {
   assignedMerchant: string | null;
   lastPurchaseAt: Date | null;
   updatedAt: Date;
+  loyaltyAssignedTier: string | null;
 };
 
 function clean(value?: string | null) {
@@ -213,11 +219,47 @@ export function buildContactAllocationWhereSql(
   return Prisma.join(conditions, " AND ");
 }
 
-function mapContact(contact: ContactAllocationDbRow): ContactAllocationContact {
+function mapContact(
+  contact: ContactAllocationDbRow,
+  loyaltyEligibility: LoyaltyEligibilityDto | null = null
+): ContactAllocationContact {
   return {
-    ...contact,
+    id: contact.id,
+    name: contact.name,
+    phoneNumber: contact.phoneNumber,
+    email: contact.email,
+    serviceProvider: contact.serviceProvider,
+    source: contact.source,
+    country: contact.country,
+    district: contact.district,
+    town: contact.town,
+    zone: contact.zone,
+    area: contact.area,
+    gender: contact.gender,
+    origin: contact.origin,
+    category: contact.category,
+    customerType: contact.customerType,
+    exWebCustomer: contact.exWebCustomer,
+    exOffCustomer: contact.exOffCustomer,
+    whatsappAllowed: contact.whatsappAllowed,
+    recentMerchant: contact.recentMerchant,
+    assignedMerchant: contact.assignedMerchant,
     lastPurchaseAt: contact.lastPurchaseAt?.toISOString() ?? null,
     updatedAt: contact.updatedAt.toISOString(),
+    loyaltyEligibility,
+  };
+}
+
+function eligibilityFromPending(
+  assignedTier: string | null | undefined,
+  lifetimeTotal: number
+): LoyaltyEligibilityDto | null {
+  const pending = pendingLoyaltySuggestion(assignedTier, lifetimeTotal);
+  if (!pending) return null;
+  return {
+    suggestedTier: pending.suggestedTier,
+    kind: pending.kind,
+    currentAssigned: pending.currentAssigned,
   };
 }
 
@@ -344,7 +386,8 @@ export async function fetchContactAllocationPageData(
         c."recentMerchant",
         c."assignedMerchant",
         c."lastPurchaseAt",
-        c."updatedAt"
+        c."updatedAt",
+        c."loyaltyAssignedTier"
       FROM "ContactMaster" c
       WHERE ${whereSql}
       ORDER BY c."updatedAt" DESC
@@ -376,8 +419,28 @@ export async function fetchContactAllocationPageData(
     fetchAssignedMerchantOptions(companyId),
   ]);
 
+  const lifetimeById =
+    contacts.length === 0
+      ? new Map<string, number>()
+      : await lifetimeTotalsByContactId(
+          companyId,
+          contacts.map((contact) => ({
+            id: contact.id,
+            email: contact.email,
+            phoneNumber: contact.phoneNumber,
+          }))
+        );
+
   return {
-    contacts: contacts.map(mapContact),
+    contacts: contacts.map((contact) =>
+      mapContact(
+        contact,
+        eligibilityFromPending(
+          contact.loyaltyAssignedTier,
+          lifetimeById.get(contact.id) ?? 0
+        )
+      )
+    ),
     total: Number(countRows[0]?.count ?? 0),
     options: {
       assignees: withStaffSalesAssignee(

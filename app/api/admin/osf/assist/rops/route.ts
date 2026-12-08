@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { writeAuditLog } from "@/lib/audit-log";
 import { resolveOsfColumns } from "@/lib/osf/column-config";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserContext, requirePermission } from "@/lib/rbac";
@@ -101,6 +102,24 @@ export async function PUT(request: NextRequest) {
       const message = err instanceof Error ? err.message : "Save failed";
       errors.push({ sku: skuInput, message: message.slice(0, 200) });
     }
+  }
+
+  if (updatedCells > 0) {
+    await writeAuditLog({
+      companyId,
+      actorUserId: context?.user?.id ?? null,
+      module: "purchasing",
+      action: "rop_assist_updated",
+      entityType: "ProductOsfRop",
+      entityId: null,
+      summary: `ROP assist updated ${updatedSkus} SKUs (${updatedCells} cells)`,
+      metadata: {
+        updatedSkus,
+        updatedCells,
+        errorCount: errors.length,
+        skus: items.slice(0, 50).map((item) => item.sku.trim()).filter(Boolean),
+      },
+    });
   }
 
   return NextResponse.json({

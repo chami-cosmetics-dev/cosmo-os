@@ -8,6 +8,12 @@ import { prisma } from "@/lib/prisma";
 
 export const COSMO_OSF_CONTRACT_VERSION = "cosmo-osf-push.v1" as const;
 
+/**
+ * Keep each Portal POST under Vercel's default ~4.5MB body limit.
+ * Full Main OSF (~3k lines + imageUrl/snapshots) must be split.
+ */
+export const OSF_PORTAL_PUSH_CHUNK_SIZE = 400;
+
 export type PortalPushSuccess = {
   importId: string;
   status: string;
@@ -17,6 +23,28 @@ export type PortalPushSuccess = {
   summary: unknown;
   requirements: unknown;
 };
+
+export type PortalChunkedPushSuccess = PortalPushSuccess & {
+  itemCount: number;
+  chunkCount: number;
+  chunks: Array<{
+    index: number;
+    itemCount: number;
+    importId: string;
+    replay: boolean;
+    deepLinkPath: string;
+    deepLinkUrl: string;
+  }>;
+};
+
+export function chunkOsfPortalPushRows<T>(rows: T[], size = OSF_PORTAL_PUSH_CHUNK_SIZE): T[][] {
+  const chunkSize = Number.isFinite(size) && size > 0 ? Math.floor(size) : OSF_PORTAL_PUSH_CHUNK_SIZE;
+  const out: T[][] = [];
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    out.push(rows.slice(i, i + chunkSize));
+  }
+  return out;
+}
 
 export class SupplierPortalPushError extends Error {
   readonly status: number;
@@ -69,9 +97,13 @@ export async function buildOsfPortalPushPayload(args: {
         status: { not: "archived" },
       },
       select: {
+        id: true,
         sku: true,
         productTitle: true,
         barcode: true,
+        imageUrl: true,
+        shopifyProductId: true,
+        shopifyVariantId: true,
         vendorId: true,
         erp1ProductPriority: true,
         erp2ProductPriority: true,
@@ -92,20 +124,57 @@ export async function buildOsfPortalPushPayload(args: {
   }
   const supplierById = new Map(suppliers.map((s) => [s.id, s]));
 
+  // Portal rejects duplicate SKU / lineKey (422). Keep one row per SKU.
+  const uniqueRows: typeof args.rows = [];
+  const seenSku = new Set<string>();
+  for (const row of args.rows) {
+    const sku = row.sku.trim();
+    if (!sku || seenSku.has(sku)) continue;
+    seenSku.add(sku);
+    uniqueRows.push({ ...row, sku });
+  }
+
   const missingBrand: string[] = [];
-  const items = args.rows.map((row) => {
+  const items = uniqueRows.map((row) => {
     const sku = row.sku.trim();
     const product = productBySku.get(sku);
     if (!product?.vendor?.id || !product.vendor.name) {
       missingBrand.push(sku);
     }
-    const totalOrderQty = snapshot.totalOrderQty.get(sku) ?? 0;
+    const totalOrderQty = Math.trunc(Number(snapshot.totalOrderQty.get(sku) ?? 0));
     const coverage = snapshot.snapshots.get(sku);
+    const barcode = product?.barcode?.trim();
+    const description = (
+      product?.productTitle?.trim() ||
+      row.description?.trim() ||
+      sku
+    ).slice(0, 2000);
+    const snapshotPayload =
+      coverage &&
+      (coverage.totalStock != null ||
+        coverage.totalRop != null ||
+        (coverage.columns?.length ?? 0) > 0)
+        ? {
+            ...(coverage.totalStock != null ? { totalStock: coverage.totalStock } : {}),
+            ...(coverage.totalRop != null ? { totalRop: coverage.totalRop } : {}),
+            ...(coverage.columns?.length
+              ? {
+                  columns: coverage.columns.filter(
+                    (col) =>
+                      col.columnKey?.trim() &&
+                      col.erpInstanceId?.trim() &&
+                      col.itemCode?.trim() &&
+                      col.warehouses.some((w) => w?.trim()),
+                  ),
+                }
+              : {}),
+          }
+        : undefined;
     return {
       lineKey: sku,
       sku,
-      description: product?.productTitle?.trim() || row.description || sku,
-      barcode: product?.barcode ?? undefined,
+      description,
+      ...(barcode ? { barcode } : {}),
       brand: {
         cosmoVendorId: product?.vendor?.id ?? "unknown",
         name: product?.vendor?.name ?? "Unknown brand",
@@ -114,8 +183,23 @@ export async function buildOsfPortalPushPayload(args: {
         erp1: product?.erp1ProductPriority ?? null,
         erp2: product?.erp2ProductPriority ?? null,
       },
-      quantity: { totalOrderQty },
-      ...(coverage ? { snapshot: coverage } : {}),
+      quantity: { totalOrderQty: Number.isFinite(totalOrderQty) ? Math.max(0, totalOrderQty) : 0 },
+      ...(snapshotPayload && Object.keys(snapshotPayload).length > 0
+        ? { snapshot: snapshotPayload }
+        : {}),
+      ...(product?.imageUrl?.trim()
+        ? {
+            imageUrl: product.imageUrl.trim().slice(0, 2000),
+            // Portal ProductCatalogueMedia APPROVED CHECK needs these identities.
+            cosmoProductItemId: product.id,
+            ...(product.shopifyProductId?.trim()
+              ? { shopifyProductId: product.shopifyProductId.trim().slice(0, 64) }
+              : {}),
+            ...(product.shopifyVariantId?.trim()
+              ? { shopifyVariantId: product.shopifyVariantId.trim().slice(0, 64) }
+              : {}),
+          }
+        : {}),
     };
   });
 
@@ -135,7 +219,7 @@ export async function buildOsfPortalPushPayload(args: {
     suggestedRequestQty: number;
   }> = [];
 
-  for (const row of args.rows) {
+  for (const row of uniqueRows) {
     const lineKey = row.sku.trim();
     for (const allocation of row.allocations) {
       if (!(allocation.qty > 0)) continue;
@@ -150,8 +234,8 @@ export async function buildOsfPortalPushPayload(args: {
       requestSuggestions.push({
         lineKey,
         cosmoSupplierId: supplierId,
-        cosmoSupplierCode: supplier?.code,
-        cosmoSupplierName: supplier?.name || allocation.supplierName,
+        ...(supplier?.code?.trim() ? { cosmoSupplierCode: supplier.code.trim() } : {}),
+        cosmoSupplierName: (supplier?.name || allocation.supplierName || "Supplier").trim(),
         suggestedRequestQty: allocation.qty,
       });
     }
@@ -161,6 +245,12 @@ export async function buildOsfPortalPushPayload(args: {
   const brandFilter = args.brandFilterVendorId
     ? { cosmoVendorId: args.brandFilterVendorId }
     : undefined;
+  const asOfDate =
+    typeof snapshot.asOfDate === "string" && /^\d{4}-\d{2}-\d{2}$/.test(snapshot.asOfDate)
+      ? snapshot.asOfDate
+      : undefined;
+  const actorEmail = args.actorEmail?.trim() || undefined;
+  const priorityFilter = args.priorityFilter?.trim() || undefined;
 
   return {
     idempotencyKey,
@@ -171,18 +261,18 @@ export async function buildOsfPortalPushPayload(args: {
         system: "cosmo-os" as const,
         cosmoCompanyId: args.companyId,
         sentAt: new Date().toISOString(),
-        asOfDate: snapshot.asOfDate,
+        ...(asOfDate ? { asOfDate } : {}),
         osfVariant: "main" as const,
         actorUserId: args.actorUserId,
-        actorEmail: args.actorEmail ?? undefined,
+        ...(actorEmail ? { actorEmail } : {}),
       },
       selection: {
         mode: "SUPPLIER_ORDERS_SELECTION" as const,
-        brandFilter,
-        priorityFilter: args.priorityFilter?.trim() || undefined,
+        ...(brandFilter ? { brandFilter } : {}),
+        ...(priorityFilter ? { priorityFilter } : {}),
       },
       items,
-      requestSuggestions,
+      ...(requestSuggestions.length > 0 ? { requestSuggestions } : {}),
     },
   };
 }
@@ -228,53 +318,103 @@ function openPreparedPush(ticket: string, config: ReturnType<typeof portalConfig
   }
 }
 
-export async function pushPreparedOsfToSupplierPortal(ticket: string, actor: TransferActor): Promise<PortalPushSuccess> {
+async function postOsfPayloadToPortal(
+  built: PreparedPush,
+  options?: { abortMs?: number },
+): Promise<PortalPushSuccess> {
   const config = portalConfig();
   const { baseUrl, token } = config;
-  const built = openPreparedPush(ticket, config, actor);
+  const body = JSON.stringify(built.payload);
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+    "Idempotency-Key": built.idempotencyKey,
+    "X-Contract-Version": COSMO_OSF_CONTRACT_VERSION,
+  };
+  // Chunked posts (~400 lines) finish well under this; leave headroom for Neon wake.
+  const abortMs = options?.abortMs ?? 120_000;
 
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 55_000);
+  async function postOnce(): Promise<Response> {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), abortMs);
+    try {
+      return await fetch(`${baseUrl}/api/integrations/cosmo/v1/requirement-imports`, {
+        method: "POST",
+        headers,
+        body,
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
   let response: Response;
   try {
-    response = await fetch(`${baseUrl}/api/integrations/cosmo/v1/requirement-imports`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        "Idempotency-Key": built.idempotencyKey,
-        "X-Contract-Version": COSMO_OSF_CONTRACT_VERSION,
-      },
-      body: JSON.stringify(built.payload),
-      signal: controller.signal,
-    });
+    response = await postOnce();
   } catch (err) {
-    throw new SupplierPortalPushError(
-      err instanceof Error && err.name === "AbortError"
-        ? "Supplier Portal request timed out."
-        : "Could not reach Supplier Portal.",
-      502,
-    );
-  } finally {
-    clearTimeout(timeout);
+    const transient =
+      err instanceof Error &&
+      (err.name === "AbortError" ||
+        /fetch failed|UND_ERR_SOCKET|other side closed|ECONNRESET|FUNCTION_PAYLOAD_TOO_LARGE/i.test(
+          `${err.message} ${err.cause ?? ""}`,
+        ));
+    if (transient) {
+      try {
+        response = await postOnce();
+      } catch (retryErr) {
+        throw new SupplierPortalPushError(
+          retryErr instanceof Error && retryErr.name === "AbortError"
+            ? "Supplier Portal request timed out."
+            : "Could not reach Supplier Portal (connection closed during transfer).",
+          502,
+        );
+      }
+    } else {
+      throw new SupplierPortalPushError("Could not reach Supplier Portal.", 502);
+    }
   }
 
   const json = (await response.json().catch(() => null)) as Record<string, unknown> | null;
   if (!response.ok) {
+    const nested =
+      json?.error && typeof json.error === "object"
+        ? (json.error as Record<string, unknown>)
+        : null;
+    const details = nested?.details ?? json?.details;
+    const detailHint = Array.isArray(details)
+      ? details
+          .slice(0, 3)
+          .map((row) => {
+            if (!row || typeof row !== "object") return null;
+            const issue = row as { path?: unknown; message?: unknown };
+            const path = typeof issue.path === "string" ? issue.path : "";
+            const msg = typeof issue.message === "string" ? issue.message : "";
+            if (!path && !msg) return null;
+            return path ? `${path}: ${msg}` : msg;
+          })
+          .filter(Boolean)
+          .join("; ")
+      : typeof details === "string"
+        ? details
+        : "";
     const message =
+      (typeof nested?.message === "string" && nested.message) ||
       (typeof json?.error === "string" && json.error) ||
       (typeof json?.message === "string" && json.message) ||
       `Supplier Portal rejected the send (${response.status}).`;
-    throw new SupplierPortalPushError(message, response.status, json);
+    throw new SupplierPortalPushError(
+      detailHint ? `${message} (${detailHint})` : message,
+      response.status >= 400 && response.status < 600 ? response.status : 502,
+      json,
+    );
   }
 
   const importId = typeof json?.importId === "string" ? json.importId : "";
   const deepLinkPath =
     typeof json?.deepLinkPath === "string"
       ? json.deepLinkPath
-      : importId
-        ? `/staff/osf-imports/${importId}`
-        : "";
+      : "/staff/osf";
   if (!importId || !deepLinkPath) {
     throw new SupplierPortalPushError(
       "Supplier Portal returned an incomplete success response.",
@@ -291,5 +431,95 @@ export async function pushPreparedOsfToSupplierPortal(ticket: string, actor: Tra
     deepLinkUrl: `${baseUrl}${deepLinkPath.startsWith("/") ? "" : "/"}${deepLinkPath}`,
     summary: json?.summary ?? null,
     requirements: json?.requirements ?? null,
+  };
+}
+
+export async function pushPreparedOsfToSupplierPortal(
+  ticket: string,
+  actor: TransferActor,
+): Promise<PortalPushSuccess> {
+  const config = portalConfig();
+  const built = openPreparedPush(ticket, config, actor);
+  // Legacy single-ticket path may still carry a large prepared body.
+  return postOsfPayloadToPortal(built, { abortMs: 240_000 });
+}
+
+/**
+ * Push OSF rows to Portal in bounded chunks so the POST body stays under
+ * Vercel's function request limit. Each chunk is its own idempotent import;
+ * board upserts merge by SKU across chunks.
+ */
+export async function pushOsfRowsToSupplierPortalInChunks(
+  args: Omit<Parameters<typeof buildOsfPortalPushPayload>[0], "idempotencyKey" | "rows"> & {
+    rows: WorkingOrderRow[];
+    chunkSize?: number;
+  },
+): Promise<PortalChunkedPushSuccess> {
+  const { rows, chunkSize, ...shared } = args;
+  if (rows.length === 0) {
+    throw new SupplierPortalPushError("No SKUs to send.", 400);
+  }
+
+  const batches = chunkOsfPortalPushRows(rows, chunkSize ?? OSF_PORTAL_PUSH_CHUNK_SIZE);
+  const chunks: PortalChunkedPushSuccess["chunks"] = [];
+  let sentItems = 0;
+
+  for (let index = 0; index < batches.length; index++) {
+    const batch = batches[index]!;
+    try {
+      const built = await buildOsfPortalPushPayload({
+        ...shared,
+        rows: batch,
+      });
+      const result = await postOsfPayloadToPortal(built, { abortMs: 120_000 });
+      chunks.push({
+        index: index + 1,
+        itemCount: batch.length,
+        importId: result.importId,
+        replay: result.replay,
+        deepLinkPath: result.deepLinkPath,
+        deepLinkUrl: result.deepLinkUrl,
+      });
+      sentItems += batch.length;
+    } catch (err) {
+      const reason =
+        err instanceof SupplierPortalPushError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : "Supplier Portal transfer failed";
+      throw new SupplierPortalPushError(
+        sentItems > 0
+          ? `Sent ${sentItems} of ${rows.length} lines (${chunks.length}/${batches.length} chunks), then failed on chunk ${index + 1}: ${reason}`
+          : `Supplier Portal transfer failed on chunk ${index + 1} of ${batches.length}: ${reason}`,
+        err instanceof SupplierPortalPushError ? err.status : 502,
+        {
+          itemCount: rows.length,
+          sentItemCount: sentItems,
+          chunkCount: batches.length,
+          completedChunks: chunks,
+          failedChunk: index + 1,
+          cause: err instanceof SupplierPortalPushError ? err.details : undefined,
+        },
+      );
+    }
+  }
+
+  const last = chunks[chunks.length - 1]!;
+  return {
+    importId: last.importId,
+    status: chunks.every((c) => c.replay) ? "REPLAY" : "ACCEPTED",
+    replay: chunks.every((c) => c.replay),
+    deepLinkPath: last.deepLinkPath,
+    deepLinkUrl: last.deepLinkUrl,
+    summary: {
+      itemCount: rows.length,
+      chunkCount: batches.length,
+      chunkSize: chunkSize ?? OSF_PORTAL_PUSH_CHUNK_SIZE,
+    },
+    requirements: null,
+    itemCount: rows.length,
+    chunkCount: batches.length,
+    chunks,
   };
 }

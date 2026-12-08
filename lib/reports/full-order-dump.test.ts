@@ -11,13 +11,14 @@ import {
 } from "@/lib/reports/adapt-history-dump";
 
 const db = vi.hoisted(() => ({
-  order: { count: vi.fn(), findMany: vi.fn() },
+  order: { count: vi.fn(), findMany: vi.fn(), findFirst: vi.fn() },
   orderLineItem: { count: vi.fn() },
   adaptPurchaseHistory: { count: vi.fn(), findMany: vi.fn() },
   productItem: { findMany: vi.fn() },
   vendor: { findMany: vi.fn() },
   user: { findMany: vi.fn() },
   auditLog: { findMany: vi.fn() },
+  role: { findMany: vi.fn() },
 }));
 const { authorize, logDownload } = vi.hoisted(() => ({
   authorize: vi.fn(),
@@ -84,6 +85,8 @@ describe("year-by-year invoice dumps", () => {
     db.vendor.findMany.mockResolvedValue([{ name: "OGX" }, { name: "The Ordinary" }]);
     db.user.findMany.mockResolvedValue([]);
     db.auditLog.findMany.mockResolvedValue([]);
+    db.role.findMany.mockResolvedValue([]);
+    db.order.findFirst.mockResolvedValue(null);
   });
 
   it("includes Adapt history then Cosmo orders for year-by-year downloads", async () => {

@@ -1,7 +1,9 @@
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { sendSms } from "@/lib/hutch-sms";
 import { prisma } from "@/lib/prisma";
 import {
   discountPercentForTier,
+  loyaltySmsBrandName,
   purposeForLoyaltyTier,
   tierLabel,
 } from "@/lib/sms-templates/catalog";
@@ -150,7 +152,10 @@ export async function maybeSendLoyaltyWishSms(input: {
       input.companyId,
       contact.assignedMerchant,
     );
-    const officePhone = await getLoyaltySmsOfficePhone(input.companyId);
+    // Office line = allocated merchant Staff mobile; company setting is fallback only.
+    const companyOfficePhone = await getLoyaltySmsOfficePhone(input.companyId);
+    const merchantOfficePhone = merchant.merchantPhone.trim();
+    const officePhone = merchantOfficePhone || companyOfficePhone;
     const vars = buildLoyaltyWishPlaceholderVars({
       customerName: contact.name,
       tier: tierLabel(input.tier),
@@ -158,6 +163,7 @@ export async function maybeSendLoyaltyWishSms(input: {
       merchantName: merchant.merchantName,
       merchantPhone: merchant.merchantPhone,
       officePhone,
+      brandName: loyaltySmsBrandName(isVaultOsDeployment()),
     });
     const messageBody = renderSmsTemplatePlaceholders(picked.body, vars).trim();
     if (!messageBody) {

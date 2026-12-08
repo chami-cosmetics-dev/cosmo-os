@@ -4,7 +4,7 @@ import { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
 
-export const AUDIT_LOG_MODULES = ["reports", "users", "roles", "orders", "contacts", "settings", "staff", "complaints", "academy", "products", "store-allocation", "material-transfer", "customer-insight", "merchant-dashboard", "consultation-insights", "shop-stock-locations"] as const;
+export const AUDIT_LOG_MODULES = ["reports", "users", "roles", "orders", "contacts", "settings", "staff", "complaints", "academy", "products", "purchasing", "store-allocation", "material-transfer", "customer-insight", "merchant-dashboard", "consultation-insights", "shop-stock-locations"] as const;
 
 export const AUDIT_LOG_ACTIONS = [
   "download",
@@ -83,6 +83,9 @@ export const AUDIT_LOG_ACTIONS = [
   "consultation_created",
   "consultation_review_updated",
   "consultation_deleted",
+  "rop_imported",
+  "rop_updated",
+  "rop_assist_updated",
   "shop_stock_location_created",
   "shop_stock_location_updated",
   "shop_stock_location_activated",
@@ -217,6 +220,11 @@ export const AUDIT_LOG_ACTION_GROUPS = [
     key: "consultation-insights",
     label: "Consultation Insights",
     actions: ["consultation_created", "consultation_review_updated", "consultation_deleted"],
+  },
+  {
+    key: "purchasing",
+    label: "Purchasing",
+    actions: ["rop_imported", "rop_updated", "rop_assist_updated"],
   },
   {
     key: "shop-stock-locations",

@@ -1,9 +1,11 @@
 import "server-only";
 
+import { cache } from "react";
+
 import { prisma } from "@/lib/prisma";
 import type { ShopScope } from "@/lib/material-transfer/receive";
 
-export async function loadShopScope(userId: string, companyId: string): Promise<ShopScope> {
+async function loadShopScopeUncached(userId: string, companyId: string): Promise<ShopScope> {
   const profile = await prisma.employeeProfile.findFirst({
     where: { userId, companyId },
     select: {
@@ -27,3 +29,6 @@ export async function loadShopScope(userId: string, companyId: string): Promise<
     outletName: profile?.outlet?.name?.trim() || null,
   };
 }
+
+/** One shop-scope Prisma read per request (dashboard layout may share callers). */
+export const loadShopScope = cache(loadShopScopeUncached);

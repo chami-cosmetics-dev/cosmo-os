@@ -9,17 +9,22 @@ import { notify } from "@/lib/notify";
 import {
   DUMP_HAS_MORE_HEADER,
   DUMP_NEXT_CURSOR_HEADER,
+  DUMP_PAGE_CONCURRENCY,
   DUMP_PAGE_CONTACTS_HEADER,
   DUMP_TOTAL_HEADER,
   countCsvDataRows,
   createCsvRowCounter,
+  dumpFinalizeHref,
+  dumpInvoicePlanHref,
   dumpPageIncludesHeader,
   dumpProgressPercent,
+  dumpWindowPageHref,
   nextDumpPageHref,
   parseContentDispositionFilename,
   parseDumpCountHeader,
   parseDumpFlagHeader,
   parseDumpTotalHeader,
+  type DumpKeyWindow,
 } from "@/lib/reports/dump-download";
 import { cn } from "@/lib/utils";
 
@@ -32,6 +37,44 @@ type DumpDownloadButtonProps = {
   /** Button style; "default" (filled) unless set. */
   variant?: "default" | "outline";
 };
+
+function isDumpKeyWindow(value: unknown): value is DumpKeyWindow {
+  if (!value || typeof value !== "object") return false;
+  const page = value as DumpKeyWindow;
+  return Boolean(page.newest?.id && page.newest?.createdAt && page.oldest?.id && page.oldest?.createdAt);
+}
+
+async function readDumpError(res: Response) {
+  const text = await res.text();
+  let message = `Download failed (${res.status})`;
+  try {
+    const json = JSON.parse(text) as { error?: string };
+    if (json.error) message = json.error;
+  } catch {
+    if (text.trim()) message = text.trim().slice(0, 200);
+  }
+  return message;
+}
+
+async function mapWithConcurrency<T>(
+  items: T[],
+  limit: number,
+  mapper: (item: T, index: number) => Promise<void>,
+) {
+  let nextIndex = 0;
+  const workers = Math.min(Math.max(1, limit), items.length);
+  await Promise.all(
+    Array.from({ length: workers }, async () => {
+      while (nextIndex < items.length) {
+        const index = nextIndex;
+        nextIndex += 1;
+        const item = items[index];
+        if (item === undefined) return;
+        await mapper(item, index);
+      }
+    }),
+  );
+}
 
 function triggerBlobDownload(blob: Blob, fileName: string) {
   const url = URL.createObjectURL(blob);
@@ -67,6 +110,79 @@ export function DumpDownloadButton({
     onBusyChange?.(true);
     notify.loading(`Preparing ${label}…`, toastId);
     try {
+      async function downloadParallelInvoiceDump() {
+        const invoicePlanHref = dumpInvoicePlanHref(href);
+        if (!invoicePlanHref) return false;
+        let planRes: Response;
+        try {
+          planRes = await fetch(invoicePlanHref, { credentials: "same-origin" });
+        } catch {
+          return false;
+        }
+        if (!planRes.ok) return false;
+        let plan: { total?: unknown; pages?: unknown };
+        try {
+          plan = (await planRes.json()) as { total?: unknown; pages?: unknown };
+        } catch {
+          return false;
+        }
+        if (!Array.isArray(plan.pages) || plan.pages.length === 0) return false;
+        if (!plan.pages.every(isDumpKeyWindow)) {
+          throw new Error("Download plan was invalid. Please try again.");
+        }
+        const pages = plan.pages;
+        const expectedRows = typeof plan.total === "number" && plan.total > 0 ? plan.total : 0;
+        const pageChunks: ArrayBuffer[] = new Array(pages.length);
+        let parallelRows = 0;
+        let parallelFileName = "dump.csv";
+        let parallelContentType = "text/csv;charset=utf-8";
+        let shownPercent = 0;
+
+        await mapWithConcurrency(pages, DUMP_PAGE_CONCURRENCY, async (page, index) => {
+          let windowHref = dumpWindowPageHref(href, page, index === 0);
+          if (index === pages.length - 1) windowHref = dumpFinalizeHref(windowHref);
+          const res = await fetch(windowHref, { credentials: "same-origin" });
+          if (!res.ok) throw new Error(await readDumpError(res));
+          const buffer = await res.arrayBuffer();
+          const claimed = parseDumpCountHeader(res.headers.get(DUMP_PAGE_CONTACTS_HEADER));
+          const counted = countCsvDataRows(new TextDecoder().decode(buffer), dumpPageIncludesHeader(windowHref));
+          if (counted < claimed) {
+            throw new Error(
+              `Download was incomplete: received ${counted.toLocaleString()} of ${claimed.toLocaleString()} rows. Please try again.`,
+            );
+          }
+          pageChunks[index] = buffer;
+          if (index === 0) {
+            parallelContentType = res.headers.get("Content-Type") ?? parallelContentType;
+            parallelFileName =
+              parseContentDispositionFilename(res.headers.get("Content-Disposition")) ?? parallelFileName;
+          }
+          parallelRows += counted;
+          const nextPercent = expectedRows > 0 ? dumpProgressPercent(parallelRows, expectedRows) : 0;
+          if (nextPercent > shownPercent) {
+            shownPercent = nextPercent;
+            setPercent(nextPercent);
+            notify.loading(`Downloading ${label} — ${nextPercent}%`, toastId);
+          }
+        });
+
+        if (expectedRows > 0 && parallelRows < expectedRows) {
+          throw new Error(
+            `Download was incomplete: received ${parallelRows.toLocaleString()} of ${expectedRows.toLocaleString()} rows. Please try again.`,
+          );
+        }
+        if (pageChunks.some((chunk) => chunk == null)) {
+          throw new Error("Download stopped early. Please try again.");
+        }
+
+        setPercent(100);
+        triggerBlobDownload(new Blob(pageChunks, { type: parallelContentType }), parallelFileName);
+        notify.success(`${label} downloaded.`, toastId);
+        return true;
+      }
+
+      if (await downloadParallelInvoiceDump()) return;
+
       const chunks: BlobPart[] = [];
       let pageHref = href;
       let expectedRows = 0;
@@ -79,17 +195,7 @@ export function DumpDownloadButton({
 
       for (let page = 0; page < maxPages; page += 1) {
         const res = await fetch(pageHref, { credentials: "same-origin" });
-        if (!res.ok) {
-          const text = await res.text();
-          let message = `Download failed (${res.status})`;
-          try {
-            const json = JSON.parse(text) as { error?: string };
-            if (json.error) message = json.error;
-          } catch {
-            if (text.trim()) message = text.trim().slice(0, 200);
-          }
-          throw new Error(message);
-        }
+        if (!res.ok) throw new Error(await readDumpError(res));
 
         contentType = res.headers.get("Content-Type") ?? contentType;
         fileName =

@@ -72,10 +72,11 @@ async function erpGetList<T>(
     filters: unknown;
     fields: string[];
     limit: number;
+    timeoutMs: number;
   },
 ): Promise<T[]> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 5000);
+  const timer = setTimeout(() => controller.abort(), args.timeoutMs);
   try {
     const res = await fetch(`${creds.baseUrl}/api/method/frappe.client.get_list`, {
       method: "POST",
@@ -109,6 +110,8 @@ export async function fetchErpPaymentLegsByInvoice(input: {
   apiKey: string;
   apiSecret: string;
   invoiceNames: string[];
+  /** Wall-clock budget for both ERP list calls. Defaults to 5s. */
+  timeoutMs?: number;
 }): Promise<Map<string, BookNoteOrderPaymentEntryInput[]>> {
   const invoiceNames = [
     ...new Set(input.invoiceNames.map((n) => n.trim()).filter(Boolean)),
@@ -121,6 +124,9 @@ export async function fetchErpPaymentLegsByInvoice(input: {
     apiKey: input.apiKey,
     apiSecret: input.apiSecret,
   };
+  const started = Date.now();
+  const budget = input.timeoutMs ?? 5000;
+  if (budget < 200) return new Map();
 
   const refs = await erpGetList<PaymentLedgerRow>(creds, {
     doctype: "Payment Ledger Entry",
@@ -130,7 +136,8 @@ export async function fetchErpPaymentLegsByInvoice(input: {
       ["against_voucher_no", "in", invoiceNames],
     ],
     fields: ["voucher_no", "against_voucher_no", "amount"],
-    limit: 200,
+    limit: Math.min(500, Math.max(invoiceNames.length * 4, 50)),
+    timeoutMs: budget,
   });
   if (refs.length === 0) return new Map();
 
@@ -139,6 +146,9 @@ export async function fetchErpPaymentLegsByInvoice(input: {
   ];
   if (parentNames.length === 0) return new Map();
 
+  const remaining = budget - (Date.now() - started);
+  if (remaining < 200) return new Map();
+
   const entries = await erpGetList<PaymentEntryRow>(creds, {
     doctype: "Payment Entry",
     filters: [
@@ -146,7 +156,8 @@ export async function fetchErpPaymentLegsByInvoice(input: {
       ["docstatus", "=", 1],
     ],
     fields: ["name", "mode_of_payment", "payment_type", "docstatus"],
-    limit: 100,
+    limit: Math.min(500, parentNames.length),
+    timeoutMs: remaining,
   });
 
   return groupErpPaymentLegs(
