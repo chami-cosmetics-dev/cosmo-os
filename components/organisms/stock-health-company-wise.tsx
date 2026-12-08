@@ -68,8 +68,8 @@ const BANDS: Record<CompanyWiseBand, { head: string; cell: string; pct: string; 
 
 const NUM = "whitespace-nowrap px-2 text-right tabular-nums";
 /** Type and Location stay on the left while the table scrolls sideways. */
-const STICKY_TYPE = "sticky left-0 z-20 w-[76px] min-w-[76px] bg-card";
-const STICKY_LOCATION = "sticky left-[76px] z-20 min-w-[130px] bg-card shadow-[2px_0_0_0_var(--border)]";
+const STICKY_TYPE = "sticky left-0 z-20 w-[62px] min-w-[62px] max-w-[62px] px-2 bg-card";
+const STICKY_LOCATION = "sticky left-[64px] z-20 min-w-[130px] bg-card shadow-[2px_0_0_0_var(--border)]";
 
 /**
  * The mail's two Company Wise tables as one: Company Wise groups, Company Total, then the Out of

@@ -148,6 +148,10 @@
     {
       "path": "/api/cron/sales-budget-auto-save",
       "schedule": "0,30 17 * * *"
+    },
+    {
+      "path": "/api/cron/sales-budget-nightly",
+      "schedule": "0,20,40 20 * * *"
     }
   ],
   "functions": {
@@ -169,6 +173,14 @@
     },
     "app/api/admin/customer-insight/call-queue/report/export/route.ts": {
       "maxDuration": 800
+    },
+    "app/api/cron/sales-budget-nightly/route.ts": {
+      "maxDuration": 800,
+      "memory": 3008
+    },
+    "app/api/admin/purchasing/sales-budget/export/route.ts": {
+      "maxDuration": 800,
+      "memory": 3008
     }
   },
   "ignoreCommand": "node scripts/vercel-should-build.mjs",

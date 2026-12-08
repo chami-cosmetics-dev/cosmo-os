@@ -1,4 +1,5 @@
 import {
+  STOCK_HEALTH_CRITICAL_STOCK_MAX,
   STOCK_HEALTH_ROP_PASS_PERCENT,
   STOCK_HEALTH_ROP_ROW_ORDER,
   STOCK_HEALTH_STATUSES,
@@ -254,6 +255,14 @@ export function isZeroStock(stock: number): boolean {
   return stock <= 0;
 }
 
+/**
+ * A Common SKU counted as Critical Stock: total stock from 1 to 3 units, both included
+ * (STOCK_HEALTH_CRITICAL_STOCK_MAX). Overlaps the ROP groups, like 0' Stock.
+ */
+export function isCriticalStock(stock: number): boolean {
+  return stock >= 1 && stock <= STOCK_HEALTH_CRITICAL_STOCK_MAX;
+}
+
 export type StockHealthRopGroup = "fail" | "noRopNoStock" | "noRopWithStock" | "pass";
 
 /**
@@ -266,7 +275,7 @@ export function ropGroupOf(stock: number, rop: number): StockHealthRopGroup {
 }
 
 function emptyRopCounts(): StockHealthRopCounts {
-  return { fail: 0, noRopNoStock: 0, noRopWithStock: 0, pass: 0, total: 0, zeroStock: 0 };
+  return { fail: 0, noRopNoStock: 0, noRopWithStock: 0, pass: 0, total: 0, zeroStock: 0, criticalStock: 0 };
 }
 
 export type StockHealthRopRow = StockHealthCommonSkuRow & {
@@ -304,6 +313,7 @@ export function summarizeRopStatus(
       counts[row.group] += 1;
       counts.total += 1;
       if (isZeroStock(row.stock)) counts.zeroStock += 1;
+      if (isCriticalStock(row.stock)) counts.criticalStock += 1;
     }
   }
 

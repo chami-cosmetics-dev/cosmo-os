@@ -78,13 +78,14 @@ const PRIORITY_COLOURS = [
 
 /** ROP Status column bands (screen colours, light only). */
 type Band = { headBg: string; headText: string; cellBg: string; cellText: string; pctText: string; edge: string };
-const BANDS: Record<"pass" | "fail" | "noRopWithStock" | "noRopNoStock" | "total" | "zeroStock", Band> = {
+const BANDS: Record<"pass" | "fail" | "noRopWithStock" | "noRopNoStock" | "total" | "zeroStock" | "criticalStock", Band> = {
   pass: { headBg: "#a7f3d0", headText: "#064e3b", cellBg: "#ecfdf5", cellText: "#047857", pctText: "#059669", edge: "#10b981" },
   fail: { headBg: "#fecdd3", headText: "#881337", cellBg: "#fff1f2", cellText: "#be123c", pctText: "#e11d48", edge: "#f43f5e" },
   noRopWithStock: { headBg: "#fde68a", headText: "#78350f", cellBg: "#fffbeb", cellText: "#b45309", pctText: "#d97706", edge: "#f59e0b" },
   noRopNoStock: { headBg: "#cbd5e1", headText: "#0f172a", cellBg: "#f8fafc", cellText: "#0f172a", pctText: MUTED, edge: "#64748b" },
   total: { headBg: "#bae6fd", headText: "#0c4a6e", cellBg: "#e0f2fe", cellText: "#0f172a", pctText: MUTED, edge: "#0ea5e9" },
   zeroStock: { headBg: "#fed7aa", headText: "#7c2d12", cellBg: "#fff7ed", cellText: "#c2410c", pctText: "#ea580c", edge: "#f97316" },
+  criticalStock: { headBg: "#f5d0fe", headText: "#701a75", cellBg: "#fdf4ff", cellText: "#a21caf", pctText: "#c026d3", edge: "#d946ef" },
 };
 
 const GROUP_COLUMNS: Array<{ key: "pass" | "fail" | "noRopWithStock" | "noRopNoStock"; label: string; pctLabel: string }> = [
@@ -285,6 +286,17 @@ function ropCells(counts: StockHealthRopCounts, isTotalRow: boolean): string {
       "background-color": z.cellBg,
       color: z.pctText,
       "font-weight": weight,
+    }) +
+    td(formatMailNumber(counts.criticalStock), {
+      "background-color": BANDS.criticalStock.cellBg,
+      color: BANDS.criticalStock.cellText,
+      "font-weight": weight ?? "bold",
+      "border-left": `2px solid ${BANDS.criticalStock.edge}`,
+    }) +
+    td(formatMailPercent(counts.criticalStock, counts.total), {
+      "background-color": BANDS.criticalStock.cellBg,
+      color: BANDS.criticalStock.pctText,
+      "font-weight": weight,
     })
   );
 }
@@ -303,11 +315,13 @@ function ropStatusHtml(data: StockHealthSummaryMailData): string {
     GROUP_COLUMNS.map((col) => bandHead(col.label, BANDS[col.key], true) + bandHead(col.pctLabel, BANDS[col.key], false)).join("") +
     bandHead("Grand Total", BANDS.total, true, true) +
     bandHead("0' Stock", BANDS.zeroStock, true) +
-    bandHead("0' Stock %", BANDS.zeroStock, false);
+    bandHead("0' Stock %", BANDS.zeroStock, false) +
+    bandHead("Critical Stock", BANDS.criticalStock, true) +
+    bandHead("Critical Stock %", BANDS.criticalStock, false);
   const rows = data.rop.rows.map((row) => `<tr>${statusCell(row.status)}${ropCells(row, false)}</tr>`).join("");
 
   return `${TABLE_OPEN}
-<tr>${th("Priority Status", {}, ' rowspan="2"')}${th(`${escapeHtml(data.month)} - ${escapeHtml(data.dateLabel)}`, { "font-size": "13px" }, ' colspan="11"')}</tr>
+<tr>${th("Priority Status", {}, ' rowspan="2"')}${th(`${escapeHtml(data.month)} - ${escapeHtml(data.dateLabel)}`, { "font-size": "13px" }, ' colspan="13"')}</tr>
 <tr>${heads}</tr>
 ${rows}
 <tr style="background-color:${TOTAL_ROW_BG}">${totalLabelCell()}${ropCells(data.rop.grandTotal, true)}</tr>
@@ -575,8 +589,10 @@ ${note(weeklyNote)}`,
     ...common,
     overallTableHtml: `${heading(STOCK_HEALTH_MAIL_PART_TITLES.rop)}
 ${ropStatusHtml(data)}
-${note("PASS = stock above 50% of ROP. 0' Stock = out of stock in all companies.")}
-${note("0' Stock overlaps the groups and is not in the Grand Total.")}`,
+${note("PASS = stock above 50% of ROP.")}
+${note("0' Stock = out of stock in all companies.")}
+${note("Critical Stock = the count of items whose stock is between 1 and 3 units (1 and 3 included), in all companies.")}
+${note("0' Stock and Critical Stock overlap the groups and are not in the Grand Total.")}`,
     companyWiseTableHtml: locations
       ? `${heading("Stock Availability Status - Company Wise")}
 ${locationTableHtml(locations, LOCATION_GROUPS, { companyTotal: true })}
@@ -699,10 +715,10 @@ function buildPlain(data: StockHealthSummaryMailData, subject: string, part: Sto
   } else {
     lines.push(`${STOCK_HEALTH_MAIL_PART_TITLES.rop.toUpperCase()} (${data.month})`);
     const ropLine = (label: string, c: StockHealthRopCounts) =>
-      `${label}: PASS ${c.pass} (${formatMailPercent(c.pass, c.total)}), FAIL ${c.fail} (${formatMailPercent(c.fail, c.total)}), No ROP - With Stock ${c.noRopWithStock} (${formatMailPercent(c.noRopWithStock, c.total)}), No ROP - No Stock ${c.noRopNoStock} (${formatMailPercent(c.noRopNoStock, c.total)}), Grand Total ${c.total}, 0' Stock ${c.zeroStock} (${formatMailPercent(c.zeroStock, c.total)})`;
+      `${label}: PASS ${c.pass} (${formatMailPercent(c.pass, c.total)}), FAIL ${c.fail} (${formatMailPercent(c.fail, c.total)}), No ROP - With Stock ${c.noRopWithStock} (${formatMailPercent(c.noRopWithStock, c.total)}), No ROP - No Stock ${c.noRopNoStock} (${formatMailPercent(c.noRopNoStock, c.total)}), Grand Total ${c.total}, 0' Stock ${c.zeroStock} (${formatMailPercent(c.zeroStock, c.total)}), Critical Stock ${c.criticalStock} (${formatMailPercent(c.criticalStock, c.total)})`;
     for (const row of data.rop.rows) lines.push(ropLine(row.status, row));
     lines.push(ropLine("Grand Total", data.rop.grandTotal));
-    lines.push("", "0' Stock = out of stock in all companies. It overlaps the groups and is not in the Grand Total.");
+    lines.push("", "0' Stock = out of stock in all companies. Critical Stock = items whose stock is between 1 and 3 units (1 and 3 included), in all companies. Both overlap the groups and are not in the Grand Total.");
     if (data.locations?.length) {
       lines.push("", "STOCK AVAILABILITY STATUS - COMPANY WISE");
       const priorities = locationPriorities(data.locations);
