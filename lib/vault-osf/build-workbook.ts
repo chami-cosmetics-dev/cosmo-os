@@ -123,6 +123,7 @@ export function vaultColumnDefs(units: VaultBusinessUnit[], asOfDate: string): V
   }
 
   defs.push({ key: "mrp", header: "MRP", section: "Pricing", band: "price" });
+  defs.push({ key: "wholesale", header: "Wholesale Price", band: "price" });
   defs.push({ key: "discountedPrice", header: "Discounted Price", band: "price" });
   defs.push({ key: "maxSale", header: "Max sale", section: "Derived", band: "calc" });
   defs.push({ key: "ave", header: "AVE", band: "calc" });
@@ -177,7 +178,7 @@ export function vaultOsfSubtotalColumn(key: string): boolean {
   if (key.startsWith("sales:")) return true;
   if (key.startsWith("purchQty:")) return true;
   if (key.startsWith("purchValue:")) return true;
-  if (key === "mrp" || key === "discountedPrice") return true;
+  if (key === "mrp" || key === "wholesale" || key === "discountedPrice") return true;
   if (key === "maxSale" || key === "ave") return true;
   if (key.startsWith("reorder:")) return true;
   if (key === "reorderTotal") return true;
@@ -249,6 +250,7 @@ export function buildVaultMainRows(input: VaultWorkbookInput): Array<Record<stri
 
     const price = input.prices.get(item.sku);
     row.mrp = price?.mrp ?? null;
+    row.wholesale = price?.wholesale ?? null;
     row.discountedPrice = price?.discountedPrice ?? null;
     const targetRate = input.targetPurchaseRates?.get(item.sku);
     row.targetPurchaseRate = targetRate == null ? null : targetRate;
