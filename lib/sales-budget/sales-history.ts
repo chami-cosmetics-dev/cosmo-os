@@ -12,7 +12,7 @@ import {
   commonSkuOf,
   saleScopeFor,
   vatClassOf,
-  type SalesBudgetBase,
+  type SalesHistoryBase,
   type VariantRow,
 } from "@/lib/sales-budget/page-data";
 import { loadCountedSaleLines, merchantLabel } from "@/lib/sales-budget/sales-data";
@@ -53,7 +53,7 @@ export type SalesHistoryRow = Record<(typeof SALES_HISTORY_HEADERS)[number], str
  * - online sale by a shop's online merchant → SHOP-ONLINE, Location = that merchant's shop.
  */
 export async function buildSalesHistoryRows(
-  base: SalesBudgetBase,
+  base: SalesHistoryBase,
   endMonth: string,
 ): Promise<SalesHistoryRow[]> {
   const { sales } = base;
@@ -187,11 +187,32 @@ export function salesHistoryCsv(rows: SalesHistoryRow[]): string {
 }
 
 /**
+ * The same CSV as salesHistoryCsv, split into parts of at most `partRows` data rows: part 0 is
+ * the BOM + header row (+ its rows), later parts are data rows only. Joined in order they are
+ * byte-for-byte salesHistoryCsv(rows). Always at least one part (header only when no rows).
+ */
+export function salesHistoryCsvParts(
+  rows: SalesHistoryRow[],
+  partRows: number,
+): Array<{ text: string; rowCount: number }> {
+  const size = Math.max(1, Math.floor(partRows));
+  const line = (row: SalesHistoryRow) =>
+    `${SALES_HISTORY_HEADERS.map((h) => escapeCsvCell(row[h])).join(",")}\r\n`;
+  const parts: Array<{ text: string; rowCount: number }> = [];
+  for (let start = 0; start === 0 || start < rows.length; start += size) {
+    const slice = rows.slice(start, start + size);
+    const head = start === 0 ? `﻿${SALES_HISTORY_HEADERS.map(escapeCsvCell).join(",")}\r\n` : "";
+    parts.push({ text: head + slice.map(line).join(""), rowCount: slice.length });
+  }
+  return parts;
+}
+
+/**
  * Sales history CSV for months before `endMonth`: the Export uses the current month (what
  * today's Highest Sale Qty covers); a saved budget uses the month it was saved in.
  */
 export async function buildSalesHistoryCsv(
-  base: SalesBudgetBase,
+  base: SalesHistoryBase,
   endMonth: string,
 ): Promise<string> {
   return salesHistoryCsv(await buildSalesHistoryRows(base, endMonth));

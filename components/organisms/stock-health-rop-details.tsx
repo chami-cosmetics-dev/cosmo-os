@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Download, Loader2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Download, Loader2, X } from "lucide-react";
 
 import { priorityLabelClass } from "@/components/organisms/item-trends/priority-label";
 import {
@@ -37,10 +37,15 @@ import {
   DEFAULT_ROP_DETAILS_FILTERS,
   ROP_DETAILS_SORT_LABELS,
   ROP_DETAILS_STATUS_LABELS,
+  ROP_DETAILS_STOCK_LEVEL_LABELS,
+  ROP_DETAILS_STOCK_LEVELS,
   ROP_DETAILS_STATUSES,
   ropDetailsFiltersActive,
   type RopDetailsFilters,
+  type RopDetailsStockLevel,
   type RopDetailsSort,
+  type RopDetailsSortField,
+  ROP_DETAILS_SORT_FIELD_LABELS,
   type StockHealthRopDetails,
 } from "@/lib/stock-health/rop-details";
 import { cn } from "@/lib/utils";
@@ -187,6 +192,20 @@ export function StockHealthRopDetailsCard({
               ))}
             </select>
           </label>
+          <label className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
+            Stock
+            <select
+              className={cn(SELECT_CLASS, "min-w-[170px] font-normal text-foreground")}
+              value={filters.stockLevel}
+              onChange={(e) => set({ stockLevel: e.target.value as RopDetailsStockLevel })}
+            >
+              {ROP_DETAILS_STOCK_LEVELS.map((level) => (
+                <option key={level} value={level}>
+                  {ROP_DETAILS_STOCK_LEVEL_LABELS[level]}
+                </option>
+              ))}
+            </select>
+          </label>
           <div className="flex flex-col gap-1 text-xs font-medium text-muted-foreground">
             <span id="rop-details-percent">Percentage</span>
             <div className="flex gap-2">
@@ -217,9 +236,15 @@ export function StockHealthRopDetailsCard({
             Sort by %
             <select
               className={cn(SELECT_CLASS, "min-w-[160px] font-normal text-foreground")}
-              value={filters.sort}
-              onChange={(e) => set({ sort: e.target.value as RopDetailsSort })}
+              value={filters.sortBy === "percent" ? filters.sort : ""}
+              onChange={(e) => set({ sortBy: "percent", sort: e.target.value as RopDetailsSort })}
             >
+              {/* Shown while the Stock / ROP header arrows are sorting. */}
+              {filters.sortBy !== "percent" ? (
+                <option value="" disabled>
+                  By {ROP_DETAILS_SORT_FIELD_LABELS[filters.sortBy]}
+                </option>
+              ) : null}
               {(Object.keys(ROP_DETAILS_SORT_LABELS) as RopDetailsSort[]).map((sort) => (
                 <option key={sort} value={sort}>
                   {ROP_DETAILS_SORT_LABELS[sort]}
@@ -254,8 +279,12 @@ export function StockHealthRopDetailsCard({
             <TableRow>
               <TableHead className={cn(HEAD_CLASS, "text-left")}>Common SKU / Item name</TableHead>
               <TableHead className={cn(HEAD_CLASS, "w-[170px]")}>Status</TableHead>
-              <TableHead className={cn(HEAD_CLASS, "w-[90px]")}>Stock</TableHead>
-              <TableHead className={cn(HEAD_CLASS, "w-[90px]")}>ROP</TableHead>
+              <TableHead className={cn(HEAD_CLASS, "w-[110px]")}>
+                <SortArrows label="Stock" field="stock" filters={filters} onSort={set} />
+              </TableHead>
+              <TableHead className={cn(HEAD_CLASS, "w-[110px]")}>
+                <SortArrows label="ROP" field="rop" filters={filters} onSort={set} />
+              </TableHead>
               <TableHead className={cn(HEAD_CLASS, "w-[110px]")}>Reorder Qty</TableHead>
               <TableHead className={cn(HEAD_CLASS, "w-[110px]")}>Stock % of ROP</TableHead>
             </TableRow>
@@ -313,5 +342,42 @@ export function StockHealthRopDetailsCard({
         </Table>
       </CardContent>
     </Card>
+  );
+}
+
+/** A column header with ▲ (lowest to highest) and ▼ (highest to lowest); the active one is lit. */
+function SortArrows({
+  label,
+  field,
+  filters,
+  onSort,
+}: {
+  label: string;
+  field: Exclude<RopDetailsSortField, "percent">;
+  filters: RopDetailsFilters;
+  onSort: (patch: Partial<RopDetailsFilters>) => void;
+}) {
+  const active = (sort: RopDetailsSort) => filters.sortBy === field && filters.sort === sort;
+  const arrow = (sort: RopDetailsSort, Icon: typeof ArrowUp, title: string) => (
+    <button
+      type="button"
+      onClick={() => onSort({ sortBy: field, sort })}
+      title={`${label}: ${title}`}
+      aria-label={`Sort by ${label}, ${title}`}
+      aria-pressed={active(sort)}
+      className={cn(
+        "rounded p-0.5 transition-colors hover:bg-muted hover:text-foreground",
+        active(sort) ? "bg-primary/15 text-primary" : "text-muted-foreground/70",
+      )}
+    >
+      <Icon className="h-3.5 w-3.5" />
+    </button>
+  );
+  return (
+    <span className="inline-flex items-center justify-end gap-1">
+      {label}
+      {arrow("asc", ArrowUp, "lowest to highest")}
+      {arrow("desc", ArrowDown, "highest to lowest")}
+    </span>
   );
 }

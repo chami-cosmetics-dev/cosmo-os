@@ -24,6 +24,7 @@ import {
 import { formatAppIsoDateTime } from "@/lib/format-datetime";
 import { notify } from "@/lib/notify";
 import type { StockHealthRopGroup } from "@/lib/stock-health/calc";
+import type { RopDetailsStockLevel } from "@/lib/stock-health/rop-details";
 import type {
   StockHealthRopCounts,
   StockHealthRopStatus,
@@ -73,6 +74,12 @@ const BANDS = {
     pct: "bg-orange-500/[0.07] text-orange-700/75 dark:text-orange-300/75",
     edge: "border-l-2 border-l-orange-500/60",
   },
+  criticalStock: {
+    head: "bg-fuchsia-500/25 text-fuchsia-900 dark:text-fuchsia-100",
+    cell: "bg-fuchsia-500/[0.07] font-medium text-fuchsia-700 dark:text-fuchsia-300",
+    pct: "bg-fuchsia-500/[0.07] text-fuchsia-700/75 dark:text-fuchsia-300/75",
+    edge: "border-l-2 border-l-fuchsia-500/60",
+  },
 } satisfies Record<string, Band>;
 
 const GROUP_COLUMNS: Array<{
@@ -120,10 +127,13 @@ function DetailsLink({ count, onClick }: { count: number; onClick: () => void })
 function CountCells({
   counts,
   onOpenZeroStock,
+  onOpenCritical,
   onOpenDetails,
 }: {
   counts: StockHealthRopCounts;
   onOpenZeroStock: () => void;
+  /** Opens ROP Details filtered to Critical Stock. */
+  onOpenCritical: () => void;
   /** A group count (or null = the Grand Total column). */
   onOpenDetails: (group: StockHealthRopGroup | null) => void;
 }) {
@@ -155,6 +165,12 @@ function CountCells({
       <TableCell className={cn(NUM_CELL_CLASS, BANDS.zeroStock.pct)}>
         {share(counts.zeroStock, counts.total)}
       </TableCell>
+      <TableCell className={cn(NUM_CELL_CLASS, BANDS.criticalStock.cell, BANDS.criticalStock.edge)}>
+        <DetailsLink count={counts.criticalStock} onClick={onOpenCritical} />
+      </TableCell>
+      <TableCell className={cn(NUM_CELL_CLASS, BANDS.criticalStock.pct)}>
+        {share(counts.criticalStock, counts.total)}
+      </TableCell>
     </>
   );
 }
@@ -182,7 +198,7 @@ function GroupCells({
 
 /**
  * ROP Status: each Common SKU in one group by total stock / total ROP (all variants).
- * 0' Stock overlaps the groups and is not part of the Grand Total.
+ * 0' Stock and Critical Stock (stock 1–3) overlap the groups and are not part of the Grand Total.
  */
 export function StockHealthRopStatusCard({
   reloadKey = 0,
@@ -200,7 +216,11 @@ export function StockHealthRopStatusCard({
    * Any other count — status row (null = Grand Total row) and group column (null = Grand Total
    * column). Opens ROP Details filtered to it.
    */
-  onOpenRopDetails: (status: StockHealthStatus | null, group: StockHealthRopGroup | null) => void;
+  onOpenRopDetails: (
+    status: StockHealthStatus | null,
+    group: StockHealthRopGroup | null,
+    stockLevel?: RopDetailsStockLevel,
+  ) => void;
 }) {
   const [data, setData] = useState<StockHealthRopStatus | null>(null);
   const [loading, setLoading] = useState(true);
@@ -247,11 +267,19 @@ export function StockHealthRopStatusCard({
       <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-3 space-y-0">
         <div>
           <CardTitle className="text-base">ROP Status</CardTitle>
-          <p className="text-xs text-muted-foreground">
-            {data
-              ? `Live ERP stock vs OSF ROP (website drafts with no stock left out) as of ${formatAppIsoDateTime(data.fetchedAt)}. PASS = stock above 50% of ROP. 0' Stock overlaps the groups and is not in the Grand Total.`
-              : "Common SKUs by stock against ROP."}
-          </p>
+          {data ? (
+            <div className="space-y-0.5 text-xs text-muted-foreground">
+              <p>
+                Live ERP stock vs OSF ROP (website drafts with no stock left out) as of{" "}
+                {formatAppIsoDateTime(data.fetchedAt)}.
+              </p>
+              <p>PASS = stock above 50% of ROP.</p>
+              <p>Critical Stock = the count of items whose stock is between 1 and 3 units (1 and 3 included).</p>
+              <p>0&apos; Stock and Critical Stock overlap the groups and are not in the Grand Total.</p>
+            </div>
+          ) : (
+            <p className="text-xs text-muted-foreground">Common SKUs by stock against ROP.</p>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {/* Live ERP figures (same cache as the table) — per Common SKU and per ERP SKU. */}
@@ -285,7 +313,7 @@ export function StockHealthRopStatusCard({
             <TableHeader>
               <TableRow>
                 <TableHead rowSpan={2} className={HEAD_CLASS}>Priority Status</TableHead>
-                <TableHead colSpan={11} className={cn(HEAD_CLASS, "text-sm")}>
+                <TableHead colSpan={13} className={cn(HEAD_CLASS, "text-sm")}>
                   {data?.month ?? ""}
                 </TableHead>
               </TableRow>
@@ -301,12 +329,16 @@ export function StockHealthRopStatusCard({
                 <TableHead className={cn(HEAD_CLASS, BANDS.total.head, BANDS.total.edge)}>Grand Total</TableHead>
                 <TableHead className={cn(HEAD_CLASS, BANDS.zeroStock.head, BANDS.zeroStock.edge)}>0&apos; Stock</TableHead>
                 <TableHead className={cn(HEAD_CLASS, BANDS.zeroStock.head)}>0&apos; Stock %</TableHead>
+                <TableHead className={cn(HEAD_CLASS, BANDS.criticalStock.head, BANDS.criticalStock.edge)}>
+                  Critical Stock
+                </TableHead>
+                <TableHead className={cn(HEAD_CLASS, BANDS.criticalStock.head)}>Critical Stock %</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {!data ? (
                 <TableRow>
-                  <TableCell colSpan={12} className="h-32 text-center">
+                  <TableCell colSpan={14} className="h-32 text-center">
                     {loading ? (
                       <Loader2 className="mx-auto h-5 w-5 animate-spin text-muted-foreground" />
                     ) : (
@@ -322,6 +354,7 @@ export function StockHealthRopStatusCard({
                       <CountCells
                         counts={row}
                         onOpenZeroStock={() => onOpenOutOfStock(row.status)}
+                        onOpenCritical={() => onOpenRopDetails(row.status, null, "critical")}
                         onOpenDetails={(group) => onOpenRopDetails(row.status, group)}
                       />
                     </TableRow>
@@ -331,6 +364,7 @@ export function StockHealthRopStatusCard({
                     <CountCells
                       counts={data.grandTotal}
                       onOpenZeroStock={() => onOpenOutOfStock(null)}
+                      onOpenCritical={() => onOpenRopDetails(null, null, "critical")}
                       onOpenDetails={(group) => onOpenRopDetails(null, group)}
                     />
                   </TableRow>

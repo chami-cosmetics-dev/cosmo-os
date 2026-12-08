@@ -56,6 +56,11 @@ export type SalesBudgetSalesData = {
   merchantNameById: Map<string, string>;
   /** "MER<n>" → the user owning that merchant coupon (unassigned online orders' merchant). */
   userByMerCode: Map<string, string>;
+  /**
+   * When the sales figures came from the nightly run: that run's time. Null = calculated live
+   * from the orders (no nightly run for this month yet).
+   */
+  salesAsOf: Date | null;
   fetchedAt: Date;
 };
 
@@ -151,11 +156,16 @@ function saleMerchantId(row: SaleAttributionRow, userByMerCode: Map<string, stri
   return userByMerCode.get(SALES_BUDGET_DM_GENERAL_MER_CODE) ?? null;
 }
 
+/** One aggregated sales row: units by variant SKU × month × raw sale attribution. */
+export type SalesBucketRow = SaleAttributionRow & {
+  sku: string;
+  month: string;
+  qty: bigint | number;
+};
+
 /** Units by variant SKU × month × POS flag × POS warehouse × merchant (counted lines only). */
 async function querySalesBuckets(companyId: string, endExclusive: Date) {
-  return prisma.$queryRaw<
-    Array<SaleAttributionRow & { sku: string; month: string; qty: bigint | number }>
-  >(Prisma.sql`
+  return prisma.$queryRaw<SalesBucketRow[]>(Prisma.sql`
     SELECT btrim(pi.sku) AS sku,
            ${SALE_MONTH_SQL} AS month,
            ${SALE_ATTRIBUTION_SQL},
@@ -163,6 +173,58 @@ async function querySalesBuckets(companyId: string, endExclusive: Date) {
     ${countedSaleLinesSql(companyId, endExclusive)}
     GROUP BY 1, 2, 3, 4, 5, 6
   `);
+}
+
+/**
+ * Nightly run: writes the same rows as querySalesBuckets (months before `endMonth`) into
+ * SalesBudgetSalesBucket under `runId`, inside the database. Returns the rows written.
+ */
+export async function insertSalesBuckets(
+  companyId: string,
+  runId: string,
+  endMonth: string,
+): Promise<number> {
+  const { start: endExclusive } = salesMonthBounds(endMonth);
+  return prisma.$executeRaw(Prisma.sql`
+    INSERT INTO "SalesBudgetSalesBucket"
+      ("companyId", "runId", "sku", "month", "pos", "warehouse", "merchantId", "merCode", "qty")
+    SELECT ${companyId}, ${runId}, b.sku, b.month, b.pos, b.warehouse, b.merchant_id, b.mer_code, b.qty
+    FROM (
+      SELECT btrim(pi.sku) AS sku,
+             ${SALE_MONTH_SQL} AS month,
+             ${SALE_ATTRIBUTION_SQL},
+             SUM(li.quantity)::int AS qty
+      ${countedSaleLinesSql(companyId, endExclusive)}
+      GROUP BY 1, 2, 3, 4, 5, 6
+    ) b
+  `);
+}
+
+/**
+ * The live nightly run's rows when it covers `currentMonth` (every month before it), else null
+ * (no run yet, or the run is from an earlier month: calculate live).
+ */
+async function loadStoredSalesBuckets(
+  companyId: string,
+  currentMonth: string,
+): Promise<{ rows: SalesBucketRow[]; asOf: Date } | null> {
+  const readSync = () =>
+    prisma.salesBudgetSalesSync.findUnique({
+      where: { companyId },
+      select: { runId: true, endMonth: true, lastSyncedAt: true },
+    });
+  // A new run replaces the old one's rows when it goes live: re-read if that happened mid-read.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const sync = await readSync();
+    if (!sync?.runId || sync.endMonth !== currentMonth || !sync.lastSyncedAt) return null;
+    const rows = await prisma.$queryRaw<SalesBucketRow[]>(Prisma.sql`
+      SELECT sku, month, pos, warehouse, "merchantId" AS merchant_id, "merCode" AS mer_code, qty
+      FROM "SalesBudgetSalesBucket"
+      WHERE "companyId" = ${companyId} AND "runId" = ${sync.runId}
+    `);
+    if ((await readSync())?.runId === sync.runId) return { rows, asOf: sync.lastSyncedAt };
+  }
+  return null;
 }
 
 /** One counted sales line (the rows behind the buckets), with the order's details. */
@@ -361,12 +423,31 @@ const capitalizeWords = (name: string) =>
 export const merchantLabel = (user: Parameters<typeof getMerchantDisplayName>[0]) =>
   capitalizeWords(getMerchantDisplayName(user));
 
-async function buildSalesData(companyId: string): Promise<SalesBudgetSalesData> {
-  const currentMonth = monthKeyInColombo(new Date());
+/**
+ * Sales figures for every month before `currentMonth`: the nightly run's rows when it covers
+ * this month, else the live query. `"none"` skips them (callers that only need the merchant
+ * lists, e.g. the nightly sales history).
+ */
+async function loadSalesBuckets(
+  companyId: string,
+  currentMonth: string,
+  source: "stored-or-live" | "none",
+): Promise<{ rows: SalesBucketRow[]; asOf: Date | null }> {
+  if (source === "none") return { rows: [], asOf: null };
+  const stored = await loadStoredSalesBuckets(companyId, currentMonth);
+  if (stored) return stored;
   const { start: currentMonthStart } = salesMonthBounds(currentMonth);
+  return { rows: await querySalesBuckets(companyId, currentMonthStart), asOf: null };
+}
 
-  const [rows, users, onlineMerchants, outletStaff] = await Promise.all([
-    querySalesBuckets(companyId, currentMonthStart),
+export async function buildSalesData(
+  companyId: string,
+  options: { buckets?: "stored-or-live" | "none"; now?: Date } = {},
+): Promise<SalesBudgetSalesData> {
+  const currentMonth = monthKeyInColombo(options.now ?? new Date());
+
+  const [{ rows, asOf }, users, onlineMerchants, outletStaff] = await Promise.all([
+    loadSalesBuckets(companyId, currentMonth, options.buckets ?? "stored-or-live"),
     prisma.user.findMany({
       where: { couponCodes: { isEmpty: false } },
       select: { id: true, couponCodes: true },
@@ -490,8 +571,14 @@ async function buildSalesData(companyId: string): Promise<SalesBudgetSalesData> 
       outletStaff.flatMap((p) => (p.user ? [[p.userId, merchantLabel(p.user)] as const] : [])),
     ),
     userByMerCode,
+    salesAsOf: asOf,
     fetchedAt: new Date(),
   };
+}
+
+/** Drops this server's cached sales for the company (a nightly run just went live). */
+export function clearSalesBudgetSalesCache(companyId: string) {
+  cache.delete(companyId);
 }
 
 /**

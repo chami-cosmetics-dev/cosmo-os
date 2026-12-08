@@ -36,6 +36,7 @@ import { ListPager } from "@/components/organisms/item-trends/list-pager";
 import { priorityLabelClass } from "@/components/organisms/item-trends/priority-label";
 import { useBudgetQtyEdits } from "@/components/organisms/sales-budget-qty-edits";
 import { SavedBudgetsPanel } from "@/components/organisms/sales-budget-saved-panel";
+import { DumpDownloadButton } from "@/components/molecules/dump-download-button";
 import {
   COLUMN_COUNT,
   formatNumber,
@@ -341,8 +342,8 @@ export function SalesBudgetPanel() {
   };
 
   /**
-   * Builds the zip (Excel + sales history) with a progress bar fed by the server's progress
-   * lines, then downloads it.
+   * Builds the budget Excel with a progress bar fed by the server's progress lines, then
+   * downloads it. The sales history is its own download (Sales history button).
    */
   const exportWorkbook = async () => {
     if (exporting) return;
@@ -372,7 +373,9 @@ export function SalesBudgetPanel() {
       if (!result) throw new Error("Export failed");
       setExportPercent(100);
       const bytes = Uint8Array.from(atob(result.file), (c) => c.charCodeAt(0));
-      const blob = new Blob([bytes], { type: "application/zip" });
+      const blob = new Blob([bytes], {
+        type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      });
       const name = result.name;
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -429,8 +432,11 @@ export function SalesBudgetPanel() {
           )}
         >
           {data?.erpFetchedAt ? (
-            <span className="text-xs text-muted-foreground">
-              ERP stock as of {formatAppIsoDateTime(data.erpFetchedAt)}
+            <span className="flex flex-col text-xs text-muted-foreground">
+              <span>ERP stock as of {formatAppIsoDateTime(data.erpFetchedAt)}</span>
+              {data.salesAsOf ? (
+                <span>Sales figures as of {formatAppIsoDateTime(data.salesAsOf)}</span>
+              ) : null}
             </span>
           ) : null}
           <Button
@@ -466,6 +472,13 @@ export function SalesBudgetPanel() {
             {exporting ? <ExportProgressBar percent={exportPercent} /> : null}
           </div>
           {exporting ? <ExportProgressCard percent={exportPercent} /> : null}
+          {/* Every sales line behind Highest Sale Qty, prepared nightly, downloaded in pages. */}
+          <DumpDownloadButton
+            href="/api/admin/purchasing/sales-budget/history"
+            label="Sales history"
+            variant="outline"
+            className="h-8 px-3 text-sm"
+          />
         </div>
       </div>
 

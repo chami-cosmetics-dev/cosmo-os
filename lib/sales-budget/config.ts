@@ -232,6 +232,8 @@ export type SalesBudgetPageData = {
   limit: number;
   /** When the ERP stock report + tax status were last rebuilt (ISO). */
   erpFetchedAt: string;
+  /** Nightly run the sales figures came from (ISO); null = calculated live (no run yet). */
+  salesAsOf: string | null;
   /** Brand / priority dropdown options for the current tab + merchant/shop + channel. */
   brands: string[];
   priorities: string[];

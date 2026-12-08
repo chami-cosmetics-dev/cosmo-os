@@ -30,6 +30,7 @@ import {
 } from "@/lib/sales-budget/config";
 import {
   getSalesBudgetErpData,
+  getSalesBudgetTaxStatus,
   type SalesBudgetErpData,
 } from "@/lib/sales-budget/erp-data";
 import {
@@ -228,6 +229,33 @@ export async function loadSalesBudgetBase(
     };
   });
   return { companyId, catalog, erp, sales };
+}
+
+/** What the sales history CSV needs: the catalog (ERP tax status merged) + the sales data. */
+export type SalesHistoryBase = Pick<SalesBudgetBase, "companyId" | "catalog" | "sales">;
+
+/**
+ * The sales history's inputs without the ERP stock report or pricing: the active catalog with
+ * ERP Tax Status merged (same rule as loadSalesBudgetBase) and the given sales data.
+ */
+export async function loadSalesHistoryBase(
+  companyId: string,
+  sales: SalesBudgetSalesData,
+): Promise<SalesHistoryBase> {
+  const rawCatalog = await loadCatalog(companyId);
+  const tax = await getSalesBudgetTaxStatus(
+    companyId,
+    rawCatalog.map((v) => v.sku),
+  );
+  const catalog = rawCatalog.map((v) => {
+    const key = normalizeSkuKey(v.sku);
+    return {
+      ...v,
+      erp1TaxStatus: tax.erp1TaxBySku.has(key) ? (tax.erp1TaxBySku.get(key) ?? null) : v.erp1TaxStatus,
+      erp2TaxStatus: tax.erp2TaxBySku.has(key) ? (tax.erp2TaxBySku.get(key) ?? null) : v.erp2TaxStatus,
+    };
+  });
+  return { companyId, catalog, sales };
 }
 
 /**
@@ -723,6 +751,7 @@ export async function buildSalesBudgetPage(
     page,
     limit: options.limit,
     erpFetchedAt: ctx.erp.fetchedAt.toISOString(),
+    salesAsOf: ctx.sales.salesAsOf?.toISOString() ?? null,
     brands,
     priorities,
     merchants: [...ctx.sales.onlineMerchantIds.keys()],

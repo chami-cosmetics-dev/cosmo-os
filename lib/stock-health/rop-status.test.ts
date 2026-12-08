@@ -58,9 +58,20 @@ describe("summarizeRopStatus", () => {
       pass: 1,
       total: 3,
       zeroStock: 0,
+      criticalStock: 1, // XYZ: stock 1
     });
     expect(result.find((r) => r.status === "Low")).toMatchObject({ noRopNoStock: 1, total: 1, zeroStock: 1 });
-    expect(grandTotal).toEqual({ fail: 1, noRopNoStock: 1, noRopWithStock: 1, pass: 1, total: 4, zeroStock: 1 });
+    expect(grandTotal).toEqual({ fail: 1, noRopNoStock: 1, noRopWithStock: 1, pass: 1, total: 4, zeroStock: 1, criticalStock: 1 });
+  });
+
+  it("counts Critical Stock (stock 1 to 3, both included) across groups without changing the total", () => {
+    const stock = { Z_1: 0, A_1: 1, B_1: 2, C_1: 3, D_1: 4, E_1: -2 };
+    const rows = rowsFor(
+      Object.keys(stock).map((sku) => ({ sku, brand: null, priority: "Top", siteStatus: "active", itemName: null })),
+      stock,
+    );
+    const { grandTotal } = summarizeRopStatus(buildRopRows(rows, new Map([["A_1", 10], ["D_1", 4]])));
+    expect(grandTotal).toMatchObject({ total: 6, zeroStock: 2, criticalStock: 3 });
   });
 
   it("counts 0' Stock across groups without changing the total", () => {

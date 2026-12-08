@@ -24,6 +24,7 @@ import type { StockHealthRopGroup } from "@/lib/stock-health/calc";
 import {
   DEFAULT_ROP_DETAILS_FILTERS,
   type RopDetailsFilters,
+  type RopDetailsStockLevel,
 } from "@/lib/stock-health/rop-details";
 
 export function StockHealthPanel() {
@@ -54,11 +55,16 @@ export function StockHealthPanel() {
     setOutOfStockFilter(status ?? "all");
     setTab("out_of_stock");
   };
-  const openRopDetails = (status: StockHealthStatus | null, group: StockHealthRopGroup | null) => {
+  const openRopDetails = (
+    status: StockHealthStatus | null,
+    group: StockHealthRopGroup | null,
+    stockLevel: RopDetailsStockLevel = "all",
+  ) => {
     setRopDetailsFilters({
       ...DEFAULT_ROP_DETAILS_FILTERS,
       priority: status ?? "all",
       status: group ?? "all",
+      stockLevel,
     });
     setTab("rop_details");
   };

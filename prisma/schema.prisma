@@ -131,6 +131,9 @@ model Company {
   newItemRequestVotes             NewItemRequestVote[]
   loyaltyReasonTemplates          LoyaltyReasonTemplate[]
   salesBudgetSnapshots            SalesBudgetSnapshot[]
+  salesBudgetSalesBuckets         SalesBudgetSalesBucket[]
+  salesBudgetSalesSync            SalesBudgetSalesSync?
+  salesBudgetHistoryFiles         SalesBudgetHistoryFile[]
   stockHealthWeeklySnapshots      StockHealthWeeklySnapshot[]
   stockHealthExcludedSkus         StockHealthExcludedSku[]
   shopStockLocations              ShopStockLocation[]
@@ -3881,10 +3884,83 @@ model SalesBudgetSnapshot {
   lastUpdatedAt DateTime @default(now())
   lastSavedById String?
   createdAt     DateTime @default(now())
+  /// The sales history CSV frozen with this budget (set on each save; null = not stored yet).
+  historyFileId String?
   company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   lastSavedBy   User?    @relation("SalesBudgetSnapshotSavedBy", fields: [lastSavedById], references: [id], onDelete: SetNull)
+  historyFile   SalesBudgetHistoryFile? @relation(fields: [historyFileId], references: [id], onDelete: SetNull)
 
   @@unique([companyId, targetMonth])
+}
+
+/// Nightly Sales Budget sales: units per variant SKU × completed month × sale attribution, for
+/// one nightly run (SalesBudgetSalesSync.runId is the live run). Merchant credit is resolved
+/// when read (assigned merchant → MER coupon owner → DM-General), as for the live query.
+model SalesBudgetSalesBucket {
+  id         BigInt  @id @default(autoincrement())
+  companyId  String
+  runId      String
+  /// Variant SKU, trimmed.
+  sku        String
+  /// Colombo calendar month, YYYY-MM.
+  month      String
+  pos        Boolean
+  /// POS sales: the POS warehouse.
+  warehouse  String?
+  /// Non-POS sales: Order.assignedMerchantId.
+  merchantId String?
+  /// Non-POS sales without an assigned merchant: the order's merchant coupon, "MER<n>".
+  merCode    String?
+  qty        Int
+  company    Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([companyId, runId])
+}
+
+/// Per company: the live nightly Sales Budget run and its sales history CSV.
+model SalesBudgetSalesSync {
+  companyId     String    @id
+  /// SalesBudgetSalesBucket rows of the live run; null before the first run.
+  runId         String?
+  /// First month NOT counted (the run's current Colombo month); earlier months are complete.
+  endMonth      String?
+  lastSyncedAt  DateTime?
+  /// The run's sales history CSV (same range as the buckets).
+  historyFileId String?
+  lastError     String?
+  lastErrorAt   DateTime?
+  updatedAt     DateTime  @updatedAt
+  company       Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+}
+
+/// A stored Sales Budget sales history CSV (gzip parts), for months before `endMonth`.
+model SalesBudgetHistoryFile {
+  id        String                       @id @default(cuid())
+  companyId String
+  endMonth  String
+  /// Data rows (header excluded).
+  rowCount  Int                          @default(0)
+  partCount Int                          @default(0)
+  /// False while parts are still being written.
+  complete  Boolean                      @default(false)
+  createdAt DateTime                     @default(now())
+  company   Company                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  parts     SalesBudgetHistoryFilePart[]
+  snapshots SalesBudgetSnapshot[]
+
+  @@index([companyId, endMonth])
+}
+
+/// One part of a stored sales history CSV: gzip of the CSV text (part 0 starts with the BOM +
+/// header row; later parts are data rows only).
+model SalesBudgetHistoryFilePart {
+  fileId   String
+  part     Int
+  rowCount Int
+  data     Bytes
+  file     SalesBudgetHistoryFile @relation(fields: [fileId], references: [id], onDelete: Cascade)
+
+  @@id([fileId, part])
 }
 
 /// Stock Health weekly summary, saved every Monday: one row per priority status.

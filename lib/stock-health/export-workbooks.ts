@@ -6,6 +6,7 @@ import { formatAppIsoDate, formatAppIsoDateTime } from "@/lib/format-datetime";
 import {
   buildCommonSkuRows,
   commonSkuOf,
+  isCriticalStock,
   isZeroStock,
   skuKey,
   stockHealthSkipReason,
@@ -159,6 +160,7 @@ function ropSummaryRow(label: string, c: StockHealthRopCounts) {
     ...GROUP_ORDER.flatMap((group) => [c[group], share(c[group], c.total)]),
     c.total,
     c.zeroStock, share(c.zeroStock, c.total),
+    c.criticalStock, share(c.criticalStock, c.total),
   ];
 }
 
@@ -189,16 +191,16 @@ export function buildRopStatusWorkbook({
           "No ROP - With Stock", "%",
           "No ROP - No Stock", "%",
           "Grand Total",
-          "0' Stock", "0' Stock %",
+          "0' Stock", "0' Stock %", "Critical Stock", "Critical Stock %",
         ],
         ...rows.map((row) => ropSummaryRow(row.status, row)),
         ropSummaryRow("Grand Total", grandTotal),
         [],
         [`Live ERP stock vs OSF ROP as of ${formatAppIsoDateTime(fetchedAt)}`],
-        ["PASS = stock above 50% of ROP. 0' Stock (stock 0 or below) overlaps the groups and is not in the Grand Total."],
+        ["PASS = stock above 50% of ROP. 0' Stock (stock 0 or below) and Critical Stock (stock between 1 and 3 units, 1 and 3 included) overlap the groups and are not in the Grand Total."],
       ],
-      [26, 8, 9, 8, 9, 20, 8, 18, 8, 12, 10, 12],
-      [2, 4, 6, 8, 11],
+      [26, 8, 9, 8, 9, 20, 8, 18, 8, 12, 10, 12, 20, 16],
+      [2, 4, 6, 8, 11, 13],
     ),
     "Summary",
   );
@@ -210,7 +212,7 @@ export function buildRopStatusWorkbook({
       [
         [
           "Common SKU", "Priority Status", "Brand", "Variants", "Variant SKUs",
-          "Total Stock", "Total ROP", "Stock % of ROP", "ROP Group", "0' Stock",
+          "Total Stock", "Total ROP", "Stock % of ROP", "ROP Group", "0' Stock", "Critical Stock",
         ],
         ...[...ropRows]
           .sort(
@@ -230,9 +232,10 @@ export function buildRopStatusWorkbook({
             row.rop > 0 ? row.stock / row.rop : null,
             GROUP_LABELS[row.group],
             isZeroStock(row.stock) ? "Yes" : "No",
+            isCriticalStock(row.stock) ? "Yes" : "No",
           ]),
       ],
-      [24, 16, 22, 9, 44, 12, 11, 14, 20, 9],
+      [24, 16, 22, 9, 44, 12, 11, 14, 20, 9, 18],
       [7],
     ),
     "Common SKUs",

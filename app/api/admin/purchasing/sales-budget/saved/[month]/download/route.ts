@@ -1,23 +1,32 @@
 import { NextResponse } from "next/server";
 
+import { prisma } from "@/lib/prisma";
 import { hasPermission, requireUserContext } from "@/lib/rbac";
 import { addMonths, budgetBundleNames } from "@/lib/sales-budget/budget-month";
 import { zipFiles } from "@/lib/sales-budget/export-workbook";
-import { loadSalesBudgetBase } from "@/lib/sales-budget/page-data";
+import {
+  buildAndStoreHistoryFile,
+  getStoredHistoryFile,
+  readHistoryFileCsv,
+} from "@/lib/sales-budget/history-files";
+import { loadSalesHistoryBase } from "@/lib/sales-budget/page-data";
 import { buildSavedBudgetWorkbook } from "@/lib/sales-budget/saved-budget";
-import { buildSalesHistoryCsv } from "@/lib/sales-budget/sales-history";
+import { getSalesBudgetSalesData } from "@/lib/sales-budget/sales-data";
 
 export const dynamic = "force-dynamic";
-/** The sales history's VAT status needs the ERP tax data (built if the screen hasn't yet). */
-export const maxDuration = 300;
+/** Only a budget saved before its sales history was stored builds it here (slow). */
+export const maxDuration = 800;
 
 const NOT_FOUND = "The saved file could not be found";
+/** Streamed in pieces so a large zip isn't one oversized response body. */
+const STREAM_CHUNK = 256 * 1024;
 
 /**
  * The saved month's files (Open or Locked): Sales_Budget_<Mon>_<Year>_<Last Updated>.zip with
  * the budget Excel (built from the saved snapshot, never from live data) and the sales history
- * CSV, built now from the orders for the months before the save month — the completed months
- * its Highest Sale Qty covered, which no longer change.
+ * CSV frozen with it at its last save (months before the save month). A budget whose sales
+ * history isn't stored yet (the nightly job fills those) gets it built now from the orders and
+ * stored, so later downloads are instant and unchanged.
  */
 export async function GET(
   _request: Request,
@@ -42,20 +51,56 @@ export async function GET(
   }
 
   try {
-    const base = await loadSalesBudgetBase(companyId);
-    const saved = await buildSavedBudgetWorkbook(companyId, month, base.sales);
+    const sales = await getSalesBudgetSalesData(companyId);
+    const saved = await buildSavedBudgetWorkbook(companyId, month, sales);
     if (!saved) return NextResponse.json({ error: NOT_FOUND }, { status: 404 });
-    // Saves happen in the month before the budget month, so that month is the first excluded.
-    const csv = await buildSalesHistoryCsv(base, addMonths(month, -1));
+
+    const record = await prisma.salesBudgetSnapshot.findUnique({
+      where: { companyId_targetMonth: { companyId, targetMonth: month } },
+      select: { historyFileId: true },
+    });
+    let stored = await getStoredHistoryFile(companyId, record?.historyFileId);
+    if (!stored) {
+      // Not stored yet: build it once now (saves happen in the month before the budget month,
+      // so that month is the first excluded) and freeze it with the budget.
+      const fileId = await buildAndStoreHistoryFile(
+        await loadSalesHistoryBase(companyId, sales),
+        addMonths(month, -1),
+      );
+      await prisma.salesBudgetSnapshot.updateMany({
+        where: { companyId, targetMonth: month, historyFileId: record?.historyFileId ?? null },
+        data: { historyFileId: fileId },
+      });
+      const linked = await prisma.salesBudgetSnapshot.findUnique({
+        where: { companyId_targetMonth: { companyId, targetMonth: month } },
+        select: { historyFileId: true },
+      });
+      stored = await getStoredHistoryFile(companyId, linked?.historyFileId);
+    }
+    const csv = stored ? await readHistoryFileCsv(stored) : null;
+    if (!csv) throw new Error("Stored sales history is incomplete");
+
     const names = budgetBundleNames(month, saved.lastUpdatedAt.toISOString());
     const zip = zipFiles([
       { name: names.xlsx, content: saved.buffer },
-      { name: names.csv, content: Buffer.from(csv, "utf8") },
+      { name: names.csv, content: csv },
     ]);
-    return new NextResponse(new Uint8Array(zip), {
+    let offset = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (offset >= zip.length) {
+          controller.close();
+          return;
+        }
+        controller.enqueue(new Uint8Array(zip.subarray(offset, offset + STREAM_CHUNK)));
+        offset += STREAM_CHUNK;
+      },
+    });
+    return new Response(body, {
       headers: {
         "Content-Type": "application/zip",
         "Content-Disposition": `attachment; filename="${names.zip}"`,
+        "Content-Length": String(zip.length),
         "Cache-Control": "no-store",
       },
     });
