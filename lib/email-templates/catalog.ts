@@ -3,6 +3,10 @@
  * Companies can also create custom keys for future mails.
  */
 
+import {
+  CITYPAK_DETAILS_CHANGE_MAIL_TEMPLATE,
+  CITYPAK_FOLLOW_UP_MAIL_TEMPLATE,
+} from "@/lib/citypak-overdue/mail-templates";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 
 import {
@@ -306,6 +310,11 @@ export const BUILTIN_EMAIL_TEMPLATES: EmailTemplateDefinition[] = [
     builtin: true,
     automated: true,
   },
+  ...[CITYPAK_FOLLOW_UP_MAIL_TEMPLATE, CITYPAK_DETAILS_CHANGE_MAIL_TEMPLATE].map((t) => ({
+    ...t,
+    builtin: true,
+    automated: true,
+  })),
   // Stock Health weekly mails: Monday (Stock Availability Status) and Tuesday (Weekly Summary).
   // The tables fill the {{…Html}} placeholders; no recipients until someone adds them.
   // Newly Added Priority Review: first Tuesday of each month (generated parts fill {{…Html}}).

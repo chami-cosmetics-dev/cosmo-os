@@ -428,6 +428,10 @@ const DEFAULT_PERMISSIONS = [
     description: "Create manual (non-Shopify) orders from the item master",
   },
   {
+    key: "citypak.overdue.merchant",
+    description: "View own overdue CityPak orders and submit follow-up updates",
+  },
+  {
     key: "returns.read",
     description: "View returned order tracking",
   },
