@@ -7,6 +7,8 @@ import { prisma } from "@/lib/prisma";
 import { logReportDownload } from "@/lib/report-download-log";
 import {
   dumpContactFieldsForPhone,
+  dumpPhoneKeys,
+  loadDumpAllocatedMerchants,
   loadDumpContactFieldsByPhones,
 } from "@/lib/reports/dump-contact-fields";
 import {
@@ -47,6 +49,16 @@ import {
   withCosmoDataSource,
   type AdaptCatalogHit,
 } from "@/lib/reports/adapt-history-dump";
+import {
+  SNAPSHOT_MAX_AGE_MS,
+  SNAPSHOT_MAX_CHANGED_ORDERS,
+  SNAPSHOT_MAX_CHANGED_PHONES,
+  findSnapshotChanges,
+  isSnapshotStorageConfigured,
+  loadDumpSnapshot,
+  saveDumpSnapshot,
+  type SnapshotOrder,
+} from "@/lib/reports/dump-snapshot";
 import { dumpInvoiceShippingRuleFromStored } from "@/lib/reports/dump-invoice-shipping";
 import { fetchErpPaymentLegsByInvoice } from "@/lib/book-notes/erp-payment-legs";
 import {
@@ -699,10 +711,294 @@ async function loadManualCreatorEmails(companyId: string, orderIds: string[]) {
   return orderIdToManualCreatorEmail;
 }
 
+type LiveItemContext = {
+  orderIdToManualCreatorEmail: Map<string, string>;
+  orderIdToKokoRefNumber: Map<string, string>;
+  erpPaymentModes: Map<string, string[]>;
+  contactByPhone: Awaited<ReturnType<typeof loadDumpContactFieldsByPhones>>;
+  refs: DumpReferenceData;
+  brandCatalog: Map<string, AdaptCatalogHit>;
+};
+
+/** CSV rows for one live order. The page download and the saved copy both use this. */
+async function buildLiveItemRows(
+  order: Prisma.OrderGetPayload<{ include: typeof ORDER_DUMP_ITEM_INCLUDE }>,
+  ctx: LiveItemContext,
+) {
+  const { orderIdToManualCreatorEmail, orderIdToKokoRefNumber, erpPaymentModes, contactByPhone, brandCatalog } = ctx;
+  const { couponToMerchant, userToGroup, shopifyUserIdToEmail, erpnextUsernameToEmail, vendorNames } = ctx.refs;
+  const customerName =
+    getCustomerName(order.shippingAddress) ||
+    getCustomerName(order.billingAddress) ||
+    order.customerEmail ||
+    "";
+  const paymentGateway = dumpOrderPaymentGateway(
+    order,
+    erpPaymentModes.get(order.id) ?? [],
+  );
+  const invoiceNo = order.name ?? order.orderNumber ?? order.shopifyOrderId;
+  const customerPhone = resolveCustomerPhone(order) ?? null;
+  const contactFields = dumpContactFieldsForPhone(contactByPhone, customerPhone);
+  const createdBy = resolveOrderCreatedByEmail({
+    sourceName: order.sourceName,
+    shopifyUserId: order.shopifyUserId,
+    customerEmail: order.customerEmail,
+    assignedMerchantEmail: order.assignedMerchant?.email ?? null,
+    rawPayload: order.rawPayload,
+    auditLogEmail: orderIdToManualCreatorEmail.get(order.id) ?? null,
+    shopifyUserIdToEmail,
+    erpnextUsernameToEmail,
+  });
+
+  const merchantCouponCode = getMerchantCouponCode({
+    sourceName: order.sourceName,
+    discountCodes: order.discountCodes,
+    rawPayload: order.rawPayload,
+    assignedMerchantCouponCodes: order.assignedMerchant?.couponCodes ?? null,
+  });
+  const couponCode = getOrderDiscountCouponCode({
+    sourceName: order.sourceName,
+    discountCodes: order.discountCodes,
+    rawPayload: order.rawPayload,
+  });
+  const merchantName = dumpMerchantName({
+    merchantCouponCode,
+    discountCouponCode: couponCode,
+    couponToMerchant,
+    assignedMerchant: order.assignedMerchant,
+    userToGroup,
+  });
+
+  const linePricing = await resolveOrderLineItemsPricing({
+    sourceName: order.sourceName,
+    rawPayload: order.rawPayload,
+    name: order.name,
+    erpnextInvoiceId: order.erpnextInvoiceId,
+    erpnextInstance: order.companyLocation.erpnextInstance,
+    allowLiveErpLookup: false,
+    lineItems: order.lineItems.map((item) => ({
+      sku: item.productItem.sku,
+      quantity: item.quantity,
+      price: item.price.toString(),
+    })),
+  });
+  const hasLineLevelDiscount = linePricing.some(
+    (pricing) => pricing.originalPrice != null || pricing.originalTotal != null,
+  );
+  const orderDiscount = !hasLineLevelDiscount && order.totalDiscounts?.gt(0)
+    ? order.totalDiscounts
+    : null;
+  const orderItemSubtotal = orderDiscount
+    ? linePricing.reduce(
+        (sum, pricing, index) => {
+          const fallbackTotal = new Prisma.Decimal(order.lineItems[index]?.price ?? 0)
+            .mul(order.lineItems[index]?.quantity ?? 0);
+          return sum.add(new Prisma.Decimal(pricing.originalTotal ?? pricing.saleTotal ?? fallbackTotal));
+        },
+        new Prisma.Decimal(0),
+      )
+    : new Prisma.Decimal(0);
+
+  const itemRows = order.lineItems.map((item, index) => {
+    const pricing = linePricing[index];
+    const unitPrice = pricing?.originalPrice ?? pricing?.salePrice ?? item.price.toString();
+    const lineTotal = pricing?.originalTotal ?? pricing?.saleTotal ?? new Prisma.Decimal(item.price).mul(item.quantity).toString();
+    const hasDiscount = pricing?.originalPrice != null || pricing?.originalTotal != null;
+    let discountedPrice = hasDiscount ? (pricing?.salePrice ?? item.price.toString()) : null;
+    let afterDiscountTotal = hasDiscount ? (pricing?.saleTotal ?? new Prisma.Decimal(item.price).mul(item.quantity).toString()) : null;
+
+    if (!hasDiscount && orderDiscount && orderItemSubtotal.gt(0) && item.quantity > 0) {
+      const lineTotalDecimal = new Prisma.Decimal(lineTotal);
+      const allocatedDiscount = Prisma.Decimal.min(
+        lineTotalDecimal,
+        orderDiscount.mul(lineTotalDecimal).div(orderItemSubtotal),
+      );
+      const allocatedTotal = Prisma.Decimal.max(
+        new Prisma.Decimal(0),
+        lineTotalDecimal.minus(allocatedDiscount),
+      );
+      afterDiscountTotal = allocatedTotal.toDecimalPlaces(2).toString();
+      discountedPrice = allocatedTotal.div(item.quantity).toDecimalPlaces(2).toString();
+    }
+
+    return createOrderInvoiceItemRow({
+      invoiceNo,
+      erpInvoiceId: order.erpnextInvoiceId,
+      sourceName: order.sourceName,
+      merchantCouponCode,
+      couponCode,
+      createdAt: order.createdAt,
+      locationName: order.companyLocation.name,
+      customerName,
+      customerEmail: order.customerEmail,
+      customerPhone,
+      lastPurchaseDate: contactFields.lastPurchaseDate,
+      allocatedMerchant: contactFields.allocatedMerchant,
+      sku: item.productItem.sku,
+      barcode: item.productItem.barcode,
+      brand: dumpLineBrand({
+        sku: item.productItem.sku,
+        productTitle: item.productItem.productTitle,
+        vendorName: item.productItem.vendor?.name,
+        rawPayload: order.rawPayload,
+        shopifyLineItemId: item.shopifyLineItemId,
+        index,
+        vendorNames,
+        catalog: brandCatalog,
+      }),
+      productTitle: item.productItem.productTitle,
+      quantity: item.quantity,
+      unitPrice,
+      discountedPrice,
+      afterDiscountTotal,
+      lineTotal,
+      fulfillmentStage: order.fulfillmentStage,
+      financialStatus: order.financialStatus,
+      cancelReason: order.cancelReason,
+      returnCancelRemark: order.returns[0]?.cancelRemark,
+      returnRemark: order.returns[0]?.returnRemark,
+      deliveryCompleteAt: order.deliveryCompleteAt,
+      deliveryCompleteBy: getUserDisplayName(order.deliveryCompleteBy),
+      invoiceCompleteAt: order.invoiceCompleteAt,
+      fulfillmentStatus: order.fulfillmentStatus,
+      paymentGateway,
+      merchantName,
+      createdBy,
+      kokoRefNumber: orderIdToKokoRefNumber.get(order.id) ?? "",
+    });
+  });
+
+  return itemRows;
+}
+
+/** Saved-copy entries for these orders, one page of lookups at a time. */
+async function buildSnapshotOrders(companyId: string, orderIds: string[], headers: string[]) {
+  const refs = await loadDumpReferenceData(companyId);
+  const brandCatalog = await loadCachedDumpBrandCatalog(companyId, refs);
+  const out: SnapshotOrder[] = [];
+  for (let i = 0; i < orderIds.length; i += DUMP_ITEM_EXPORT_ORDERS) {
+    const orders = await prisma.order.findMany({
+      where: { companyId, id: { in: orderIds.slice(i, i + DUMP_ITEM_EXPORT_ORDERS) } },
+      include: ORDER_DUMP_ITEM_INCLUDE,
+    });
+    const lookups = await loadOrderDumpPageLookups({ companyId, orders, refs, includeBrandCatalog: false });
+    const ctx: LiveItemContext = {
+      orderIdToManualCreatorEmail: lookups.manualCreatorEmails,
+      orderIdToKokoRefNumber: lookups.kokoRefNumbers,
+      erpPaymentModes: lookups.erpPaymentModes,
+      contactByPhone: lookups.contactByPhone,
+      refs,
+      brandCatalog,
+    };
+    for (const order of orders) {
+      const rows = await buildLiveItemRows(order, ctx);
+      out.push([
+        order.id,
+        resolveCustomerPhone(order) ?? "",
+        rows.map((row) => headers.map((header) => (row as Record<string, string>)[header] ?? "")),
+      ]);
+    }
+  }
+  return out;
+}
+
+async function dumpOrderIds(companyId: string, from: Date, to: Date) {
+  const rows = await prisma.order.findMany({
+    where: { companyId, createdAt: { gte: from, lte: to } },
+    orderBy: DUMP_ORDER_ORDER_BY,
+    select: { id: true },
+  });
+  return rows.map((row) => row.id);
+}
+
+/** Nightly: rebuild every company's saved 360-day item report. */
+async function buildSavedItemDumps(request: NextRequest) {
+  const secret = process.env.CRON_SECRET;
+  const authorized = secret
+    ? request.headers.get("authorization") === `Bearer ${secret}`
+    : process.env.NODE_ENV !== "production";
+  if (!authorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!isSnapshotStorageConfigured()) return NextResponse.json({ ok: true, skipped: "No report storage" });
+
+  const { from, to } = getRangeBounds("warehouse-360", null, null, null) as { from: Date; to: Date };
+  const headers = getOrderInvoiceItemCsvHeaders(false);
+  const companies = await prisma.company.findMany({ select: { id: true } });
+  for (const { id: companyId } of companies) {
+    // Stamped before reading, so anything changed during the build is redone on download.
+    const builtAt = new Date().toISOString();
+    const ids = await dumpOrderIds(companyId, from, to);
+    if (ids.length === 0) continue;
+    // shortcut: one function run (~72 pages, ~10 min); split the build when it nears maxDuration.
+    const orders = await buildSnapshotOrders(companyId, ids, headers);
+    // Saved only when every page succeeded; a failure leaves the previous copy.
+    await saveDumpSnapshot(companyId, { builtAt, headers, orders });
+  }
+  return NextResponse.json({ ok: true, companies: companies.length });
+}
+
+/** The saved report, brought up to date with what changed since it was built. */
+async function savedItemDump(companyId: string, from: Date, to: Date, headers: string[]) {
+  const unavailable = (reason: string) =>
+    NextResponse.json({ error: `${reason} Use the full live download.` }, { status: 409 });
+  const snapshot = isSnapshotStorageConfigured() ? await loadDumpSnapshot(companyId) : null;
+  if (!snapshot) return unavailable("No saved report yet.");
+  const builtAt = new Date(snapshot.builtAt);
+  if (Date.now() - builtAt.getTime() > SNAPSHOT_MAX_AGE_MS) return unavailable("The saved report is out of date.");
+  if (snapshot.headers.join() !== headers.join()) return unavailable("The report columns have changed.");
+
+  // 5 minutes of slack for clock differences between servers.
+  const [ids, changes] = await Promise.all([
+    dumpOrderIds(companyId, from, to),
+    findSnapshotChanges(companyId, new Date(builtAt.getTime() - 5 * 60_000)),
+  ]);
+  const saved = new Map(snapshot.orders.map((entry) => [entry[0], entry]));
+  const stale = ids.filter((id) => !saved.has(id) || changes.orderIds.has(id));
+  if (stale.length > SNAPSHOT_MAX_CHANGED_ORDERS) return unavailable("Too much has changed since the saved report.");
+  const rebuilt = new Map((await buildSnapshotOrders(companyId, stale, headers)).map((entry) => [entry[0], entry]));
+
+  // Unchanged orders can still carry a customer who bought again or was re-allocated.
+  const refs = await loadDumpReferenceData(companyId);
+  const phones = new Set<string>();
+  for (const id of ids) {
+    const phone = rebuilt.has(id) ? "" : saved.get(id)?.[1];
+    if (phone && dumpPhoneKeys(phone).some((key) => changes.phoneKeys.has(key))) phones.add(phone);
+  }
+  if (phones.size > SNAPSHOT_MAX_CHANGED_PHONES) return unavailable("Too many customers changed since the saved report.");
+  const [contactByPhone, merchants] = await Promise.all([
+    loadDumpContactFieldsByPhones(companyId, [...phones], refs.aliasToRoster),
+    loadDumpAllocatedMerchants(companyId, refs.aliasToRoster),
+  ]);
+  const lastPurchaseColumn = headers.indexOf("last_purchase_date");
+  const merchantColumn = headers.indexOf("allocated_merchant");
+
+  const lines = [formatCsvHeaderLine(headers)];
+  let total = 0;
+  for (const id of ids) {
+    const fresh = rebuilt.get(id);
+    const entry = fresh ?? saved.get(id);
+    if (!entry) continue; // deleted while this download ran
+    const [, phone, rows] = entry;
+    const merchant = dumpPhoneKeys(phone).map((key) => merchants.get(key)).find(Boolean) ?? "";
+    for (const cells of rows) {
+      if (!fresh) {
+        cells[merchantColumn] = merchant;
+        if (phones.has(phone)) {
+          cells[lastPurchaseColumn] = dumpContactFieldsForPhone(contactByPhone, phone).lastPurchaseDate;
+        }
+      }
+      lines.push(formatCsvDataLine(headers, Object.fromEntries(headers.map((header, i) => [header, cells[i]]))));
+      total += 1;
+    }
+  }
+  return { csv: lines.join(""), total, builtAt };
+}
+
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 export async function GET(request: NextRequest) {
+  const source = request.nextUrl.searchParams.get("source");
+  if (source === "build") return buildSavedItemDumps(request);
   const report = parseReportKind(request.nextUrl.searchParams.get("report"));
   const range = parseRangeKind(request.nextUrl.searchParams.get("range"));
   const omitCustomerPhone = request.nextUrl.searchParams.get("omit_customer_phone") === "1";
@@ -783,6 +1079,38 @@ export async function GET(request: NextRequest) {
     : report === "invoice-item"
       ? `order-invoice-item-${label}.csv`
       : `order-invoice-${label}.csv`;
+
+  if (source === "saved") {
+    if (report !== "invoice-item" || range !== "warehouse-360" || omitCustomerPhone) {
+      return NextResponse.json({ error: "No saved copy of this report" }, { status: 400 });
+    }
+    try {
+      const result = await savedItemDump(companyId, from, to, csvHeaders);
+      if (result instanceof NextResponse) return result;
+      const savedName = `order-invoice-item-${label}-saved-${result.builtAt.toISOString().slice(0, 10)}.csv`;
+      await logReportDownload({
+        companyId,
+        userId: auth.context?.user?.id,
+        reportKey: `orders:${report}:${range}`,
+        reportLabel,
+        filters: `${filters};source=saved`,
+        fileName: savedName,
+      });
+      // Streamed and gzipped: the whole report is far over the 4.5MB response cap.
+      return new NextResponse(new Blob([result.csv]).stream().pipeThrough(new CompressionStream("gzip")), {
+        headers: {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Encoding": "gzip",
+          "Content-Disposition": `attachment; filename="${savedName}"`,
+          "Cache-Control": "no-store",
+          [DUMP_TOTAL_HEADER]: String(result.total),
+        },
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Dump failed";
+      return NextResponse.json({ error: message }, { status: 500 });
+    }
+  }
 
   if (dumpWindow && (report !== "invoice" || yearHistoryDump)) {
     return NextResponse.json(
@@ -1221,8 +1549,6 @@ export async function GET(request: NextRequest) {
         userToGroup,
         shopifyUserIdToEmail,
         erpnextUsernameToEmail,
-        vendorNames,
-        aliasToRoster,
       } = refs;
       if (!after && !dumpWindow) {
         const [totalOrders, totalLineItems] = await Promise.all([
@@ -1260,148 +1586,17 @@ export async function GET(request: NextRequest) {
               refs,
               includeBrandCatalog: false,
             });
+            const ctx: LiveItemContext = {
+              orderIdToManualCreatorEmail,
+              orderIdToKokoRefNumber,
+              erpPaymentModes,
+              contactByPhone,
+              refs,
+              brandCatalog,
+            };
             await writeOrderedConcurrentLines(orders, write, async (order) => {
-      const customerName =
-        getCustomerName(order.shippingAddress) ||
-        getCustomerName(order.billingAddress) ||
-        order.customerEmail ||
-        "";
-      const paymentGateway = dumpOrderPaymentGateway(
-        order,
-        erpPaymentModes.get(order.id) ?? [],
-      );
-      const invoiceNo = order.name ?? order.orderNumber ?? order.shopifyOrderId;
-      const customerPhone = resolveCustomerPhone(order) ?? null;
-      const contactFields = dumpContactFieldsForPhone(contactByPhone, customerPhone);
-      const createdBy = resolveOrderCreatedByEmail({
-        sourceName: order.sourceName,
-        shopifyUserId: order.shopifyUserId,
-        customerEmail: order.customerEmail,
-        assignedMerchantEmail: order.assignedMerchant?.email ?? null,
-        rawPayload: order.rawPayload,
-        auditLogEmail: orderIdToManualCreatorEmail.get(order.id) ?? null,
-        shopifyUserIdToEmail,
-        erpnextUsernameToEmail,
-      });
-
-      const merchantCouponCode = getMerchantCouponCode({
-        sourceName: order.sourceName,
-        discountCodes: order.discountCodes,
-        rawPayload: order.rawPayload,
-        assignedMerchantCouponCodes: order.assignedMerchant?.couponCodes ?? null,
-      });
-      const couponCode = getOrderDiscountCouponCode({
-        sourceName: order.sourceName,
-        discountCodes: order.discountCodes,
-        rawPayload: order.rawPayload,
-      });
-      const merchantName = dumpMerchantName({
-        merchantCouponCode,
-        discountCouponCode: couponCode,
-        couponToMerchant,
-        assignedMerchant: order.assignedMerchant,
-        userToGroup,
-      });
-
-      const linePricing = await resolveOrderLineItemsPricing({
-        sourceName: order.sourceName,
-        rawPayload: order.rawPayload,
-        name: order.name,
-        erpnextInvoiceId: order.erpnextInvoiceId,
-        erpnextInstance: order.companyLocation.erpnextInstance,
-        allowLiveErpLookup: false,
-        lineItems: order.lineItems.map((item) => ({
-          sku: item.productItem.sku,
-          quantity: item.quantity,
-          price: item.price.toString(),
-        })),
-      });
-      const hasLineLevelDiscount = linePricing.some(
-        (pricing) => pricing.originalPrice != null || pricing.originalTotal != null,
-      );
-      const orderDiscount = !hasLineLevelDiscount && order.totalDiscounts?.gt(0)
-        ? order.totalDiscounts
-        : null;
-      const orderItemSubtotal = orderDiscount
-        ? linePricing.reduce(
-            (sum, pricing, index) => {
-              const fallbackTotal = new Prisma.Decimal(order.lineItems[index]?.price ?? 0)
-                .mul(order.lineItems[index]?.quantity ?? 0);
-              return sum.add(new Prisma.Decimal(pricing.originalTotal ?? pricing.saleTotal ?? fallbackTotal));
-            },
-            new Prisma.Decimal(0),
-          )
-        : new Prisma.Decimal(0);
-
-      const itemRows = order.lineItems.map((item, index) => {
-        const pricing = linePricing[index];
-        const unitPrice = pricing?.originalPrice ?? pricing?.salePrice ?? item.price.toString();
-        const lineTotal = pricing?.originalTotal ?? pricing?.saleTotal ?? new Prisma.Decimal(item.price).mul(item.quantity).toString();
-        const hasDiscount = pricing?.originalPrice != null || pricing?.originalTotal != null;
-        let discountedPrice = hasDiscount ? (pricing?.salePrice ?? item.price.toString()) : null;
-        let afterDiscountTotal = hasDiscount ? (pricing?.saleTotal ?? new Prisma.Decimal(item.price).mul(item.quantity).toString()) : null;
-
-        if (!hasDiscount && orderDiscount && orderItemSubtotal.gt(0) && item.quantity > 0) {
-          const lineTotalDecimal = new Prisma.Decimal(lineTotal);
-          const allocatedDiscount = Prisma.Decimal.min(
-            lineTotalDecimal,
-            orderDiscount.mul(lineTotalDecimal).div(orderItemSubtotal),
-          );
-          const allocatedTotal = Prisma.Decimal.max(
-            new Prisma.Decimal(0),
-            lineTotalDecimal.minus(allocatedDiscount),
-          );
-          afterDiscountTotal = allocatedTotal.toDecimalPlaces(2).toString();
-          discountedPrice = allocatedTotal.div(item.quantity).toDecimalPlaces(2).toString();
-        }
-
-        return createOrderInvoiceItemRow({
-          invoiceNo,
-          erpInvoiceId: order.erpnextInvoiceId,
-          sourceName: order.sourceName,
-          merchantCouponCode,
-          couponCode,
-          createdAt: order.createdAt,
-          locationName: order.companyLocation.name,
-          customerName,
-          customerEmail: order.customerEmail,
-          customerPhone,
-          lastPurchaseDate: contactFields.lastPurchaseDate,
-          allocatedMerchant: contactFields.allocatedMerchant,
-          sku: item.productItem.sku,
-          barcode: item.productItem.barcode,
-          brand: dumpLineBrand({
-            sku: item.productItem.sku,
-            productTitle: item.productItem.productTitle,
-            vendorName: item.productItem.vendor?.name,
-            rawPayload: order.rawPayload,
-            shopifyLineItemId: item.shopifyLineItemId,
-            index,
-            vendorNames,
-            catalog: brandCatalog,
-          }),
-          productTitle: item.productItem.productTitle,
-          quantity: item.quantity,
-          unitPrice,
-          discountedPrice,
-          afterDiscountTotal,
-          lineTotal,
-          fulfillmentStage: order.fulfillmentStage,
-          financialStatus: order.financialStatus,
-          cancelReason: order.cancelReason,
-          returnCancelRemark: order.returns[0]?.cancelRemark,
-          returnRemark: order.returns[0]?.returnRemark,
-          deliveryCompleteAt: order.deliveryCompleteAt,
-          deliveryCompleteBy: getUserDisplayName(order.deliveryCompleteBy),
-          invoiceCompleteAt: order.invoiceCompleteAt,
-          fulfillmentStatus: order.fulfillmentStatus,
-          paymentGateway,
-          merchantName,
-          createdBy,
-          kokoRefNumber: orderIdToKokoRefNumber.get(order.id) ?? "",
-        });
-      });
-            return itemRows.map((row) => formatCsvDataLine(csvHeaders, row)).join("");
+              const itemRows = await buildLiveItemRows(order, ctx);
+              return itemRows.map((row) => formatCsvDataLine(csvHeaders, row)).join("");
             }, exportConcurrency);
             }
         } else {

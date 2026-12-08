@@ -1,0 +1,81 @@
+/**
+ * Saved copy of a slow item report. Built nightly into private Cloudinary storage;
+ * a download reuses it and rebuilds only what changed since.
+ */
+import { gunzipSync, gzipSync } from "node:zlib";
+
+import { readStoredRawFile, replaceStoredRawFile } from "@/lib/file-storage";
+import { resolveCustomerPhone } from "@/lib/order-sms-resolvers";
+import { prisma } from "@/lib/prisma";
+import { dumpPhoneKeys } from "@/lib/reports/dump-contact-fields";
+
+/** One order: id, customer phone, and its CSV rows as cells in header order. */
+export type SnapshotOrder = [id: string, phone: string, rows: string[][]];
+export type DumpSnapshot = { builtAt: string; headers: string[]; orders: SnapshotOrder[] };
+
+export const SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000;
+/** Past these, rebuilding is no quicker than a full live download. */
+export const SNAPSHOT_MAX_CHANGED_ORDERS = 4000;
+export const SNAPSHOT_MAX_CHANGED_PHONES = 8000;
+
+/** Opt-in: saving customer data to hosted storage is a deliberate step, not a side effect of deploying. */
+export function isSnapshotStorageConfigured() {
+  return process.env.REPORTS_SNAPSHOT_ENABLED === "1";
+}
+
+const publicId = (companyId: string) =>
+  `cosmo-os/report-snapshots/${companyId}/invoice-item-warehouse-360.json.gz`;
+
+export async function saveDumpSnapshot(companyId: string, snapshot: DumpSnapshot) {
+  await replaceStoredRawFile(publicId(companyId), gzipSync(JSON.stringify(snapshot)));
+}
+
+export async function loadDumpSnapshot(companyId: string): Promise<DumpSnapshot | null> {
+  const bytes = await readStoredRawFile(publicId(companyId));
+  return bytes ? (JSON.parse(gunzipSync(bytes).toString("utf8")) as DumpSnapshot) : null;
+}
+
+/** Orders and customer phones touched since the snapshot was built. */
+export async function findSnapshotChanges(companyId: string, since: Date) {
+  const updatedAt = { gt: since };
+  const [orders, returns, payments, approvals, contacts, contactPhones] = await Promise.all([
+    prisma.order.findMany({
+      where: { companyId, updatedAt },
+      select: {
+        id: true,
+        customerPhone: true,
+        erpnextCustomerId: true,
+        shippingAddress: true,
+        billingAddress: true,
+        rawPayload: true,
+      },
+    }),
+    prisma.orderReturn.findMany({ where: { companyId, updatedAt }, select: { orderId: true } }),
+    prisma.orderPaymentEntry.findMany({ where: { updatedAt, order: { companyId } }, select: { orderId: true } }),
+    prisma.approvalRequest.findMany({
+      where: { companyId, updatedAt, orderId: { not: null } },
+      select: { orderId: true },
+    }),
+    prisma.contactMaster.findMany({
+      where: { companyId, updatedAt },
+      select: { phoneNumber: true, phones: { select: { phoneNumber: true } } },
+    }),
+    prisma.contactPhone.findMany({ where: { updatedAt, contact: { companyId } }, select: { phoneNumber: true } }),
+  ]);
+
+  const orderIds = new Set<string>(orders.map((order) => order.id));
+  for (const row of [...returns, ...payments, ...approvals]) {
+    if (row.orderId) orderIds.add(row.orderId);
+  }
+
+  const phoneKeys = new Set<string>();
+  for (const phone of [
+    ...orders.map((order) => resolveCustomerPhone(order)),
+    ...contacts.flatMap((contact) => [contact.phoneNumber, ...contact.phones.map((row) => row.phoneNumber)]),
+    ...contactPhones.map((row) => row.phoneNumber),
+  ]) {
+    for (const key of dumpPhoneKeys(phone)) phoneKeys.add(key);
+  }
+
+  return { orderIds, phoneKeys };
+}
