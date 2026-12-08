@@ -276,10 +276,12 @@ describe("listHandoverCollectableOrders", () => {
           deliveredAt: new Date("2026-10-19T08:00:00.000Z"),
           invoiceCompleteAt: null,
           fulfillmentStage: "delivery_complete",
+          paymentLabel: "KOKO paid 15700.00 + Cash to collect 1800.00",
         },
       ]),
     ).toEqual([
       {
+        paymentLabel: "KOKO paid 15700.00 + Cash to collect 1800.00",
         orderNumber: "900-001600",
         companyName: "Pevi Trading Lanka (Pvt) Ltd",
         cashAmount: "1800.00",

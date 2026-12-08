@@ -34,6 +34,8 @@ export type DispatchGroupForPdf = {
     totalPrice: string;
     currency: string;
     paymentType: string | null;
+    splitLabel: string | null;
+    cashToCollect: string;
     locationName: string;
   }>;
 };
@@ -196,6 +198,7 @@ async function generateLegacyDispatchPdf(
   const dateLabel = dateFrom === dateTo ? dateFrom : `${dateFrom} to ${dateTo}`;
   const grandTotal = group.orders.reduce((sum, order) => sum + (parseFloat(order.totalPrice) || 0), 0);
   const isRider = group.dispatchType === "rider";
+  const cashTotal = group.orders.reduce((sum, order) => sum + (parseFloat(order.cashToCollect) || 0), 0);
 
   const tableBody: unknown[][] = [
     isRider
@@ -211,6 +214,7 @@ async function generateLegacyDispatchPdf(
           { text: "CUSTOMER", style: "th" },
           { text: "MERCHANT", style: "th" },
           { text: "TOTAL", style: "th", alignment: "right", noWrap: true },
+          { text: "CASH TO COLLECT", style: "th", alignment: "right" },
         ]
       : [
           { text: "NO", style: "th", alignment: "center" },
@@ -237,7 +241,7 @@ async function generateLegacyDispatchPdf(
         { text: order.locationName, style: "td" },
         { text: formatDate(order.dispatchedAt), style: "td" },
         { text: invLines.join("\n"), style: "emphasisTd" },
-        { text: formatPayment(order.paymentType), style: "td" },
+        { text: order.splitLabel?.replace(" + ", "\n") ?? formatPayment(order.paymentType), style: "td" },
         { text: order.city ?? "-", style: "td" },
         { text: order.address ?? "-", style: "td" },
         { text: order.customerPhone ?? "-", style: "emphasisTd" },
@@ -249,6 +253,9 @@ async function generateLegacyDispatchPdf(
         { text: formatMerchantCell(order), style: "merchantTd" },
         { text: formatAmount(order.totalPrice), style: "td", alignment: "right", noWrap: true },
       );
+      if (isRider) {
+        baseRow.push({ text: formatAmount(order.cashToCollect), style: "totalAmount", alignment: "right", noWrap: true });
+      }
       return baseRow;
     }),
     isRider
@@ -256,6 +263,7 @@ async function generateLegacyDispatchPdf(
           { text: `TOTAL (${group.orders.length} orders)`, style: "totalLabel", colSpan: 10, alignment: "right", bold: true },
           {}, {}, {}, {}, {}, {}, {}, {}, {},
           { text: formatAmount(String(grandTotal)), style: "totalAmount", alignment: "right", bold: true, noWrap: true },
+          { text: formatAmount(String(cashTotal)), style: "totalAmount", alignment: "right", bold: true, noWrap: true },
         ]
       : [
           { text: `TOTAL (${group.orders.length} orders)`, style: "totalLabel", colSpan: 9, alignment: "right", bold: true },
@@ -306,7 +314,7 @@ async function generateLegacyDispatchPdf(
         table: {
           headerRows: 1,
           widths: isRider
-            ? [22, 65, 55, 66, 68, 55, 108, 60, 72, 60, 78]
+            ? [22, 55, 55, 66, 68, 48, 78, 60, 62, 60, 60, 60]
             : [22, 78, 62, 68, 76, 66, 132, 68, 72, 82],
           body: tableBody,
         },
