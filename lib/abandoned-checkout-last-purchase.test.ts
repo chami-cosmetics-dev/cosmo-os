@@ -1,6 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
+const db = vi.hoisted(() => ({
+  $queryRaw: vi.fn(async () => []),
+  contactMaster: { findMany: vi.fn(async () => []) },
+}));
+vi.mock("@/lib/prisma", () => ({ prisma: db }));
 
 import {
+  lookupLastPurchaseAtByPhones,
   canonicalAbandonedCheckoutPhone,
   indexLastPurchaseAtByPhone,
   lastPurchaseAtForCheckoutPhones,
@@ -101,5 +108,13 @@ describe("lastPurchaseAtForCheckoutPhones", () => {
   it("returns null when phone has no contact purchase", () => {
     const index = indexLastPurchaseAtByPhone([]);
     expect(lastPurchaseAtForCheckoutPhones(index, ["0771234567"])).toBeNull();
+  });
+});
+
+describe("lookupLastPurchaseAtByPhones", () => {
+  it("scans orders once per column for a full invoice dump page", async () => {
+    const phones = Array.from({ length: 2000 }, (_, i) => `077${String(i).padStart(7, "0")}`);
+    await lookupLastPurchaseAtByPhones("company-a", phones);
+    expect(db.$queryRaw).toHaveBeenCalledTimes(2);
   });
 });
