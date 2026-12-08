@@ -3,7 +3,7 @@ import "server-only";
 import type { Prisma } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
-import { budgetSaveBlockedReason } from "@/lib/sales-budget/budget-month";
+import { addMonths, budgetSaveBlockedReason } from "@/lib/sales-budget/budget-month";
 import { roundBudgetQty } from "@/lib/sales-budget/calculations";
 import {
   budgetSheetFor,
@@ -487,6 +487,30 @@ export type SalesBudgetSaveInput = {
 const PRICE_PREVIEW_COUNT = 5;
 
 /**
+ * The live nightly sales history file when its range matches the budget's (every month before
+ * the save month, i.e. before `targetMonth − 1`); null otherwise.
+ */
+async function nightlyHistoryFileFor(
+  tx: Prisma.TransactionClient,
+  companyId: string,
+  targetMonth: string,
+): Promise<string | null> {
+  const sync = await tx.salesBudgetSalesSync.findUnique({
+    where: { companyId },
+    select: {
+      endMonth: true,
+      historyFileId: true,
+    },
+  });
+  if (!sync?.historyFileId || sync.endMonth !== addMonths(targetMonth, -1)) return null;
+  const file = await tx.salesBudgetHistoryFile.findFirst({
+    where: { id: sync.historyFileId, companyId, complete: true },
+    select: { id: true },
+  });
+  return file?.id ?? null;
+}
+
+/**
  * Saves the month's snapshot. First save: the full calculated budget (every merchant / shop) +
  * `changes`. Later saves: only `changes` (+ the price update when chosen, + Common SKUs added
  * since). Saves for the same month run one at a time (Postgres advisory lock), each starting
@@ -593,8 +617,16 @@ export async function saveSalesBudget(input: SalesBudgetSaveInput) {
         changed = true;
       }
 
+      // The sales history frozen with this save: the nightly run's file when it covers the
+      // budget's range (months before the save month). None yet (e.g. just after midnight on
+      // the 1st): the snapshot keeps the one it had; the nightly job fills a missing one.
+      const historyFileId = await nightlyHistoryFileFor(tx, input.companyId, input.targetMonth);
       // Nothing changed in the budget: keep the snapshot as it is, only record the save.
-      const stamp = { lastUpdatedAt: now, lastSavedById: input.userId };
+      const stamp = {
+        lastUpdatedAt: now,
+        lastSavedById: input.userId,
+        ...(historyFileId ? { historyFileId } : {}),
+      };
       const saved = await tx.salesBudgetSnapshot.upsert({
         where,
         create: {

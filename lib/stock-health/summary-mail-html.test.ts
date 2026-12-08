@@ -21,8 +21,8 @@ const current: StockHealthStatusTotals[] = [
   { status: "Blank", count: 0, stock: 0 },
 ];
 
-const top = counts({ pass: 202, fail: 50, noRopWithStock: 30, noRopNoStock: 9, zeroStock: 20 });
-const low = counts({ pass: 4, fail: 3, noRopWithStock: 2, noRopNoStock: 1, zeroStock: 1 });
+const top = counts({ pass: 202, fail: 50, noRopWithStock: 30, noRopNoStock: 9, zeroStock: 20, criticalStock: 15 });
+const low = counts({ pass: 4, fail: 3, noRopWithStock: 2, noRopNoStock: 1, zeroStock: 1, criticalStock: 2 });
 
 function data(over: Partial<StockHealthSummaryMailData> = {}): StockHealthSummaryMailData {
   return {
@@ -37,7 +37,7 @@ function data(over: Partial<StockHealthSummaryMailData> = {}): StockHealthSummar
         { status: "Top", ...top },
         { status: "Low", ...low },
       ],
-      grandTotal: counts({ pass: 206, fail: 53, noRopWithStock: 32, noRopNoStock: 10, zeroStock: 21 }),
+      grandTotal: counts({ pass: 206, fail: 53, noRopWithStock: 32, noRopNoStock: 10, zeroStock: 21, criticalStock: 17 }),
     },
     ...over,
   };
@@ -119,7 +119,11 @@ describe("buildStockHealthSummaryMail", () => {
     expect(html).not.toContain(">Weekly Summary<");
     expect(html).toContain("69.4%");
     expect(html).toContain("November - 16/11/2026");
-    expect(html).toContain("0' Stock overlaps the groups and is not in the Grand Total.");
+    expect(html).toContain("0' Stock and Critical Stock overlap the groups and are not in the Grand Total.");
+    expect(html).toContain(">Critical Stock</th>");
+    expect(html).toContain("5.2%"); // Top: 15 / 291
+    expect(html).toContain("colspan=\"13\"");
+    expect(plain).toContain("Critical Stock 15 (5.2%)");
     expect(html).not.toMatch(/class=/);
     expect(plain).toContain("STOCK AVAILABILITY STATUS - OVERALL (November)");
     expect(plain).not.toContain("WEEKLY SUMMARY");
@@ -150,7 +154,7 @@ describe("buildStockHealthSummaryMail", () => {
     expect(html).toContain(">Disc.<");
     expect(html).toContain("New = Newly Added · Disc. = Discontinue.");
     expect(html).not.toContain(">Blank<");
-    expect(html.indexOf(">Stock Availability Status - Company Wise<")).toBeGreaterThan(html.indexOf("0' Stock overlaps the groups"));
+    expect(html.indexOf(">Stock Availability Status - Company Wise<")).toBeGreaterThan(html.indexOf("0' Stock and Critical Stock overlap the groups"));
     expect(html).toContain('rowspan="2"');
     expect(html).toContain(">Cosmetics.lk<");
     expect(html).toContain("50.0%");

@@ -92,9 +92,12 @@ export type StockHealthOutOfStock = {
 /** Stock as % of ROP must be above this to PASS (50% or below = FAIL). */
 export const STOCK_HEALTH_ROP_PASS_PERCENT = 50;
 
+/** Critical Stock = total stock from 1 to this many units (both included). */
+export const STOCK_HEALTH_CRITICAL_STOCK_MAX = 3;
+
 /**
- * ROP Status groups. Every Common SKU is in exactly one; `zeroStock` (total stock ≤ 0)
- * overlaps them and is not part of `total`.
+ * ROP Status groups. Every Common SKU is in exactly one; `zeroStock` (total stock ≤ 0) and
+ * `criticalStock` (total stock 1–3) overlap them and are not part of `total`.
  */
 export type StockHealthRopCounts = {
   fail: number;
@@ -104,6 +107,8 @@ export type StockHealthRopCounts = {
   /** fail + noRopNoStock + noRopWithStock + pass. */
   total: number;
   zeroStock: number;
+  /** Total stock 1–3 (STOCK_HEALTH_CRITICAL_STOCK_MAX), both included. */
+  criticalStock: number;
 };
 
 /**

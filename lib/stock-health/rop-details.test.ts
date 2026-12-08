@@ -68,6 +68,36 @@ describe("ROP Details matches the ROP Status table", () => {
     expect(applyRopDetailsFilters(details, DEFAULT_ROP_DETAILS_FILTERS)).toHaveLength(grandTotal.total);
   });
 
+  it("each Critical Stock number lists exactly that many items (stock 1 to 3, both included)", () => {
+    const items: StockHealthItem[] = [];
+    const stock = new Map<string, number>();
+    const rop = new Map<string, number>();
+    let n = 0;
+    for (const priority of PRIORITIES) {
+      for (const [s, r] of [[1, 10], [2, 0], [3, 2], [4, 10], [0, 5], [0.5, 0]] as const) {
+        const sku = `C${String(n++).padStart(3, "0")}`;
+        items.push({ sku, brand: "Golden Rose", priority, siteStatus: "active", itemName: null });
+        stock.set(skuKey(sku), s);
+        if (r) rop.set(skuKey(sku), r);
+      }
+    }
+    const critRows = buildRopRows(buildCommonSkuRows(items, stock, parseExcludedSkus([])), rop);
+    const critDetails = buildRopDetailsRows(critRows);
+    const summary = summarizeRopStatus(critRows);
+    for (const row of summary.rows) {
+      const shown = applyRopDetailsFilters(critDetails, filters({ priority: row.status, stockLevel: "critical" }));
+      expect(shown, row.status).toHaveLength(row.criticalStock);
+    }
+    expect(applyRopDetailsFilters(critDetails, filters({ stockLevel: "critical" }))).toHaveLength(
+      summary.grandTotal.criticalStock,
+    );
+    expect(summary.grandTotal.criticalStock).toBe(12); // 1, 2 and 3 per priority × 4 (not 0.5, 4 or 0)
+    expect(ropDetailsFiltersActive(filters({ stockLevel: "critical" }))).toBe(true);
+    expect(ropDetailsFilterText(filters({ stockLevel: "critical" }))).toContain("Stock = Critical Stock (1-3)");
+    expect(parseRopDetailsFilters({ stockLevel: "critical" }).stockLevel).toBe("critical");
+    expect(parseRopDetailsFilters({ stockLevel: "nope" }).stockLevel).toBe("all");
+  });
+
   it("leaves out the excluded SKU and the website draft with no stock", () => {
     const skus = details.map((r) => r.commonSku);
     expect(skus).not.toContain("EXCL1");
@@ -144,15 +174,33 @@ describe("filter helpers", () => {
 
   it("parses export filters, defaulting anything unknown", () => {
     expect(parseRopDetailsFilters({ priority: "Top", status: "fail", percentOp: "below", percentValue: "25", sort: "desc" })).toEqual({
-      priority: "Top", status: "fail", percentOp: "below", percentValue: "25", sort: "desc",
+      priority: "Top", status: "fail", stockLevel: "all", percentOp: "below", percentValue: "25", sortBy: "percent", sort: "desc",
     });
     expect(parseRopDetailsFilters({ priority: "Nope", status: 5, sort: "sideways" })).toEqual(DEFAULT_ROP_DETAILS_FILTERS);
     expect(parseRopDetailsFilters(null)).toEqual(DEFAULT_ROP_DETAILS_FILTERS);
   });
 
+  it("sorts by Stock or ROP, highest or lowest first, then Common SKU", () => {
+    const row = (commonSku: string, stock: number, rop: number): StockHealthRopDetailsRow => ({
+      commonSku, itemName: null, priority: "Top", status: "fail", stock, rop,
+      percent: rop > 0 ? (stock / rop) * 100 : null, reorderQty: null,
+    });
+    const rows = [row("B", 5, 10), row("A", 5, 40), row("C", 1, 0), row("D", 9, 20)];
+    const order = (patch: Partial<RopDetailsFilters>) =>
+      applyRopDetailsFilters(rows, filters(patch)).map((r) => r.commonSku).join("");
+    expect(order({ sortBy: "stock" })).toBe("CABD");
+    expect(order({ sortBy: "stock", sort: "desc" })).toBe("DABC");
+    expect(order({ sortBy: "rop" })).toBe("CBDA");
+    expect(order({ sortBy: "rop", sort: "desc" })).toBe("ADBC");
+    expect(ropDetailsFiltersActive(filters({ sortBy: "rop" }))).toBe(true);
+    expect(ropDetailsFilterText(filters({ sortBy: "rop", sort: "desc" }))).toContain("Sort by ROP = Highest to lowest");
+    expect(parseRopDetailsFilters({ sortBy: "rop" }).sortBy).toBe("rop");
+    expect(parseRopDetailsFilters({ sortBy: "x" }).sortBy).toBe("percent");
+  });
+
   it("describes the filters", () => {
     expect(ropDetailsFilterText(filters({ priority: "Top", status: "fail", percentOp: "below", percentValue: "25" }))).toBe(
-      "Priority = Top · Status = Fail · Percentage = Below 25% · Sort by % = Lowest to highest",
+      "Priority = Top · Status = Fail · Percentage = Below 25% · Sort by Stock % of ROP = Lowest to highest",
     );
   });
 });

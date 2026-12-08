@@ -142,6 +142,27 @@ async function buildErpData(companyId: string, skus: string[]): Promise<SalesBud
 }
 
 /**
+ * ERP1 / ERP2 Item Tax Status only (read-only Item reads; no stock report, no pricing): what
+ * the sales history CSV needs for its VAT column. Uses the cached ERP data when there is one.
+ */
+export async function getSalesBudgetTaxStatus(
+  companyId: string,
+  skus: string[],
+): Promise<Pick<SalesBudgetErpData, "erp1TaxBySku" | "erp2TaxBySku">> {
+  const cached = cache.get(companyId);
+  if (cached && Date.now() - cached.fetchedAt.getTime() < CACHE_TTL_MS) return cached;
+  const instances = await getAllOsfErpInstances(companyId);
+  const slots = resolveErpSlots(instances);
+  const erp1 = instances.find((i) => i.id === slots.erp1?.id) ?? null;
+  const erp2 = instances.find((i) => i.id === slots.erp2?.id) ?? null;
+  const [erp1TaxBySku, erp2TaxBySku] = await Promise.all([
+    erp1 ? fetchErpTaxStatusBySkus(erp1.cfg, skus) : Promise.resolve(new Map<string, string | null>()),
+    erp2 ? fetchErpTaxStatusBySkus(erp2.cfg, skus) : Promise.resolve(new Map<string, string | null>()),
+  ]);
+  return { erp1TaxBySku, erp2TaxBySku };
+}
+
+/**
  * Cached ERP data; `refresh` regenerates the stock report and reloads tax status.
  * `skus` = catalog SKUs to read tax status for.
  */
