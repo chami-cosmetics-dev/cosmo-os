@@ -14,13 +14,17 @@ import {
   LOYALTY_PLATINUM_MIN,
 } from "@/lib/customer-insight/loyalty-tier";
 import {
+  fetchAssignedMerchantAliasMap,
   findAssignedMerchantAliasGroup,
   resolveAssignedMerchantFilterLabels,
 } from "@/lib/customer-insight/merchant-label-aliases";
 import { prisma } from "@/lib/prisma";
 
 const LIFETIME_CHUNK = 400;
-const CANDIDATE_CAP = 8_000;
+/** Cap only for stamp-window scans (newly/updated). Pending candidates use spend pre-filter instead. */
+const STAMP_WINDOW_CAP = 8_000;
+const GOLD_MIN_APPROX = LOYALTY_GOLD_MIN;
+const PLATINUM_MIN_APPROX = LOYALTY_PLATINUM_MIN;
 
 export const LOYALTY_WORKED_STATUSES = [
   "contacted",
@@ -174,11 +178,24 @@ type ContactRow = {
   phones: Array<{ phoneNumber: string }>;
 };
 
-function normalizeMerchantLabel(label: string | null | undefined): string {
+type MerchantRosterAliasMap = Map<string, { value: string; label: string }>;
+
+/**
+ * Roll MER codes / name variants into the Insight roster merchant label so
+ * sheet/email pending matches what that merchant sees on their dashboard.
+ */
+function normalizeMerchantLabel(
+  label: string | null | undefined,
+  aliasToRoster?: MerchantRosterAliasMap
+): string {
+  const trimmed = label?.trim() ?? "";
+  if (aliasToRoster && trimmed) {
+    const hit = aliasToRoster.get(trimmed.toLowerCase());
+    if (hit?.label) return hit.label;
+  }
   const group = findAssignedMerchantAliasGroup(label);
   if (group) return group.label;
-  const t = label?.trim();
-  return t && t.length > 0 ? t : "Unallocated";
+  return trimmed.length > 0 ? trimmed : "Unallocated";
 }
 
 async function assignedMerchantWhere(companyId: string, assignedMerchant?: string) {
@@ -230,7 +247,6 @@ async function loadCandidateContacts(
       where: {
         companyId,
         loyaltyAssignedTier: null,
-        purchaseTotalValue: { gte: LOYALTY_GOLD_MIN },
         AND: [
           ...(Object.keys(merchantFilter).length > 0 ? [merchantFilter] : []),
           {
@@ -243,6 +259,8 @@ async function loadCandidateContacts(
               { loyaltyOutreachStatus: null },
             ],
           },
+          // Exact eligibility checked later via lifetimeTotalsByContactId.
+          { purchaseTotalValue: { gte: GOLD_MIN_APPROX } },
         ],
       },
       select: {
@@ -259,15 +277,13 @@ async function loadCandidateContacts(
         emails: { select: { email: true } },
         phones: { select: { phoneNumber: true } },
       },
-      take: CANDIDATE_CAP,
-      orderBy: [{ purchaseTotalValue: "desc" }, { updatedAt: "desc" }],
     }),
     prisma.contactMaster.findMany({
       where: {
         companyId,
         loyaltyAssignedTier: "gold",
-        purchaseTotalValue: { gte: LOYALTY_PLATINUM_MIN },
         ...merchantFilter,
+        purchaseTotalValue: { gte: PLATINUM_MIN_APPROX },
       },
       select: {
         id: true,
@@ -283,8 +299,6 @@ async function loadCandidateContacts(
         emails: { select: { email: true } },
         phones: { select: { phoneNumber: true } },
       },
-      take: CANDIDATE_CAP,
-      orderBy: [{ purchaseTotalValue: "desc" }, { updatedAt: "desc" }],
     }),
   ]);
 
@@ -382,10 +396,10 @@ export async function buildLoyaltyEligibleMerchantSummary(input: {
   const week = weekWindowFromEnd(weekTo);
   const mtdFrom = mtdFromYmd(asOf);
 
-  const contacts = await loadCandidateContacts(
-    input.companyId,
-    input.assignedMerchant
-  );
+  const [contacts, aliasToRoster] = await Promise.all([
+    loadCandidateContacts(input.companyId, input.assignedMerchant),
+    fetchAssignedMerchantAliasMap(input.companyId),
+  ]);
   const lifetimeById =
     contacts.length > 0
       ? await lifetimeMap(input.companyId, contacts)
@@ -452,11 +466,11 @@ export async function buildLoyaltyEligibleMerchantSummary(input: {
       loyaltyOutreachUpdatedAt: true,
       loyaltyAssignedAt: true,
     },
-    take: CANDIDATE_CAP,
+    take: STAMP_WINDOW_CAP,
   });
 
   for (const c of stampWindowContacts) {
-    const label = normalizeMerchantLabel(c.assignedMerchant);
+    const label = normalizeMerchantLabel(c.assignedMerchant, aliasToRoster);
     const row = ensure(label);
     if (
       countsAsNewlyEligible({
@@ -508,7 +522,7 @@ export async function buildLoyaltyEligibleMerchantSummary(input: {
     );
     if (!pending) continue;
     if (!isOpenPendingStatus(c.loyaltyOutreachStatus, pending)) continue;
-    const label = normalizeMerchantLabel(c.assignedMerchant);
+    const label = normalizeMerchantLabel(c.assignedMerchant, aliasToRoster);
     ensure(label).pending += 1;
   }
 
@@ -533,11 +547,15 @@ export async function buildLoyaltyEligibleMerchantSummary(input: {
     )
     .sort((a, b) => b.pending - a.pending || a.merchantLabel.localeCompare(b.merchantLabel));
 
+  const pickedNeedle = input.assignedMerchant?.trim() ?? "";
+  const pickedFromRoster = pickedNeedle
+    ? aliasToRoster.get(pickedNeedle.toLowerCase())
+    : null;
   const pickedGroup = findAssignedMerchantAliasGroup(input.assignedMerchant);
   const pickedLabel = (
+    pickedFromRoster?.label ??
     pickedGroup?.label ??
-    input.assignedMerchant?.trim() ??
-    ""
+    pickedNeedle
   ).toLowerCase();
   const visibleMerchants = pickedLabel
     ? merchants.filter((m) => m.merchantLabel.toLowerCase() === pickedLabel)

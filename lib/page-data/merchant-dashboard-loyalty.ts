@@ -4,11 +4,11 @@ import {
   LOYALTY_OUTREACH_QUEUE_STATUSES,
   pendingLoyaltySuggestion,
 } from "@/lib/customer-insight/loyalty-outreach";
-import { getLoyaltyProfileMissingFields } from "@/lib/customer-insight/loyalty-profile-complete";
 import {
   LOYALTY_GOLD_MIN,
   LOYALTY_PLATINUM_MIN,
 } from "@/lib/customer-insight/loyalty-tier";
+import { getLoyaltyProfileMissingFields } from "@/lib/customer-insight/loyalty-profile-complete";
 import { merchantMatchKeysForUser } from "@/lib/customer-insight/ownership";
 import { prisma } from "@/lib/prisma";
 
@@ -28,8 +28,16 @@ export type MerchantLoyaltyOutreachItem = {
   missingProfileFields: string[];
 };
 
-const CANDIDATE_CAP = 2_000;
-const LIFETIME_CHUNK = 400;
+/**
+ * Use cached purchaseTotalValue as a pre-filter to keep lifetimeTotals
+ * computation small.
+ *
+ * Use exact thresholds (no buffer) to avoid subtle lifetimeTotals attribution
+ * differences caused by including extra borderline contacts.
+ */
+const GOLD_MIN_APPROX = LOYALTY_GOLD_MIN;
+const PLATINUM_MIN_APPROX = LOYALTY_PLATINUM_MIN;
+
 
 /**
  * Allocated customers with a pending Gold/Platinum action:
@@ -62,15 +70,11 @@ export async function fetchMerchantLoyaltyOutreach(input: {
     })),
   };
 
-  // Spend prefilter + order by purchaseTotalValue: without this, merchants with
-  // >CANDIDATE_CAP allocated contacts only scored the newest updatedAt rows and
-  // dropped older Gold/Platinum-eligible customers (Nimthera: 30 eligible, 2 shown).
   const [unassigned, goldAssigned] = await Promise.all([
     prisma.contactMaster.findMany({
       where: {
         companyId: input.companyId,
         loyaltyAssignedTier: null,
-        purchaseTotalValue: { gte: LOYALTY_GOLD_MIN },
         AND: [
           allocatedOr,
           {
@@ -83,6 +87,8 @@ export async function fetchMerchantLoyaltyOutreach(input: {
               { loyaltyOutreachStatus: null },
             ],
           },
+          // Exact eligibility check happens later after lifetimeTotalsByContactId.
+          { purchaseTotalValue: { gte: GOLD_MIN_APPROX } },
         ],
       },
       select: {
@@ -101,15 +107,13 @@ export async function fetchMerchantLoyaltyOutreach(input: {
         emails: { select: { email: true } },
         phones: { select: { phoneNumber: true } },
       },
-      take: CANDIDATE_CAP,
-      orderBy: [{ purchaseTotalValue: "desc" }, { updatedAt: "desc" }],
     }),
     prisma.contactMaster.findMany({
       where: {
         companyId: input.companyId,
         loyaltyAssignedTier: "gold",
-        purchaseTotalValue: { gte: LOYALTY_PLATINUM_MIN },
         ...allocatedOr,
+        purchaseTotalValue: { gte: PLATINUM_MIN_APPROX },
       },
       select: {
         id: true,
@@ -127,8 +131,6 @@ export async function fetchMerchantLoyaltyOutreach(input: {
         emails: { select: { email: true } },
         phones: { select: { phoneNumber: true } },
       },
-      take: CANDIDATE_CAP,
-      orderBy: [{ purchaseTotalValue: "desc" }, { updatedAt: "desc" }],
     }),
   ]);
 
@@ -139,12 +141,7 @@ export async function fetchMerchantLoyaltyOutreach(input: {
   const rows = [...byId.values()];
   if (rows.length === 0) return { items: [], totalCount: 0 };
 
-  const lifetimeById = new Map<string, number>();
-  for (let i = 0; i < rows.length; i += LIFETIME_CHUNK) {
-    const slice = rows.slice(i, i + LIFETIME_CHUNK);
-    const chunk = await lifetimeTotalsByContactId(input.companyId, slice);
-    for (const [id, total] of chunk) lifetimeById.set(id, total);
-  }
+  const lifetimeById = await lifetimeTotalsByContactId(input.companyId, rows);
 
   const eligible: Array<{
     contactId: string;
