@@ -72,7 +72,7 @@ function input(over: Partial<VaultWorkbookInput> = {}): VaultWorkbookInput {
       ],
     ]),
     purchases: new Map(),
-    prices: new Map([["NW004-2", { mrp: 9500, discountPercent: 10, discountedPrice: 8550 }]]),
+    prices: new Map([["NW004-2", { mrp: 9500, discountPercent: 10, discountedPrice: 8550, wholesale: 7000 }]]),
     latest: new Map([["NW004-2", { rate: 5600, supplier: "Maiso Franceise", date: "2026-08-01" }]]),
     rops: new Map([["NW004-2", { sv: 9.152, ori: 19.448, ae: 28.6 }]]),
     ...over,
@@ -103,6 +103,7 @@ describe("vault OSF workbook", () => {
     expect(row.ave).toBe(46);
     expect(row["reorder:sv"]).toBeCloseTo(3.152, 3);
     expect(row.mrp).toBe(9500);
+    expect(row.wholesale).toBe(7000);
     expect(row.discountedPrice).toBe(8550);
 
     const blankRop = buildVaultMainRows(input({ rops: new Map() }))[0]!;

@@ -1,15 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 
+import { loadPendingPaymentMethodChangeByOrderIds } from "@/lib/apply-collection-payment-method";
+import { formatApprovalSplitAmountBreakdown } from "@/lib/approval-payment-split";
 import { generateDispatchGroupPdf } from "@/lib/dispatch-pdf";
 import { createZip } from "@/lib/falcon-upload";
 import { resolveFalconExportGroupKey } from "@/lib/falcon-waybill-brand";
 import { resolveCustomerPhone } from "@/lib/order-sms-resolvers";
 import { getMerchantCouponCode, resolveOrderMerchantLabel } from "@/lib/order-merchant-coupon";
+import { loadSplitPaymentLinesByOrderIds } from "@/lib/order-split-payment";
 import { prisma } from "@/lib/prisma";
 import { buildCsv, formatDispatchOrderReference } from "@/lib/reports/csv";
 import { formatAppIsoDate } from "@/lib/format-datetime";
 import { requireAnyPermission } from "@/lib/rbac";
+import { resolveHandoverCollectCash } from "@/lib/rider-handover";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -103,6 +107,8 @@ type DispatchGroup = {
     totalPrice: string;
     currency: string;
     paymentType: string | null;
+    splitLabel: string | null;
+    cashToCollect: string;
     locationName: string;
   }>;
 };
@@ -146,6 +152,8 @@ async function fetchDispatchGroups(
       billingAddress: true,
       rawPayload: true,
       totalPrice: true,
+      subtotalPrice: true,
+      totalShipping: true,
       currency: true,
       paymentGatewayPrimary: true,
       paymentGatewayNames: true,
@@ -163,6 +171,12 @@ async function fetchDispatchGroups(
       assignedMerchant: { select: { name: true, email: true, mobile: true, couponCodes: true } },
     },
   });
+
+  const orderIds = orders.map((order) => order.id);
+  const [splitByOrder, pendingByOrder] = await Promise.all([
+    loadSplitPaymentLinesByOrderIds(orderIds),
+    loadPendingPaymentMethodChangeByOrderIds(orderIds),
+  ]);
 
   const groupMap = new Map<string, DispatchGroup>();
 
@@ -276,6 +290,12 @@ async function fetchDispatchGroups(
       totalPrice: order.totalPrice.toString(),
       currency: order.currency ?? "LKR",
       paymentType,
+      splitLabel: formatApprovalSplitAmountBreakdown(splitByOrder.get(order.id) ?? []),
+      cashToCollect: resolveHandoverCollectCash({
+        ...order,
+        splitLines: splitByOrder.get(order.id) ?? [],
+        pendingPaymentMethodChange: pendingByOrder.get(order.id) ?? null,
+      }).toFixed(2),
       locationName: order.companyLocation.name,
     });
   }

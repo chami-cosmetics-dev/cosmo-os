@@ -51,6 +51,8 @@ export type ContactDumpSource = {
   whatsappAllowed: boolean | null;
   lastPurchaseAt: Date | null;
   firstPurchaseAt?: Date | null;
+  /** Nightly purchase-summary cache. Dump reads this instead of scanning orders. */
+  purchaseFirstOrderAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   emails: { email: string }[];
@@ -93,6 +95,7 @@ export const CONTACT_DUMP_SELECT = {
   contactSaved: true,
   whatsappAllowed: true,
   lastPurchaseAt: true,
+  purchaseFirstOrderAt: true,
   createdAt: true,
   updatedAt: true,
   emails: { select: { email: true }, orderBy: { createdAt: "asc" as const } },
@@ -226,7 +229,7 @@ export function buildContactDumpRow(
     "Contact Saved By Customer": dumpYesNo(contact.contactSaved),
     "Allowed to Whatsapp Msg": dumpYesNo(contact.whatsappAllowed),
     "Last Purchased Date": dumpDate(contact.lastPurchaseAt),
-    "First Purchased Date": dumpDate(contact.firstPurchaseAt),
+    "First Purchased Date": dumpDate(contact.firstPurchaseAt ?? contact.purchaseFirstOrderAt),
     "Main Profile No": phones.primary,
     loyalty_tier: dumpText(contact.loyaltyAssignedTier),
     loyalty_assigned_at: dumpDateTime(contact.loyaltyAssignedAt),

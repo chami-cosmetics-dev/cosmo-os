@@ -24,6 +24,7 @@ export type ContactListDumpSource = {
   loyaltyOutreachStatus?: string | null;
   lastPurchaseAt: Date | null;
   firstPurchaseAt?: Date | null;
+  purchaseFirstOrderAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
   emails: { email: string }[];
@@ -41,6 +42,7 @@ export const CONTACT_LIST_DUMP_SELECT = {
   loyaltyAssignedAt: true,
   loyaltyOutreachStatus: true,
   lastPurchaseAt: true,
+  purchaseFirstOrderAt: true,
   createdAt: true,
   updatedAt: true,
   emails: { select: { email: true }, orderBy: { createdAt: "asc" as const } },
@@ -109,7 +111,7 @@ function identityCells(
       aliasToRoster
     ),
     last_purchased_date: dumpDate(contact.lastPurchaseAt),
-    first_purchased_date: dumpDate(contact.firstPurchaseAt),
+    first_purchased_date: dumpDate(contact.firstPurchaseAt ?? contact.purchaseFirstOrderAt),
   };
 }
 

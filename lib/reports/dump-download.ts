@@ -87,3 +87,119 @@ export function dumpProgressPercent(dataRows: number, total: number) {
   if (total <= 0) return 0;
   return Math.min(99, Math.round((dataRows / total) * 100));
 }
+
+/** How many invoice-dump windows the browser fetches at once. */
+export const DUMP_PAGE_CONCURRENCY = 3
+
+export type DumpKey = { id: string; createdAt: string }
+export type DumpKeyWindow = { newest: DumpKey; oldest: DumpKey }
+
+/**
+ * Live invoice dumps only. Historical and item dumps keep the sequential cursor.
+ * Returns null when this href should stay on the one-page-at-a-time path.
+ */
+export function dumpInvoicePlanHref(href: string) {
+  const url = new URL(href, "https://dump.local")
+  if (!url.pathname.endsWith("/api/admin/reports/orders")) return null
+  const report = url.searchParams.get("report") ?? "invoice"
+  if (report !== "invoice" || url.searchParams.get("source") === "saved") return null
+  if ((url.searchParams.get("range") ?? "last-90") === "historical-year") return null
+  url.searchParams.set("plan", "cursors")
+  url.searchParams.delete("after")
+  url.searchParams.delete("header")
+  url.searchParams.delete("finalize")
+  url.searchParams.delete("newestId")
+  url.searchParams.delete("newestAt")
+  url.searchParams.delete("oldestId")
+  url.searchParams.delete("oldestAt")
+  return `${url.pathname}${url.search}`
+}
+
+/** Split a createdAt-desc id list into inclusive keyset windows of `pageSize`. */
+export function dumpInvoiceKeyPages(rows: DumpKey[], pageSize: number) {
+  if (pageSize < 1) return []
+  const pages: DumpKeyWindow[] = []
+  for (let i = 0; i < rows.length; i += pageSize) {
+    const slice = rows.slice(i, i + pageSize)
+    const newest = slice[0]
+    const oldest = slice[slice.length - 1]
+    if (!newest || !oldest) continue
+    pages.push({
+      newest: { id: newest.id, createdAt: newest.createdAt },
+      oldest: { id: oldest.id, createdAt: oldest.createdAt },
+    })
+  }
+  return pages
+}
+
+/** Desc: newer createdAt first, then higher id. Negative when `a` is newer than `b`. */
+export function compareDumpKeys(a: DumpKey, b: DumpKey) {
+  if (a.createdAt !== b.createdAt) return a.createdAt < b.createdAt ? 1 : -1
+  if (a.id === b.id) return 0
+  return a.id < b.id ? 1 : -1
+}
+
+export function isInDumpKeyWindow(row: DumpKey, window: DumpKeyWindow) {
+  return compareDumpKeys(row, window.newest) >= 0 && compareDumpKeys(row, window.oldest) <= 0
+}
+
+export function readDumpKeyWindow(params: URLSearchParams): { window: DumpKeyWindow | null } | { error: string } {
+  const newestId = params.get("newestId")?.trim() ?? ""
+  const oldestId = params.get("oldestId")?.trim() ?? ""
+  const newestAt = params.get("newestAt")?.trim() ?? ""
+  const oldestAt = params.get("oldestAt")?.trim() ?? ""
+  if (!newestId && !oldestId && !newestAt && !oldestAt) return { window: null }
+  if (!newestId || !oldestId || !newestAt || !oldestAt) {
+    return { error: "Dump page window is incomplete." }
+  }
+  if (Number.isNaN(new Date(newestAt).getTime()) || Number.isNaN(new Date(oldestAt).getTime())) {
+    return { error: "Dump page window dates are invalid." }
+  }
+  return {
+    window: {
+      newest: { id: newestId, createdAt: newestAt },
+      oldest: { id: oldestId, createdAt: oldestAt },
+    },
+  }
+}
+
+/** Prisma filter matching `isInDumpKeyWindow`. Both ends inclusive. */
+export function dumpKeyWindowFilter(window: DumpKeyWindow) {
+  const newestAt = new Date(window.newest.createdAt)
+  const oldestAt = new Date(window.oldest.createdAt)
+  return {
+    AND: [
+      {
+        OR: [
+          { createdAt: { lt: newestAt } },
+          { AND: [{ createdAt: newestAt }, { id: { lte: window.newest.id } }] },
+        ],
+      },
+      {
+        OR: [
+          { createdAt: { gt: oldestAt } },
+          { AND: [{ createdAt: oldestAt }, { id: { gte: window.oldest.id } }] },
+        ],
+      },
+    ],
+  }
+}
+
+export function dumpWindowPageHref(href: string, page: DumpKeyWindow, includeHeader: boolean) {
+  const url = new URL(href, "https://dump.local")
+  url.searchParams.delete("plan")
+  url.searchParams.delete("after")
+  url.searchParams.delete("finalize")
+  url.searchParams.set("newestId", page.newest.id)
+  url.searchParams.set("newestAt", page.newest.createdAt)
+  url.searchParams.set("oldestId", page.oldest.id)
+  url.searchParams.set("oldestAt", page.oldest.createdAt)
+  url.searchParams.set("header", includeHeader ? "1" : "0")
+  return `${url.pathname}${url.search}`
+}
+
+export function dumpFinalizeHref(href: string) {
+  const url = new URL(href, "https://dump.local")
+  url.searchParams.set("finalize", "1")
+  return `${url.pathname}${url.search}`
+}

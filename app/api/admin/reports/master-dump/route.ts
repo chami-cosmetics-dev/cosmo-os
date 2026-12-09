@@ -10,6 +10,8 @@ import { normalizeContactEmail } from "@/lib/contact-identifiers";
 import {
   buildCouponToMerchantMap,
   getMerchantGroupUserMap,
+  buildResignedCouponMap,
+  resignedMerchantUserWhere,
 } from "@/lib/merchant-groups";
 import { getOrderDiscountCouponCode } from "@/lib/order-discount-coupon";
 import { getMerchantCouponCode } from "@/lib/order-merchant-coupon";
@@ -51,7 +53,7 @@ import { normalizeShippingRuleLabelKey } from "@/lib/rider-delivery-charge";
 import { requirePermission } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
-export const maxDuration = 300;
+export const maxDuration = 800;
 
 const XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -69,8 +71,8 @@ const TEXT_COLUMNS = new Set([
   "BARCODE",
 ]);
 
-const PAGE_SIZE = 40;
-const HISTORY_PAGE_SIZE = 80;
+const PAGE_SIZE = 500;
+const HISTORY_PAGE_SIZE = 500;
 
 const HISTORY_ORDER_BY = [
   { invoiceDate: "desc" as const },
@@ -462,6 +464,8 @@ function merchantName(input: {
   couponCode: string | null;
   discountCouponCode?: string | null;
   couponToMerchant: Map<string, { id: string | null; name: string }>;
+  resignedCoupons?: ReturnType<typeof buildResignedCouponMap>;
+  orderDate?: Date | null;
   assignedMerchant: MasterOrder["assignedMerchant"];
   userToGroup: Map<string, { id: string; name: string }>;
 }) {
@@ -469,6 +473,8 @@ function merchantName(input: {
     merchantCouponCode: input.couponCode,
     discountCouponCode: input.discountCouponCode,
     couponToMerchant: input.couponToMerchant,
+    resignedCoupons: input.resignedCoupons,
+    orderDate: input.orderDate,
     assignedMerchantId: input.assignedMerchant?.id ?? null,
     assignedMerchantName: displayName(input.assignedMerchant),
     userToGroup: input.userToGroup,
@@ -809,10 +815,14 @@ export async function GET(request: NextRequest) {
   const reportLabel = report === "item" ? "Master Item Report" : "Master Order Report";
   const headers = report === "item" ? MASTER_ITEM_HEADERS : MASTER_ORDER_HEADERS;
 
-  const [merchantUsers, userToGroup, zoneMembers, creatorUsers] = await Promise.all([
+  const [merchantUsers, resignedUsers, userToGroup, zoneMembers, creatorUsers] = await Promise.all([
     prisma.user.findMany({
       where: { companyId, couponCodes: { isEmpty: false } },
       select: { id: true, knownName: true, name: true, email: true, couponCodes: true },
+    }),
+    prisma.user.findMany({
+      where: resignedMerchantUserWhere(companyId),
+      select: { id: true, knownName: true, name: true, email: true, couponCodes: true, employeeProfile: { select: { resignedAt: true } } },
     }),
     getMerchantGroupUserMap(companyId),
     prisma.riderDeliveryZoneMember.findMany({ select: { districtLabelKey: true, zoneLabel: true } }),
@@ -825,6 +835,7 @@ export async function GET(request: NextRequest) {
   ]);
 
   const couponToMerchant = buildCouponToMerchantMap(merchantUsers, userToGroup);
+  const resignedCoupons = buildResignedCouponMap(resignedUsers);
   const zoneByDistrict = new Map<string, string>();
   for (const member of zoneMembers) {
     if (!zoneByDistrict.has(member.districtLabelKey)) {
@@ -990,6 +1001,8 @@ export async function GET(request: NextRequest) {
                 couponCode: merchantCoupon,
                 discountCouponCode: discountCoupon,
                 couponToMerchant,
+                resignedCoupons,
+                orderDate: order.createdAt,
                 assignedMerchant: order.assignedMerchant,
                 userToGroup,
               }),

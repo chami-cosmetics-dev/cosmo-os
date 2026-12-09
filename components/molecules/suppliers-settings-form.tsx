@@ -62,8 +62,9 @@ export function SuppliersSettingsForm({ canEdit }: SuppliersSettingsFormProps) {
   const [form, setForm] = useState<Partial<Supplier>>(emptyForm());
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
+  const [pushingPortal, setPushingPortal] = useState(false);
 
-  const isBusy = busyKey !== null;
+  const isBusy = busyKey !== null || pushingPortal;
 
   async function fetchSuppliers() {
     const params = new URLSearchParams({ page: String(page), limit: String(limit) });
@@ -235,6 +236,32 @@ export function SuppliersSettingsForm({ canEdit }: SuppliersSettingsFormProps) {
     }
   }
 
+  async function handlePushToPortal() {
+    if (!canEdit || pushingPortal) return;
+    setPushingPortal(true);
+    try {
+      const res = await fetch("/api/admin/company/suppliers/push-to-portal", {
+        method: "POST",
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        updated?: number;
+        itemCount?: number;
+      };
+      if (!res.ok) {
+        notify.error(data.error ?? "Failed to push suppliers to Supplier Portal");
+        return;
+      }
+      notify.success(
+        `Pushed ${data.updated ?? data.itemCount ?? 0} Cosmo suppliers to Supplier Portal directory`,
+      );
+    } catch {
+      notify.error("Failed to push suppliers to Supplier Portal");
+    } finally {
+      setPushingPortal(false);
+    }
+  }
+
   async function handleQuickAdd(e: React.FormEvent) {
     e.preventDefault();
     if (!canEdit || !quickName.trim() || !quickCode.trim()) return;
@@ -291,10 +318,33 @@ export function SuppliersSettingsForm({ canEdit }: SuppliersSettingsFormProps) {
     <>
       <Card className="overflow-hidden border-border/70 shadow-xs">
         <CardHeader className="border-b border-border/50 bg-[linear-gradient(180deg,color-mix(in_srgb,var(--background)_92%,white),color-mix(in_srgb,var(--secondary)_12%,transparent))]">
-          <CardTitle>Suppliers</CardTitle>
-          <CardDescription>
-            Manage suppliers with name, code, contact details, and address.
-          </CardDescription>
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <CardTitle>Suppliers</CardTitle>
+              <CardDescription>
+                Manage suppliers with name, code, contact details, and address.
+                Push the list to Supplier Portal so Admin can link registered Portal suppliers.
+              </CardDescription>
+            </div>
+            {canEdit ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="border-border/70 bg-background/70 hover:bg-secondary/15"
+                disabled={isBusy}
+                onClick={() => void handlePushToPortal()}
+              >
+                {pushingPortal ? (
+                  <>
+                    <Loader2 className="size-4 animate-spin" aria-hidden />
+                    Pushing…
+                  </>
+                ) : (
+                  "Push to Supplier Portal"
+                )}
+              </Button>
+            ) : null}
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
           {canEdit && (

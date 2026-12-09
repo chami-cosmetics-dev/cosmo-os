@@ -16,6 +16,7 @@ describe("renderSmsTemplatePlaceholders", () => {
         merchantName: "Maheshi",
         merchantPhone: "0771",
         officePhone: "011",
+        brandName: "cosmetics.lk",
       }),
     );
     expect(out).toBe("Hi Ayesha, 10% — call 0771");
@@ -33,7 +34,9 @@ describe("renderSmsTemplatePlaceholders", () => {
       merchantName: "",
       merchantPhone: "",
       officePhone: "",
+      brandName: "",
     });
     expect(vars.customerName).toBe("Customer");
+    expect(vars.brandName).toBe("cosmetics.lk");
   });
 });

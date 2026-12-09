@@ -146,6 +146,7 @@ model Company {
   giftVoucherCounter                  GiftVoucherCounter?
   salesReportConfig                   SalesReportConfig?
   orderAvailabilityPriorityWarehouses OrderAvailabilityPriorityWarehouse[]
+  citypakOverdueUpdates               CitypakOverdueUpdate[]
 }
 
 model SalesReportConfig {
@@ -850,6 +851,7 @@ model User {
   marketPriceHistoriesChanged             MarketCompetitorPriceHistory[] @relation("MarketPriceHistoryChangedBy")
   osRegistrationQrsCreated                OsRegistrationQr[]             @relation("OsRegistrationQrCreatedBy")
   osRegistrationCaptures                  OsRegistrationCapture[]        @relation("OsRegistrationCaptureActor")
+  citypakOverdueUpdates                   CitypakOverdueUpdate[]
 }
 
 /// Monthly sales target for a merchant-role user (Asia/Colombo calendar month).
@@ -1388,6 +1390,30 @@ model OrderWaybill {
   @@index([companyId, uploadId])
   @@index([companyId, orderId, createdAt(sort: Desc)])
   @@index([companyId, createdAt(sort: Desc)])
+}
+
+/// One merchant follow-up per overdue CityPak waybill; mailed by the 4.30 pm cron.
+model CitypakOverdueUpdate {
+  id             String    @id @default(cuid())
+  companyId      String
+  orderId        String
+  waybillNo      String
+  invoiceLabel   String
+  customerName   String?
+  merchantUserId String?
+  /// delayed | no_contact | not_answering | refused | details_change
+  type           String
+  newPhone       String?
+  newAddress     String?
+  remarks        String?
+  sentAt         DateTime?
+  createdAt      DateTime  @default(now())
+  company        Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  merchant       User?     @relation(fields: [merchantUserId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, waybillNo])
+  @@index([companyId, createdAt(sort: Desc)])
+  @@index([sentAt])
 }
 
 model WaybillUpload {

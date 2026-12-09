@@ -76,6 +76,9 @@ const actionLabels: Record<string, string> = {
   consultation_created: "Consultation Added",
   consultation_review_updated: "Consultation Review Updated",
   consultation_deleted: "Consultation Deleted",
+  rop_imported: "ROP Imported",
+  rop_updated: "ROP Updated",
+  rop_assist_updated: "ROP Assist Updated",
 };
 
 function toTitleCase(value: string) {

@@ -10,7 +10,7 @@ import { eligibleMerchantUserWhere } from "@/lib/merchant-eligibility";
 import { cuidSchema, orderPaymentGatewayFilterSchema, type OrderStatusFilter } from "@/lib/validation";
 import { DELIVERY_PAYMENT_APPROVAL, DELIVERY_PAYMENT_FINANCE_UI_ENABLED, FINANCE_PENDING_FULFILLMENT_EXCLUSION, FINANCE_PENDING_SPLIT_PAYMENT_QUEUE, ORDER_PAYMENT_APPROVAL, PAYMENT_METHOD_CHANGE_APPROVAL, reconcilePendingOrderPaymentApprovalsForCardOnDelivery } from "@/lib/approval-workflow";
 import { maybeLogSlowDbRequest } from "@/lib/dbObservability";
-import { resolveStoredOrderCustomerName, enrichErpOrderCustomerNames } from "@/lib/erpnext-customer-display-name";
+import { resolveStoredOrderCustomerName } from "@/lib/erpnext-customer-display-name";
 import { isValidCustomerDisplayName } from "@/lib/reports/csv";
 import { isErpOutOfStockFulfillmentBlocked } from "@/lib/erp-fulfillment-block";
 import {
@@ -161,10 +161,28 @@ const getOrdersPageLookups = unstable_cache(
   { revalidate: 60 }
 );
 
+/** Avoid running Card-on-Delivery reconcile on every paginated list hit. */
+const cardOnDeliveryReconcileAt = new Map<string, number>();
+const CARD_ON_DELIVERY_RECONCILE_TTL_MS = 60_000;
+
+async function maybeReconcileCardOnDeliveryApprovals(companyId: string) {
+  const now = Date.now();
+  const last = cardOnDeliveryReconcileAt.get(companyId) ?? 0;
+  if (now - last < CARD_ON_DELIVERY_RECONCILE_TTL_MS) return;
+  cardOnDeliveryReconcileAt.set(companyId, now);
+  try {
+    await reconcilePendingOrderPaymentApprovalsForCardOnDelivery(companyId);
+  } catch (error) {
+    cardOnDeliveryReconcileAt.delete(companyId);
+    console.error("[orders.page_data] card-on-delivery reconcile failed", error);
+  }
+}
+
 export async function fetchOrdersPageData(companyId: string, params: OrdersPageParams = {}) {
   const startedAt = Date.now();
   // Unblock Card on Delivery stuck behind legacy intake ORDER_PAYMENT finance.
-  await reconcilePendingOrderPaymentApprovalsForCardOnDelivery(companyId);
+  // Throttled: concurrent page fetches were each scanning/updating approvals.
+  await maybeReconcileCardOnDeliveryApprovals(companyId);
   const gatewayColumns = await getOrderPaymentGatewayColumnState();
   const page = params.page ?? 1;
   const limit = params.limit ?? 10;
@@ -486,7 +504,8 @@ export async function fetchOrdersPageData(companyId: string, params: OrdersPageP
   if (params.returnFilter === "rearrange") {
     where.returns = { some: { actionType: "rearrange" } };
   } else if (params.returnFilter === "normal") {
-    where.returns = { none: {} };
+    // Keep non-rearrange return history (invoice revert, etc.) visible on Ready to Dispatch.
+    where.returns = { none: { actionType: "rearrange" } };
   }
 
   const orderSelect = {
@@ -508,7 +527,8 @@ export async function fetchOrdersPageData(companyId: string, params: OrdersPageP
     customerPhone: true,
     shippingAddress: true,
     billingAddress: true,
-    rawPayload: true,
+    // Omit rawPayload on the list query — payloads are large and were triggering
+    // live ERP name enrichment (HTTP) per missing name under pagination load.
     createdAt: true,
     customer: { select: { firstName: true, lastName: true } },
     fulfillmentStage: true,
@@ -551,44 +571,33 @@ export async function fetchOrdersPageData(companyId: string, params: OrdersPageP
   const storedCustomerNames = new Map(
     orders.map((o) => [o.id, pickOrderListCustomerName(o)] as const),
   );
-  const erpOrdersMissingName = orders.filter((o) => {
-    if (o.sourceName !== "erpnext" && o.sourceName !== "erpnext-pos") return false;
-    const stored = storedCustomerNames.get(o.id);
-    return !stored || !isValidCustomerDisplayName(stored);
-  });
-  const erpCustomerNames = await enrichErpOrderCustomerNames(
-    erpOrdersMissingName.map((o) => ({
-      id: o.id,
-      sourceName: o.sourceName,
-      name: o.name,
-      erpnextInvoiceId: o.erpnextInvoiceId,
-      shippingAddress: o.shippingAddress,
-      rawPayload: o.rawPayload,
-      companyLocationId: o.companyLocation.id,
-    })),
-  );
 
-  const replaceLinks = await enrichOrdersWithReplaceLinks(
-    companyId,
-    orders.map((o) => ({ id: o.id, replacedByOrderId: o.replacedByOrderId }))
-  );
+  const orderIds = orders.map((o) => o.id);
+  const [replaceLinks, splitApprovals] = await Promise.all([
+    enrichOrdersWithReplaceLinks(
+      companyId,
+      orders.map((o) => ({ id: o.id, replacedByOrderId: o.replacedByOrderId })),
+    ),
+    orderIds.length === 0
+      ? Promise.resolve([])
+      : prisma.approvalRequest.findMany({
+          where: {
+            companyId,
+            orderId: { in: orderIds },
+            type: ORDER_PAYMENT_APPROVAL,
+            status: { in: ["pending", "approved"] },
+          },
+          orderBy: { createdAt: "desc" },
+          select: {
+            orderId: true,
+            status: true,
+            requestNote: true,
+            paymentLines: { select: { paymentMethod: true, amount: true } },
+          },
+        }),
+  ]);
   const replaceByOrderId = new Map(replaceLinks.map((row) => [row.id, row]));
 
-  const splitApprovals = await prisma.approvalRequest.findMany({
-    where: {
-      companyId,
-      orderId: { in: orders.map((o) => o.id) },
-      type: ORDER_PAYMENT_APPROVAL,
-      status: { in: ["pending", "approved"] },
-    },
-    orderBy: { createdAt: "desc" },
-    select: {
-      orderId: true,
-      status: true,
-      requestNote: true,
-      paymentLines: { select: { paymentMethod: true, amount: true } },
-    },
-  });
   const splitLabelByOrderId = new Map<string, string>();
   for (const approval of splitApprovals) {
     if (!approval.orderId || splitLabelByOrderId.has(approval.orderId)) continue;
@@ -598,6 +607,7 @@ export async function fetchOrdersPageData(companyId: string, params: OrdersPageP
 
   const ordersData = orders.map((o) => {
     const link = replaceByOrderId.get(o.id);
+    const storedName = storedCustomerNames.get(o.id);
     return {
     id: o.id,
     shopifyOrderId: o.shopifyOrderId,
@@ -613,12 +623,8 @@ export async function fetchOrdersPageData(companyId: string, params: OrdersPageP
     fulfillmentStatus: o.fulfillmentStatus,
     customerEmail: o.customerEmail,
     customerPhone: o.customerPhone,
-    customerName: (() => {
-      const stored = storedCustomerNames.get(o.id);
-      const enriched = erpCustomerNames.get(o.id);
-      if (stored && isValidCustomerDisplayName(stored)) return stored;
-      return enriched ?? null;
-    })(),
+    customerName:
+      storedName && isValidCustomerDisplayName(storedName) ? storedName : null,
     createdAt: o.createdAt.toISOString(),
     companyLocation: o.companyLocation,
     assignedMerchant: o.assignedMerchant,
@@ -649,13 +655,13 @@ export async function fetchOrdersPageData(companyId: string, params: OrdersPageP
     merchantCouponCode: getMerchantCouponCode({
       sourceName: o.sourceName,
       discountCodes: o.discountCodes,
-      rawPayload: o.rawPayload,
+      rawPayload: null,
       assignedMerchantCouponCodes: o.assignedMerchant?.couponCodes ?? null,
     }),
     discountCouponCode: getOrderDiscountCouponCode({
       sourceName: o.sourceName,
       discountCodes: o.discountCodes,
-      rawPayload: o.rawPayload,
+      rawPayload: null,
     }),
     replacedByOrder: link?.replacedByOrder
       ? { id: link.replacedByOrder.id, orderLabel: link.replacedByOrder.orderLabel }

@@ -100,6 +100,7 @@ export function MaterialTransferPanel({
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [highlightedItemCode, setHighlightedItemCode] = useState<string | null>(null);
   const [tab, setTab] = useState<MaterialTransferPageTab>(initialTab);
+  const submitting = useRef(false);
   const scanRef = useRef<HTMLInputElement>(null);
   const scanValueRef = useRef("");
   const sendScanTimerRef = useRef<number | null>(null);
@@ -303,6 +304,8 @@ export function MaterialTransferPanel({
   }
 
   async function submit() {
+    if (submitting.current) return; // state is async; a fast double click would pass busyKey
+    submitting.current = true;
     setBusyKey("submit");
     const payload = {
       slot,
@@ -370,6 +373,7 @@ export function MaterialTransferPanel({
       }
       notify.error(message);
     } finally {
+      submitting.current = false;
       setBusyKey(null);
     }
   }

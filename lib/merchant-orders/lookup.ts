@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 
+import { applySkuImageFallback, loadSkuImageUrls } from "@/lib/merchant-orders/sku-images";
 import { buildPhoneLookupVariants } from "@/lib/phone-lookup";
 import { prisma } from "@/lib/prisma";
 import type { MerchantOrderRecord } from "@/lib/merchant-orders/present";
@@ -127,5 +128,17 @@ export async function listMerchantOrders(input: {
     }),
   ]);
 
-  return { total, orders: orders.map(toRecord) };
+  const records = orders.map(toRecord);
+  const imagesBySku = await loadSkuImageUrls(
+    input.companyId,
+    records.flatMap((order) => order.lineItems.map((line) => line.sku)),
+  );
+
+  return {
+    total,
+    orders: records.map((order) => ({
+      ...order,
+      lineItems: applySkuImageFallback(order.lineItems, imagesBySku),
+    })),
+  };
 }

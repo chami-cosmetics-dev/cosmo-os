@@ -294,3 +294,35 @@ export async function deleteStoredFileQuietly(url: string, context: string) {
     console.error(`[file-storage] ${context}: delete failed`, err);
   }
 }
+
+/** Write a server-generated file at a fixed id, replacing the previous copy. Private like other uploads. */
+export async function replaceStoredRawFile(publicId: string, bytes: Buffer) {
+  requireCloudinaryConfig();
+  const tooLarge = storageSizeError("application/gzip", bytes.length);
+  if (tooLarge) throw new Error(tooLarge);
+  await new Promise<void>((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { public_id: publicId, resource_type: "raw", type: "authenticated", overwrite: true, invalidate: true },
+      (err, res) => (err || !res ? reject(err ?? new Error("Cloudinary upload failed")) : resolve()),
+    );
+    stream.end(bytes);
+  });
+}
+
+/** Read a file written by replaceStoredRawFile; null when there is none yet. */
+export async function readStoredRawFile(publicId: string): Promise<Buffer | null> {
+  requireCloudinaryConfig();
+  try {
+    await cloudinary.api.resource(publicId, { resource_type: "raw", type: "authenticated" });
+    // The account refuses signed delivery URLs for raw files (HTTP 401), so use the short-lived download API.
+    const url = cloudinary.utils.private_download_url(publicId, "", {
+      resource_type: "raw", type: "authenticated", expires_at: Math.floor(Date.now() / 1000) + 120,
+    });
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Failed to read stored file (HTTP ${res.status})`);
+    return Buffer.from(await res.arrayBuffer());
+  } catch (error) {
+    if ((error as { error?: { http_code?: number } })?.error?.http_code === 404) return null;
+    throw error;
+  }
+}

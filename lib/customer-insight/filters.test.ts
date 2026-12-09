@@ -8,10 +8,12 @@ import {
   hasNoPurchaseWithinMonths,
   matchesBirthdayRange,
   matchesBirthdayThisMonth,
+  mergeBrandLastPurchaseAts,
   mergeRankedSpendMaps,
   monthDayKey,
   osRegWhereAnd,
   resolveOsRegScope,
+  transferAbsorbedDates,
 } from "@/lib/customer-insight/filters";
 import {
   canAssignLoyaltyTier,
@@ -154,6 +156,44 @@ describe("mergeRankedSpendMaps", () => {
       [{ contactId: "cosrx-only", spend: 99 }],
     ]);
     expect(merged.sortedContactIds).toEqual(["cosrx-only", "anua-only"]);
+  });
+});
+
+describe("mergeBrandLastPurchaseAts", () => {
+  it("keeps newest completed brand buy across OR brands", () => {
+    const older = new Date("2026-01-10T00:00:00+05:30");
+    const newer = new Date("2026-10-15T00:00:00+05:30");
+    const merged = mergeBrandLastPurchaseAts([
+      [{ contactId: "a", brandSpend: 10, lastPurchaseAt: older }],
+      [{ contactId: "a", brandSpend: 5, lastPurchaseAt: newer }],
+      [{ contactId: "b", brandSpend: 1, lastPurchaseAt: older }],
+    ]);
+    expect(merged.get("a")?.toISOString()).toBe(newer.toISOString());
+    expect(merged.get("b")?.toISOString()).toBe(older.toISOString());
+  });
+
+  it("skips contacts with only voided brand matches", () => {
+    const merged = mergeBrandLastPurchaseAts([
+      [{ contactId: "void-only", brandSpend: 0, lastPurchaseAt: null }],
+    ]);
+    expect(merged.has("void-only")).toBe(false);
+  });
+});
+
+describe("transferAbsorbedDates", () => {
+  it("moves absorbed brand last dates onto keeper (newest)", () => {
+    const keeperOlder = new Date("2026-02-01T00:00:00+05:30");
+    const absorbedNewer = new Date("2026-09-01T00:00:00+05:30");
+    const map = new Map<string, Date>([
+      ["keeper", keeperOlder],
+      ["absorbed", absorbedNewer],
+    ]);
+    transferAbsorbedDates(
+      map,
+      new Map([["keeper", ["absorbed"]]])
+    );
+    expect(map.get("keeper")?.toISOString()).toBe(absorbedNewer.toISOString());
+    expect(map.has("absorbed")).toBe(false);
   });
 });
 
