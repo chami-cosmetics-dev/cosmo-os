@@ -19,6 +19,7 @@ import {
   CITYPAK_WAYBILL_SOURCE,
   readCitypakWaybillStatus,
 } from "@/lib/citypak-api";
+import { CITYPAK_OVERDUE_PATH, CITYPAK_OVERDUE_PERMISSION } from "@/lib/citypak-overdue/actions";
 import {
   isDmCouponCode,
   isDmOnlyMerchantTracking,
@@ -1258,7 +1259,8 @@ async function fetchCitypakDeliveryFailedReminders(
       category: "citypak_delivery_failed",
       title: "City Pack not delivered",
       body: `${row.invoiceLabel} · ${row.waybillNo} — ${row.daysSinceDispatch} days since dispatch (${row.statusLabel}).`,
-      href: row.href,
+      // Without the page permission the bubble keeps opening the waybill lookup.
+      href: hasReminderPermission(context, CITYPAK_OVERDUE_PERMISSION) ? CITYPAK_OVERDUE_PATH : row.href,
       waitingHours: waitingHoursSince(new Date(row.dispatchedAt), now),
       orderId: row.orderId,
       invoiceLabel: row.invoiceLabel,

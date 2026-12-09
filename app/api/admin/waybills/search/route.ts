@@ -8,7 +8,7 @@ import {
   saveOrderWaybill,
 } from "@/lib/order-waybills";
 import { requireAnyPermission } from "@/lib/rbac";
-import { cuidSchema } from "@/lib/validation";
+import { cuidOrUuidSchema } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -45,7 +45,8 @@ export async function GET(request: NextRequest) {
 
   const waybillIdRaw = request.nextUrl.searchParams.get("waybillId")?.trim() ?? "";
   if (waybillIdRaw) {
-    const parsedId = cuidSchema.safeParse(waybillIdRaw);
+    // OrderWaybill ids may be Prisma cuid or UUID (raw SQL / older inserts).
+    const parsedId = cuidOrUuidSchema.safeParse(waybillIdRaw);
     if (!parsedId.success) {
       return NextResponse.json({ error: "Invalid waybill id." }, { status: 400 });
     }

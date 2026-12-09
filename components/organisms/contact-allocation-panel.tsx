@@ -79,6 +79,25 @@ function formatMonth(value: string | null | undefined) {
   });
 }
 
+function loyaltyEligibilityLabel(
+  eligibility: ContactAllocationContact["loyaltyEligibility"]
+) {
+  if (!eligibility) return null;
+  const tier = eligibility.suggestedTier === "platinum" ? "Platinum" : "Gold";
+  return eligibility.kind === "upgrade"
+    ? `Eligible ${tier} ↑`
+    : `Eligible ${tier}`;
+}
+
+function loyaltyEligibilityClass(
+  eligibility: NonNullable<ContactAllocationContact["loyaltyEligibility"]>
+) {
+  if (eligibility.suggestedTier === "platinum") {
+    return "border-slate-400 bg-slate-200 text-slate-900";
+  }
+  return "border-amber-300 bg-amber-100 text-amber-900";
+}
+
 function toQuery(filters: BulkFilters) {
   const params = new URLSearchParams();
   for (const [key, value] of Object.entries(filters)) {
@@ -408,6 +427,20 @@ export function ContactAllocationPanel({
             <div className="font-semibold">Ex Off Cus. :- <span className="font-normal">{booleanLabel(lookupContact?.exOffCustomer)}</span></div>
             <div className="font-semibold">Recent Merchent :- <span className="font-normal">{display(lookupContact?.recentMerchant)}</span></div>
             <div className="font-semibold">Allocated To :- <span className="font-normal">{display(lookupContact?.assignedMerchant)}</span></div>
+            <div className="font-semibold">
+              Loyalty :-{" "}
+              <span className="font-normal">
+                {lookupContact?.loyaltyEligibility ? (
+                  <span
+                    className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${loyaltyEligibilityClass(lookupContact.loyaltyEligibility)}`}
+                  >
+                    {loyaltyEligibilityLabel(lookupContact.loyaltyEligibility)}
+                  </span>
+                ) : (
+                  "-"
+                )}
+              </span>
+            </div>
           </div>
 
           <div className="flex justify-end">
@@ -510,7 +543,7 @@ export function ContactAllocationPanel({
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1180px] border-collapse text-[11px]">
+            <table className="w-full min-w-[1280px] border-collapse text-[11px]">
               <thead>
                 <tr className="border border-border">
                   {[
@@ -524,6 +557,7 @@ export function ContactAllocationPanel({
                     "Origin",
                     "Category",
                     "Allocated To",
+                    "Loyalty",
                     "Web Cus",
                     "Off Cus",
                     "R Mer.",
@@ -540,7 +574,7 @@ export function ContactAllocationPanel({
               <tbody>
                 {allocationData.contacts.length === 0 ? (
                   <tr>
-                    <td colSpan={16} className="border border-border px-3 py-5 text-center text-muted-foreground">
+                    <td colSpan={17} className="border border-border px-3 py-5 text-center text-muted-foreground">
                       No contacts match the selected filters.
                     </td>
                   </tr>
@@ -557,6 +591,17 @@ export function ContactAllocationPanel({
                       <td className="border border-border px-2 py-2">{display(contact.origin)}</td>
                       <td className="border border-border px-2 py-2">{display(contact.category)}</td>
                       <td className="border border-border px-2 py-2">{display(contact.assignedMerchant)}</td>
+                      <td className="border border-border px-2 py-2 text-center">
+                        {contact.loyaltyEligibility ? (
+                          <span
+                            className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 text-[10px] font-semibold ${loyaltyEligibilityClass(contact.loyaltyEligibility)}`}
+                          >
+                            {loyaltyEligibilityLabel(contact.loyaltyEligibility)}
+                          </span>
+                        ) : (
+                          "-"
+                        )}
+                      </td>
                       <td className="border border-border px-2 py-2 text-center">{booleanLabel(contact.exWebCustomer)}</td>
                       <td className="border border-border px-2 py-2 text-center">{booleanLabel(contact.exOffCustomer)}</td>
                       <td className="border border-border px-2 py-2">{display(contact.recentMerchant)}</td>

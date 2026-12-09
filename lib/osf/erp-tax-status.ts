@@ -87,16 +87,29 @@ export async function fetchErpItemTaxHits(
   return hits;
 }
 
-/** SKU → Tax Status (`Vat` / `Non Vat` / `Vat / Non Vat`). Missing item omitted. */
-export async function fetchErpTaxStatusBySkus(
+function asDisabled(value: unknown): boolean {
+  return value === 1 || value === true || value === "1";
+}
+
+export type ErpTaxAndDisabledMaps = {
+  taxBySku: Map<string, string | null>;
+  disabledBySku: Map<string, boolean>;
+};
+
+/**
+ * One Item batch pass: Tax Status + disabled.
+ * Missing item codes are omitted from both maps.
+ */
+export async function fetchErpTaxAndDisabledBySkus(
   cfg: OsfErpCredentials,
   itemCodes: string[],
-): Promise<Map<string, string | null>> {
+): Promise<ErpTaxAndDisabledMaps> {
   const items = [...new Set(itemCodes.map((s) => s.trim()).filter(Boolean))];
-  const bySku = new Map<string, string | null>();
-  if (items.length === 0) return bySku;
+  const taxBySku = new Map<string, string | null>();
+  const disabledBySku = new Map<string, boolean>();
+  if (items.length === 0) return { taxBySku, disabledBySku };
 
-  const fields = JSON.stringify(["name", "item_code", ERP_TAX_STATUS_FIELD]);
+  const fields = JSON.stringify(["name", "item_code", ERP_TAX_STATUS_FIELD, "disabled"]);
 
   for (let i = 0; i < items.length; i += ITEM_BATCH) {
     const batch = items.slice(i, i + ITEM_BATCH);
@@ -108,11 +121,22 @@ export async function fetchErpTaxStatusBySkus(
     for (const row of json.data ?? []) {
       const code = String(row.item_code ?? row.name ?? "").trim();
       if (!code) continue;
-      bySku.set(normalizeSkuKey(code), pickTaxStatus(row));
+      const key = normalizeSkuKey(code);
+      taxBySku.set(key, pickTaxStatus(row));
+      disabledBySku.set(key, asDisabled(row.disabled));
     }
   }
 
-  return bySku;
+  return { taxBySku, disabledBySku };
+}
+
+/** SKU → Tax Status (`Vat` / `Non Vat` / `Vat / Non Vat`). Missing item omitted. */
+export async function fetchErpTaxStatusBySkus(
+  cfg: OsfErpCredentials,
+  itemCodes: string[],
+): Promise<Map<string, string | null>> {
+  const { taxBySku } = await fetchErpTaxAndDisabledBySkus(cfg, itemCodes);
+  return taxBySku;
 }
 
 export function mergeTaxStatusMaps(

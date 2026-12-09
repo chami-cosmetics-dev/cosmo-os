@@ -847,6 +847,7 @@ export function CustomerInsightPanel({
       salesAfterAssignment?: number;
       salesAfterContact?: number;
       loyaltyStage?: string | null;
+      remark?: string | null;
     }>;
     byMerchant: Array<{
       merchantLabel: string;
@@ -2763,7 +2764,8 @@ export function CustomerInsightPanel({
               </legend>
               <p className="text-muted-foreground text-xs">
                 Contacts whose last completed invoice date falls here (Cosmo
-                created / Adapt invoice). Same day in both fields = that date
+                created / Adapt invoice). Brand selected → that brand&apos;s
+                last buy, not overall. Same day in both fields = that date
                 only.
               </p>
               <div className="grid grid-cols-2 gap-2">
@@ -2794,7 +2796,8 @@ export function CustomerInsightPanel({
               </legend>
               <p className="text-muted-foreground text-xs">
                 Last completed invoice date not in this range. Never bought
-                counts. Same day in both fields = that date only.
+                counts. Brand selected → that brand&apos;s last buy, not
+                overall. Same day in both fields = that date only.
               </p>
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1 text-sm">
@@ -2903,6 +2906,24 @@ export function CustomerInsightPanel({
                         >
                           {row.loyalty.label}
                         </span>
+                        {row.loyaltyEligibility ? (
+                          <span
+                            className={`inline-flex whitespace-nowrap rounded-md border px-2 py-0.5 text-[11px] font-semibold ${tierBadgeClass(row.loyaltyEligibility.suggestedTier)}`}
+                            title={
+                              row.loyaltyEligibility.kind === "upgrade"
+                                ? "Spend qualifies for Platinum upgrade"
+                                : "Spend qualifies for new Gold/Platinum registration"
+                            }
+                          >
+                            Eligible{" "}
+                            {row.loyaltyEligibility.suggestedTier === "platinum"
+                              ? "Platinum"
+                              : "Gold"}
+                            {row.loyaltyEligibility.kind === "upgrade"
+                              ? " ↑"
+                              : ""}
+                          </span>
+                        ) : null}
                         {row.loyaltyStage ? (
                           <span
                             className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
@@ -5833,6 +5854,7 @@ export function CustomerInsightPanel({
                           <th className="px-2 py-1">Loyalty stage</th>
                           <th className="px-2 py-1 text-right">After assign</th>
                           <th className="px-2 py-1 text-right">After contact</th>
+                          <th className="px-2 py-1">Remark</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -5853,6 +5875,9 @@ export function CustomerInsightPanel({
                             </td>
                             <td className="px-2 py-1 text-right">
                               {formatMoney(row.salesAfterContact ?? 0)}
+                            </td>
+                            <td className="px-2 py-1 max-w-xs break-words whitespace-pre-wrap">
+                              {row.remark?.trim() || "—"}
                             </td>
                           </tr>
                         ))}

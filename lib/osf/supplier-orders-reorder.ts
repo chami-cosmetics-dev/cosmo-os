@@ -16,54 +16,52 @@ type StockSnapshot = {
 
 const Quantity = Prisma.Decimal.clone({ precision: 128 });
 
-function snapshotForSku(
+/**
+ * Match OSF Generate workbook Total Stock / Total ROP:
+ * sum each stock column via stockForColumn (missing bins → 0), sum finite ROPs.
+ * Do not omit totals when some warehouses are empty — workbook always writes a number.
+ */
+function workbookStyleSnapshot(
   sku: string,
-  columns: OsfResolvedColumn[],
-  stockByInstance: Map<string, Map<string, string>>,
+  stockCols: OsfResolvedColumn[],
+  ropCols: OsfResolvedColumn[],
+  binsByInstance: Map<string, Map<string, number>>,
   rops: Record<string, number>,
 ): StockSnapshot {
-  let stock = new Quantity(0);
-  let rop = new Quantity(0);
-  let stockKnown = true;
-  let ropKnown = true;
-  const warehouseScopes = new Set<string>();
+  const emptyBins = new Map<string, number>();
+  let totalStock = new Quantity(0);
   const sources: StockSnapshot["columns"] = [];
 
-  for (const col of columns) {
-    if (rops[col.key] == null || rops[col.key] < 0) ropKnown = false;
-    else rop = rop.plus(rops[col.key]);
-
-    const instance = col.erpnextInstanceId;
-    if (!instance || col.warehouses.length === 0) {
-      stockKnown = false;
-      continue;
-    }
-    sources.push({ columnKey: col.key, erpInstanceId: instance, warehouses: col.warehouses, itemCode: sku });
-    for (const warehouse of col.warehouses) {
-      const scope = JSON.stringify([instance, warehouse]);
-      // Overlapping columns cannot produce a comparable numerator and denominator.
-      if (warehouseScopes.has(scope)) {
-        stockKnown = false;
-        ropKnown = false;
-        continue;
-      }
-      warehouseScopes.add(scope);
-      const observed = stockByInstance.get(instance)?.get(JSON.stringify([warehouse, sku]));
-      if (observed === undefined) stockKnown = false;
-      else stock = stock.plus(observed);
+  for (const col of stockCols) {
+    const bins = binsByInstance.get(col.erpnextInstanceId ?? "") ?? emptyBins;
+    const qty = stockForColumn(bins, col.warehouses, sku);
+    if (qty != null) totalStock = totalStock.plus(qty);
+    if (col.erpnextInstanceId && col.warehouses.length > 0) {
+      sources.push({
+        columnKey: col.key,
+        erpInstanceId: col.erpnextInstanceId,
+        warehouses: col.warehouses,
+        itemCode: sku,
+      });
     }
   }
 
+  let totalRop = new Quantity(0);
+  for (const col of ropCols) {
+    const r = rops[col.key];
+    if (r != null && Number.isFinite(r) && r >= 0) totalRop = totalRop.plus(r);
+  }
+
   return {
-    ...(stockKnown ? { totalStock: stock.toFixed() } : {}),
-    ...(ropKnown ? { totalRop: rop.toFixed() } : {}),
+    totalStock: totalStock.toFixed(),
+    totalRop: totalRop.toFixed(),
     columns: sources,
   };
 }
 
 /**
  * Use the same company-scoped ROP and ERP Bin batch as the legacy order quantity.
- * Coverage totals are exported only for matching stock and ROP column scopes.
+ * Coverage totals match OSF Generate workbook Total Stock / Total ROP.
  */
 export async function computeSupplierOrderSnapshot(companyId: string, skus: string[], includeCoverage = true) {
   const asOfDate = formatAppIsoDate(new Date());
@@ -81,7 +79,6 @@ export async function computeSupplierOrderSnapshot(companyId: string, skus: stri
   const ropCols = columns.filter((c) => c.active && c.includeInRop);
   if (stockCols.length === 0 || ropCols.length === 0) return result;
   const ropKeys = new Set(ropCols.map(({ key }) => key));
-  const comparable = includeCoverage && stockCols.length === ropCols.length && stockCols.every(({ key }) => ropKeys.has(key));
   const ropsBySku = new Map<string, Record<string, number>>();
   for (const row of ropRows) {
     const map = ropsBySku.get(row.sku) ?? {};
@@ -100,24 +97,31 @@ export async function computeSupplierOrderSnapshot(companyId: string, skus: stri
   const erpInstances = await getAllOsfErpInstances(companyId);
   const binsByInstance = new Map<string, Map<string, number>>();
   const emptyBins = new Map<string, number>();
-  const stockByInstance = new Map<string, Map<string, string>>();
-  await Promise.all(erpInstances.map(async (inst) => {
-    const warehouses = [...(warehousesByInstance.get(inst.id) ?? [])];
-    if (!warehouses.length) return;
-    const observedBins = comparable ? new Map<string, string>() : undefined;
-    const bins = await fetchBinActualQty({ cfg: inst.cfg, warehouses, itemCodes: uniqueSkus, observedBins });
-    if (observedBins) stockByInstance.set(inst.id, observedBins);
-    binsByInstance.set(inst.id, bins);
-  }));
+  await Promise.all(
+    erpInstances.map(async (inst) => {
+      const warehouses = [...(warehousesByInstance.get(inst.id) ?? [])];
+      if (!warehouses.length) return;
+      const bins = await fetchBinActualQty({
+        cfg: inst.cfg,
+        warehouses,
+        itemCodes: uniqueSkus,
+      });
+      binsByInstance.set(inst.id, bins);
+    }),
+  );
 
   for (const sku of uniqueSkus) {
     const rops = ropsBySku.get(sku) ?? {};
-    const orderVals = stockCols.map((col) => orderQty(
-      ropKeys.has(col.key) ? (rops[col.key] ?? null) : null,
-      stockForColumn(binsByInstance.get(col.erpnextInstanceId ?? "") ?? emptyBins, col.warehouses, sku),
-    ));
+    const orderVals = stockCols.map((col) =>
+      orderQty(
+        ropKeys.has(col.key) ? (rops[col.key] ?? null) : null,
+        stockForColumn(binsByInstance.get(col.erpnextInstanceId ?? "") ?? emptyBins, col.warehouses, sku),
+      ),
+    );
     totalOrderQty.set(sku, sumSignedOrderQtysFlooredAtZero(orderVals));
-    if (comparable) snapshots.set(sku, snapshotForSku(sku, stockCols, stockByInstance, rops));
+    if (includeCoverage) {
+      snapshots.set(sku, workbookStyleSnapshot(sku, stockCols, ropCols, binsByInstance, rops));
+    }
   }
   return result;
 }

@@ -31,16 +31,14 @@ function fixtures(columns: OsfResolvedColumn[], quantities: Record<string, strin
   vi.mocked(getAllOsfErpInstances).mockResolvedValue(["one", "two"].map(id => ({
     id, label: id, cfg: { baseUrl: id, apiKey: "test", apiSecret: "test" },
   })));
-  vi.mocked(fetchBinActualQty).mockImplementation(async ({cfg, observedBins}) => {
-    if (cfg.baseUrl in quantities) observedBins?.set(JSON.stringify(["Main", "A"]), quantities[cfg.baseUrl]);
-    observedBins?.set(JSON.stringify(["Main", "ZERO"]), "0");
+  vi.mocked(fetchBinActualQty).mockImplementation(async ({cfg}) => {
     const stock = quantities[cfg.baseUrl];
-    return stock === undefined ? new Map() : new Map([["Main::A", Number(stock)]]);
+    return stock === undefined ? new Map() : new Map([["Main::A", Number(stock)], ["Main::ZERO", 0]]);
   });
 }
 
 describe("supplier-order coverage snapshot", () => {
-  it("keeps equal warehouse names in distinct ERP instances and sums decimals without floating point", async () => {
+  it("matches OSF workbook Total Stock by summing warehouse bins across ERP instances", async () => {
     fixtures([column("east", "one"), column("west", "two")], {one: "2.7", two: "0.049"});
     const result = await computeSupplierOrderSnapshot("company", ["A", "ZERO"]);
     expect(result.snapshots.get("A")).toEqual({
@@ -56,20 +54,19 @@ describe("supplier-order coverage snapshot", () => {
     expect(prisma.productOsfRop.findMany).toHaveBeenCalledWith({where:{companyId:"company",sku:{in:["A","ZERO"]}}});
   });
 
-  it("omits missing stock or ROP and refuses incompatible or overlapping scopes", async () => {
-    fixtures([column("east", "one"), column("west", "two")], {one:"0"});
+  it("still sends Total Stock when some warehouses have no bin (workbook treats missing as 0)", async () => {
+    fixtures([column("east", "one"), column("west", "two")], {one:"3"});
     const partial = await computeSupplierOrderSnapshot("co", ["A", "MISSING"]);
-    expect(partial.snapshots.get("A")).toMatchObject({totalRop:"10"});
-    expect(partial.snapshots.get("A")).not.toHaveProperty("totalStock");
-    expect(partial.snapshots.get("MISSING")).not.toHaveProperty("totalRop");
+    expect(partial.snapshots.get("A")).toMatchObject({ totalStock: "3", totalRop: "10" });
+    expect(partial.snapshots.get("MISSING")).toMatchObject({ totalStock: "0", totalRop: "0" });
 
     fixtures([column("east", "one"), column("west", "one")], {one:"1"});
     const overlapping = (await computeSupplierOrderSnapshot("co", ["A"])).snapshots.get("A");
-    expect(overlapping).not.toHaveProperty("totalStock");
-    expect(overlapping).not.toHaveProperty("totalRop");
+    // Workbook sums each stock column independently (may double-count shared warehouses).
+    expect(overlapping).toMatchObject({ totalStock: "2", totalRop: "10" });
 
     fixtures([column("east", "one"), {...column("west", "two"), includeInRop:false}], {one:"1",two:"2"});
-    expect((await computeSupplierOrderSnapshot("co", ["A"])).snapshots.has("A")).toBe(false);
+    const mismatched = (await computeSupplierOrderSnapshot("co", ["A"])).snapshots.get("A");
+    expect(mismatched).toMatchObject({ totalStock: "3", totalRop: "5" });
   });
 });
-

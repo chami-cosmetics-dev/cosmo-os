@@ -62,13 +62,13 @@ export const ASSIGNED_MERCHANT_ALIAS_GROUPS: AssignedMerchantAliasGroup[] = [
   },
   {
     value: "Kaushallya",
-    label: "Kaushallya",
-    aliases: ["Kaushallya", "Kaushalya", "Ms Kaushallya sewwandhi"],
+    label: "Kaushallya (MER56)",
+    aliases: ["Kaushallya", "Kaushalya", "Ms Kaushallya sewwandhi", "MER56"],
   },
   {
     value: "Naduni",
-    label: "Naduni",
-    aliases: ["Naduni", "Rukshika Naduni"],
+    label: "Naduni (MER88)",
+    aliases: ["Naduni", "Rukshika Naduni", "MER88"],
   },
 ];
 

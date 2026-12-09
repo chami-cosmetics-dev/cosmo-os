@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
+import { writeAuditLog } from "@/lib/audit-log";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
@@ -77,6 +78,17 @@ export async function PATCH(
     await ensureVaultForceIncludedRops(companyId);
   }
 
+  const shouldUpdateRops = Boolean(data.rops && canOsfManage);
+  let beforeRops: Record<string, number> | null = null;
+  if (shouldUpdateRops) {
+    const existing = await prisma.productOsfRop.findMany({
+      where: { companyId, sku },
+      select: { columnKey: true, ropQty: true },
+    });
+    beforeRops = {};
+    for (const row of existing) beforeRops[row.columnKey] = row.ropQty;
+  }
+
   const profile = await prisma.productOsfProfile.upsert({
     where: { companyId_sku: { companyId, sku } },
     create: {
@@ -100,7 +112,7 @@ export async function PATCH(
     },
   });
 
-  if (data.rops && canOsfManage) {
+  if (shouldUpdateRops && data.rops) {
     for (const [columnKey, ropQty] of Object.entries(data.rops)) {
       if (ropQty === null) {
         await prisma.productOsfRop.deleteMany({
@@ -121,6 +133,31 @@ export async function PATCH(
   });
   const ropsMap: Record<string, number> = {};
   for (const r of rops) ropsMap[r.columnKey] = r.ropQty;
+
+  if (shouldUpdateRops && beforeRops) {
+    const changedKeys = new Set([
+      ...Object.keys(beforeRops),
+      ...Object.keys(ropsMap),
+      ...Object.keys(data.rops ?? {}),
+    ]);
+    const changed = [...changedKeys].some(
+      (key) => (beforeRops[key] ?? null) !== (ropsMap[key] ?? null),
+    );
+    if (changed) {
+      await writeAuditLog({
+        companyId,
+        actorUserId: userContext.user.id,
+        module: "purchasing",
+        action: "rop_updated",
+        entityType: "ProductOsfRop",
+        entityId: sku,
+        summary: `Updated ROP for SKU ${sku}`,
+        beforeData: beforeRops,
+        afterData: ropsMap,
+        metadata: { source: "osf_profile" },
+      });
+    }
+  }
 
   return NextResponse.json({
     sku: profile.sku,

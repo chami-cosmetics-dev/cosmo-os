@@ -44,6 +44,7 @@ export type PriceInfo = {
   mrp: number | null;
   discountPercent: number | null;
   discountedPrice: number | null;
+  wholesale?: number | null;
 };
 
 export type LatestPurchase = {

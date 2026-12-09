@@ -27,6 +27,7 @@ export function Topbar({ title = "Dashboard", user }: TopbarProps) {
     { prefix: "/dashboard/riders", label: "Rider Management" },
     { prefix: "/dashboard/contacts/reviews", label: "Merchant Reviews" },
     { prefix: "/dashboard/returns", label: "Returned Orders" },
+    { prefix: "/dashboard/orders/citypak-overdue", label: "CityPak Overdue" },
     { prefix: "/dashboard/exchanges", label: "Exchanges" },
     { prefix: "/dashboard/approvals", label: "Finance Approvals" },
     { prefix: "/dashboard/complaints", label: "Complaints" },

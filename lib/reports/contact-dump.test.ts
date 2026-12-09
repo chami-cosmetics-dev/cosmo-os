@@ -137,6 +137,16 @@ describe("contact dump 1", () => {
     expect(row.loyalty_tier).toBe("gold");
   });
 
+  it("uses the stored first-purchase cache when a live date is absent", () => {
+    const row = buildContactDumpRow(
+      baseContact({
+        firstPurchaseAt: null,
+        purchaseFirstOrderAt: new Date("2019-06-15T12:00:00+05:30"),
+      })
+    );
+    expect(row["First Purchased Date"]).toBe("2019-06-15");
+  });
+
   it("writes allocated merchant as name(MER)", () => {
     const roster = new Map([
       ["dinuli", { value: "MER56", label: "Dinuli (MER56)" }],

@@ -9,7 +9,8 @@ import { canonicalPhoneForErpCustomerId, buildPhoneLookupVariants } from "@/lib/
 import { prisma } from "@/lib/prisma";
 
 const PHONE_VARIANT_CHUNK = 400;
-const ORDER_KEY_CHUNK = 800;
+// btrim() rules out the phone indexes, so every chunk rescans the company's orders: keep it to one.
+const ORDER_KEY_CHUNK = 20_000;
 
 export type LastPurchaseContact = {
   id?: string;

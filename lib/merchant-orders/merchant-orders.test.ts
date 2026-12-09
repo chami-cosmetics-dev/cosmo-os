@@ -10,6 +10,9 @@ const { prismaMock } = vi.hoisted(() => ({
       count: vi.fn(),
       findMany: vi.fn(),
     },
+    productItem: {
+      findMany: vi.fn(),
+    },
     $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   },
 }));
@@ -95,6 +98,7 @@ describe("merchant orders API", () => {
     prismaMock.company.findUnique.mockResolvedValue({ id: "company-1" });
     prismaMock.order.count.mockResolvedValue(1);
     prismaMock.order.findMany.mockResolvedValue([sampleOrder()]);
+    prismaMock.productItem.findMany.mockResolvedValue([]);
   });
 
   it("accepts only the configured API key", () => {

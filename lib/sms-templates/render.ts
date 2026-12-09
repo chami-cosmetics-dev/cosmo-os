@@ -16,6 +16,7 @@ export type LoyaltyWishPlaceholderVars = {
   merchantName: string;
   merchantPhone: string;
   officePhone: string;
+  brandName: string;
 };
 
 export function buildLoyaltyWishPlaceholderVars(
@@ -28,5 +29,6 @@ export function buildLoyaltyWishPlaceholderVars(
     merchantName: input.merchantName.trim(),
     merchantPhone: input.merchantPhone.trim(),
     officePhone: input.officePhone.trim(),
+    brandName: input.brandName.trim() || "cosmetics.lk",
   };
 }

@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { PermissionDeniedCard } from "@/components/molecules/permission-denied-card";
 import { DumpReportsPanel } from "@/components/organisms/dump-reports-panel";
 import { fetchRecentReportDownloadLogs } from "@/lib/report-download-log";
+import { isSnapshotStorageConfigured } from "@/lib/reports/dump-snapshot";
 import { ALL_REPORT_DUMP_PERMISSIONS, REPORT_DUMP_PERMISSIONS } from "@/lib/report-permissions";
 import { requireAnyPermission } from "@/lib/rbac";
 
@@ -43,6 +44,7 @@ export default async function ReportsPage() {
       historicalYears={getHistoricalYears()}
       permissionKeys={permissionKeys}
       recentLogs={recentLogs}
+      savedReports={isSnapshotStorageConfigured()}
     />
   );
 }

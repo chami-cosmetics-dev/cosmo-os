@@ -16,6 +16,7 @@ import {
   Settings,
   ShoppingBag,
   ShoppingCart,
+  Truck,
   Sticker,
   Store,
   Gauge,
@@ -120,6 +121,7 @@ export function AppSidebar({
   const canViewSupplementImport =
     isVaultOsDeployment() && hasSidebarPermission("contacts.master.manage");
   const canViewReturns = hasSidebarPermission("returns.read");
+  const canViewCitypakOverdue = hasSidebarPermission("citypak.overdue.merchant");
   const canViewExchanges = hasSidebarPermission("exchanges.read");
   const canViewProducts = hasSidebarPermission("products.read");
   const canViewVatStatus =
@@ -283,6 +285,7 @@ export function AppSidebar({
     canViewStockRequests ||
     canCreateManualOrder ||
     canViewReturns ||
+    canViewCitypakOverdue ||
     canViewExchanges ||
     canManageBookNotes ||
     canViewNewItemRequests ||
@@ -455,6 +458,14 @@ export function AppSidebar({
                   icon={Scale}
                   label="Book Notes (Finance)"
                   isActive={pathname === "/dashboard/book-notes/review"}
+                />
+              )}
+              {canViewCitypakOverdue && (
+                <NavItem
+                  href="/dashboard/orders/citypak-overdue"
+                  icon={Truck}
+                  label="CityPak Overdue"
+                  isActive={pathname === "/dashboard/orders/citypak-overdue"}
                 />
               )}
               {canViewReturns && (

@@ -185,6 +185,23 @@ describe("resolveRiderOpsPaymentDisplay", () => {
     expect(totals.collectedTotal).toBe(8000);
   });
 
+  it("keeps the cash leg visible when a KOKO + cash order is marked paid", () => {
+    const result = resolveRiderOpsPaymentDisplay({
+      deliveryPayment: null,
+      order: {
+        totalPrice: { toString: () => "8000.00" },
+        financialStatus: "paid",
+        paymentGatewayPrimary: "KOKO",
+        splitLines: [
+          { paymentMethod: "koko", amount: 5000 },
+          { paymentMethod: "cash", amount: 3000 },
+        ],
+      },
+    });
+
+    expect(result.paymentMethod).toBe("KOKO paid 5000.00 + Cash to collect 3000.00");
+  });
+
   it("uses cash-split collect amount as rider expected cash", () => {
     const result = resolveRiderOpsPaymentDisplay({
       deliveryPayment: null,
