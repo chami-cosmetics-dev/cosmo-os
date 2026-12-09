@@ -1,7 +1,7 @@
 "use client";
 
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { Download, Loader2, MapPinned, Plus, Printer, Search, Trash2, X } from "lucide-react";
+import { ChevronDown, Download, Loader2, MapPinned, Plus, Printer, Search, Trash2, X } from "lucide-react";
 
 import { StoreAllocationLocationStep } from "@/components/molecules/store-allocation-location-step";
 import { FailedPurchaseReceipts } from "@/components/molecules/failed-purchase-receipts";
@@ -61,7 +61,7 @@ function allocationCompany(location: SessionLocationQty) {
 }
 
 export function StoreLocationAllocationPanel({ vaultOs = false }: { vaultOs?: boolean }) {
-  const [page, setPage] = useState<"allocation" | "excess" | "failed">("allocation");
+  const [page, setPage] = useState<"allocation" | "excess" | "failed" | "shops">("allocation");
   const [excessRows, setExcessRows] = useState<Array<{ sku: string; qty: number }>>([]);
   const [excessSelection, setExcessSelection] = useState<Record<string, number>>({});
   const [pendingExcess, setPendingExcess] = useState<{ sku: string; qty: number } | null>(null);
@@ -765,9 +765,26 @@ export function StoreLocationAllocationPanel({ vaultOs = false }: { vaultOs?: bo
 
   return (
     <div className="space-y-4">
-      <div className="inline-flex gap-1 rounded-lg bg-muted p-1 print:hidden"><Button type="button" variant={page === "allocation" ? "default" : "ghost"} onClick={() => setPage("allocation")}>Location allocation</Button>{vaultOs && <Button type="button" variant={page === "excess" ? "default" : "ghost"} onClick={() => { setPage("excess"); void refreshExcess(); }}>Excess stock</Button>}<Button type="button" variant={page === "failed" ? "default" : "ghost"} onClick={() => setPage("failed")}>Failed PRs</Button></div>
+      <div className="inline-flex gap-1 rounded-lg bg-muted p-1 print:hidden"><Button type="button" variant={page === "allocation" ? "default" : "ghost"} onClick={() => setPage("allocation")}>Location allocation</Button>{vaultOs && <Button type="button" variant={page === "excess" ? "default" : "ghost"} onClick={() => { setPage("excess"); void refreshExcess(); }}>Excess stock</Button>}<Button type="button" variant={page === "failed" ? "default" : "ghost"} onClick={() => setPage("failed")}>Failed PRs</Button><Button type="button" variant={page === "shops" ? "default" : "ghost"} onClick={() => setPage("shops")}>Shop allocation</Button></div>
       {pendingExcess && <div role="dialog" aria-modal="true" aria-label="Add to excess stock" className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"><div className="w-full max-w-md space-y-4 rounded-xl border bg-background p-5 shadow-xl"><h2 className="text-lg font-semibold">Add to excess stock?</h2><p>{pendingExcess.sku} has {pendingExcess.qty} units above the remaining ROP gap. Save those units in Excess stock for later allocation?</p><div className="flex justify-end gap-2"><Button variant="outline" onClick={() => { const sku = pendingExcess.sku; setExcessDeclined((old) => new Set(old).add(sku)); setPendingExcess(null); confirmAllocation(sku); }}>No, allocate to priority warehouses</Button><Button onClick={async () => { const pending = pendingExcess; try { const response = await fetch("/api/admin/store-allocation/excess-stock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pending) }); if (!response.ok) throw new Error("Could not save excess stock"); await refreshExcess(); setPendingExcess(null); setTakeQty(pending.sku, String((items.find((item) => item.sku === pending.sku)?.takeQty ?? 0) - pending.qty)); notify.success(`${pending.qty} units saved in Excess stock`); } catch (error) { notify.error(error instanceof Error ? error.message : "Could not save excess stock"); } }}>Add to excess stock</Button></div></div></div>}
-      {page === "failed" ? <FailedPurchaseReceipts source="store-allocation" onRetrySuccess={onFailedReceiptRetry} /> : page === "excess" ? <section className="space-y-4 rounded-xl border p-4"><h2 className="text-xl font-semibold">Excess stock</h2><p className="text-sm text-muted-foreground">Select a quantity to allocate later, or discard some or all of an item’s excess quantity.</p>{excessRows.length === 0 ? <p>No excess stock saved.</p> : excessRows.map((row) => <div key={row.sku} className="flex flex-wrap items-center gap-3 border-b py-3"><span className="min-w-36 font-medium">{row.sku}</span><span>Available: {row.qty}</span><label className="flex items-center gap-2">Allocate <Input type="number" min={0} max={row.qty} className="w-24" value={excessSelection[row.sku] ?? 0} onChange={(event) => setExcessSelection((old) => ({ ...old, [row.sku]: Number(event.target.value) || 0 }))} /></label><Button type="button" variant="outline" onClick={() => { const qty = Number(prompt(`Discard how many units of ${row.sku}?`, String(row.qty))); if (!Number.isSafeInteger(qty) || qty < 1 || qty > row.qty) return; void updateExcess(row.sku, row.qty - qty).catch(() => notify.error("Could not discard excess stock")); }}>Discard quantity</Button><Button type="button" variant="destructive" onClick={() => void updateExcess(row.sku, 0).catch(() => notify.error("Could not discard item"))}>Discard item</Button></div>)}<Button type="button" disabled={!excessRows.length} onClick={() => void bringExcessToAllocation()}>Allocate selected</Button></section> : <>
+      {page === "shops" ? <section className="space-y-4 rounded-xl border p-4">
+        <h2 className="text-xl font-semibold">Shop allocation</h2>
+        <p className="text-sm text-muted-foreground">Reference allocation for the current item list. All purchase receipt quantities go to the main warehouse.</p>
+        {items.length === 0 && <p className="text-sm text-muted-foreground">Add items in Location allocation to see their shop allocation.</p>}
+        {items.map((item) => <div key={item.sku} className="space-y-3 rounded-lg border p-4">
+          <h3 className="font-semibold">{item.sku} <span className="font-normal text-muted-foreground">{item.description}</span></h3>
+          {item.locations.filter((location) => (location.ropReferences?.length ?? 0) > 1).map((location) => {
+            const qty = allocationConfirmed ? prRows.filter((row) => row.sku === item.sku && row.columnKey === location.columnKey).reduce((sum, row) => sum + row.qty, 0) : location.qty;
+            return <div key={location.columnKey}>
+              <p className="mb-2 text-sm font-medium">{location.label}: ROP {location.locationRop} · Allocated {qty}</p>
+              <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead><tr className="border-b"><th className="p-2">Warehouse</th><th className="p-2">ROP</th><th className="p-2">Allocated</th></tr></thead><tbody>
+                {referenceAllocation(location.ropReferences!, qty, location.stock).map((ref) => <tr key={ref.key} className="border-b last:border-0"><td className="p-2">{ref.label}</td><td className="p-2">{ref.rop}</td><td className="p-2">{ref.qty}</td></tr>)}
+              </tbody></table></div>
+            </div>;
+          })}
+          {!item.locations.some((location) => (location.ropReferences?.length ?? 0) > 1) && <p className="text-sm text-muted-foreground">No shop allocation available for this item.</p>}
+        </div>)}
+      </section> : page === "failed" ? <FailedPurchaseReceipts source="store-allocation" onRetrySuccess={onFailedReceiptRetry} /> : page === "excess" ? <section className="space-y-4 rounded-xl border p-4"><h2 className="text-xl font-semibold">Excess stock</h2><p className="text-sm text-muted-foreground">Select a quantity to allocate later, or discard some or all of an item’s excess quantity.</p>{excessRows.length === 0 ? <p>No excess stock saved.</p> : excessRows.map((row) => <div key={row.sku} className="flex flex-wrap items-center gap-3 border-b py-3"><span className="min-w-36 font-medium">{row.sku}</span><span>Available: {row.qty}</span><label className="flex items-center gap-2">Allocate <Input type="number" min={0} max={row.qty} className="w-24" value={excessSelection[row.sku] ?? 0} onChange={(event) => setExcessSelection((old) => ({ ...old, [row.sku]: Number(event.target.value) || 0 }))} /></label><Button type="button" variant="outline" onClick={() => { const qty = Number(prompt(`Discard how many units of ${row.sku}?`, String(row.qty))); if (!Number.isSafeInteger(qty) || qty < 1 || qty > row.qty) return; void updateExcess(row.sku, row.qty - qty).catch(() => notify.error("Could not discard excess stock")); }}>Discard quantity</Button><Button type="button" variant="destructive" onClick={() => void updateExcess(row.sku, 0).catch(() => notify.error("Could not discard item"))}>Discard item</Button></div>)}<Button type="button" disabled={!excessRows.length} onClick={() => void bringExcessToAllocation()}>Allocate selected</Button></section> : <>
       <div className="max-w-2xl space-y-1">
         <h1 className="text-2xl font-semibold tracking-tight">Store location allocation</h1>
         <p className="text-sm text-muted-foreground">
@@ -998,7 +1015,20 @@ export function StoreLocationAllocationPanel({ vaultOs = false }: { vaultOs?: bo
                               <td className="px-2 py-2 text-muted-foreground">{company}</td>
                               <td className="px-2 py-2 font-medium">{item.sku}<div className="text-xs text-muted-foreground">{item.description}</div></td>
                               <td className="px-2 py-2 text-xs text-muted-foreground">Barcode: {item.barcode || "-"}<br />ROP: {location.locationRop}<br />Stock: {location.stock}
-                                {!!location.ropReferences?.length && <div className="mt-2 space-y-1 border-t pt-2"><p>Reference breakdown — all quantities received at main warehouse</p>{referenceAllocation(location.ropReferences, location.qty, location.stock).map((ref) => <p key={ref.key}>{ref.label}: ROP {ref.rop} · Allocated {ref.qty}</p>)}</div>}
+                                {!!location.ropReferences?.length && (
+                                  <details className="group mt-2 border-t pt-2">
+                                    <summary className="flex cursor-pointer list-none items-center gap-2 font-medium [&::-webkit-details-marker]:hidden">
+                                      <ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" />
+                                      Shop allocation
+                                    </summary>
+                                    <div className="mt-2 space-y-1">
+                                      <p>All quantities received at main warehouse</p>
+                                      {referenceAllocation(location.ropReferences, row.qty, location.stock).map((ref) => (
+                                        <p key={ref.key}>{ref.label}: ROP {ref.rop} | Allocated {ref.qty}</p>
+                                      ))}
+                                    </div>
+                                  </details>
+                                )}
                               </td>
                               <td className="px-2 py-2">
                                 <div className="flex items-center gap-2">
@@ -1192,11 +1222,7 @@ export function StoreLocationAllocationPanel({ vaultOs = false }: { vaultOs?: bo
                           {!sumOk && ` (${Math.abs(allocatedSum - takeSafe)} ${allocatedSum > takeSafe ? "over" : "under"} total qty)`}
                         </p>
                       )}
-                      {item.locations.filter((location) => location.ropReferences && location.ropReferences.length > 1).map((location) => <div key={location.columnKey} className="w-full rounded-md border p-3 text-sm">
-                        <p className="font-medium">{location.label}: ROP {location.locationRop} · Allocated {location.qty}</p>
-                        <p className="text-xs text-muted-foreground">Shop references only. The full purchase receipt quantity goes to the main warehouse.</p>
-                        {referenceAllocation(location.ropReferences!, location.qty, location.stock).map((ref) => <p key={ref.key} className="text-xs text-muted-foreground">{ref.label}: ROP {ref.rop} · Allocated {ref.qty}</p>)}
-                      </div>)}
+
                     </div>
                   )}
                 </div>
