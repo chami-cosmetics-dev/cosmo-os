@@ -102,7 +102,7 @@ export function dumpInvoicePlanHref(href: string) {
   const url = new URL(href, "https://dump.local")
   if (!url.pathname.endsWith("/api/admin/reports/orders")) return null
   const report = url.searchParams.get("report") ?? "invoice"
-  if (report !== "invoice") return null
+  if (report !== "invoice" || url.searchParams.get("source") === "saved") return null
   if ((url.searchParams.get("range") ?? "last-90") === "historical-year") return null
   url.searchParams.set("plan", "cursors")
   url.searchParams.delete("after")

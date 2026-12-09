@@ -313,9 +313,14 @@ export async function replaceStoredRawFile(publicId: string, bytes: Buffer) {
 export async function readStoredRawFile(publicId: string): Promise<Buffer | null> {
   requireCloudinaryConfig();
   try {
-    // The current secure_url carries the version, so a cached older copy is never served.
-    const info = await cloudinary.api.resource(publicId, { resource_type: "raw", type: "authenticated" });
-    return await fetchStoredFileBytes(info.secure_url);
+    await cloudinary.api.resource(publicId, { resource_type: "raw", type: "authenticated" });
+    // The account refuses signed delivery URLs for raw files (HTTP 401), so use the short-lived download API.
+    const url = cloudinary.utils.private_download_url(publicId, "", {
+      resource_type: "raw", type: "authenticated", expires_at: Math.floor(Date.now() / 1000) + 120,
+    });
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`Failed to read stored file (HTTP ${res.status})`);
+    return Buffer.from(await res.arrayBuffer());
   } catch (error) {
     if ((error as { error?: { http_code?: number } })?.error?.http_code === 404) return null;
     throw error;
