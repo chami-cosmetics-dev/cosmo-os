@@ -61,12 +61,33 @@ export type ActiveAgainMailRow = {
   /** Fraction. */
   ctr: number | null;
   avgPosition: number | null;
+  /** Reason for draft: the disable remark. */
   reason: string | null;
-  /** YYYY-MM-DD */
+  /** YYYY-MM-DD, or "Not drafted" (enabled again in an ERP before any Draft). */
   draftedDate: string | null;
   /** Current ERP Product Priority; null when the SKU is not on the item list any more. */
   currentPriority: string | null;
+  /** Why the line is in the mail: everything true for it (see `activeAgainReason`). */
+  activeReason?: string;
+  /** YYYY-MM-DD: the first ERP enabled-again date. */
+  erpEnabledAgainDate?: string | null;
+  /** YYYY-MM-DD */
+  stockArrivedDate?: string | null;
+  stockArrivedQty?: number | null;
 };
+
+export const NOT_DRAFTED = "Not drafted";
+
+/**
+ * Everything true for a line, e.g. "Active again in Shopify, Enabled again in ERP (stock arrived)".
+ * The ERP part is the line's closed reason ("Enabled again in ERP", "… (stock arrived)").
+ */
+export function activeAgainReason(line: { madeActiveAgain: boolean; closedReason: string | null }): string {
+  const parts: string[] = [];
+  if (line.madeActiveAgain) parts.push("Active again in Shopify");
+  if (line.closedReason) parts.push(line.closedReason);
+  return parts.join(", ");
+}
 
 const TEXT = "#0f172a";
 const MUTED = "#64748b";
@@ -101,6 +122,10 @@ export function activeAgainPlaceholders(
     "Reason for draft",
     "Drafted date",
     "Priority after being made active",
+    "Reason",
+    "ERP enabled again date",
+    "Stock arrived date",
+    "Stock arrived qty",
   ];
   const body = rows
     .map(
@@ -116,6 +141,10 @@ export function activeAgainPlaceholders(
         `<td style="${cell}">${escapeHtml(r.reason ?? "-")}</td>` +
         `<td style="${cell}white-space:nowrap;">${escapeHtml(r.draftedDate ?? "-")}</td>` +
         `<td style="${cell}font-weight:bold;">${escapeHtml(r.currentPriority ?? "Not on the item list")}</td>` +
+        `<td style="${cell}">${escapeHtml(r.activeReason || "Active again in Shopify")}</td>` +
+        `<td style="${cell}white-space:nowrap;">${escapeHtml(r.erpEnabledAgainDate ?? "-")}</td>` +
+        `<td style="${cell}white-space:nowrap;">${escapeHtml(r.stockArrivedDate ?? "-")}</td>` +
+        `<td style="${right}">${num(r.stockArrivedQty ?? null)}</td>` +
         `</tr>`,
     )
     .join("");
@@ -125,10 +154,10 @@ export function activeAgainPlaceholders(
     reportDate: extra.reportDate ?? "",
     generatedAt: extra.generatedAt ?? "",
     itemCount: String(count),
-    introHtml: `<p style="margin:0 0 10px;font-size:14px;line-height:1.5;color:${TEXT};font-family:${FONT};"><strong>${count}</strong> ${count === 1 ? "item that was" : "items that were"} drafted in Item Drafting (Discontinued Items) ${count === 1 ? "is" : "are"} active on Shopify again.</p>`,
+    introHtml: `<p style="margin:0 0 10px;font-size:14px;line-height:1.5;color:${TEXT};font-family:${FONT};"><strong>${count}</strong> Discontinued ${count === 1 ? "item is" : "items are"} active again: drafted items that became active again in Shopify, and disabled items that were enabled again in an ERP (see Reason).</p>`,
     tableHtml:
       `<table cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:4px 0 14px;">` +
       `<tr>${headers.map((h) => `<th style="${head}">${h}</th>`).join("")}</tr>${body}</table>`,
-    noteHtml: `<p style="margin:0 0 4px;font-size:12px;line-height:1.5;color:${MUTED};font-family:${FONT};">Max sale, Search Console figures, reason and drafted date are as saved when the item was drafted. Priority is the current ERP Product Priority. Each item is reported once.</p>`,
+    noteHtml: `<p style="margin:0 0 4px;font-size:12px;line-height:1.5;color:${MUTED};font-family:${FONT};">Max sale, Search Console figures, reason and drafted date are as saved in Item Drafting ("Not drafted": enabled again in an ERP before any Draft; Reason for draft is then the disable remark). Priority is the current ERP Product Priority. Stock arrived = the first incoming stock after disabling. Each event is reported once.</p>`,
   };
 }

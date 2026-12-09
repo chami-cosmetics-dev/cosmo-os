@@ -11,6 +11,7 @@ import {
   type PurchasingApprovalData,
   type PurchasingApprovalRow,
 } from "@/lib/discontinued-items/purchasing-approval";
+import { LATEST_CYCLE } from "@/lib/discontinued-items/cycles";
 import { maxSaleQtyInWindow, unitsByMonth } from "@/lib/newly-added-review/calc";
 import { getAllOsfErpInstances, OsfErpError, type OsfErpCredentials } from "@/lib/osf/erp-stock";
 import { prisma } from "@/lib/prisma";
@@ -24,7 +25,8 @@ import {
   skuKey,
   stockHealthStatusOf,
 } from "@/lib/stock-health/calc";
-import { getLiveStockHealthData, loadExcludedSkus } from "@/lib/stock-health/weekly-summary";
+import { loadRopBySku } from "@/lib/stock-health/rop-status";
+import { getLiveStockHealthData, loadExcludedSkus, readExcludedSkus } from "@/lib/stock-health/weekly-summary";
 
 /**
  * Live (real ERP disabling) on the production deployment; test mode (dry run) everywhere else —
@@ -67,11 +69,27 @@ function toRow(item: DiscontinuedItem): PurchasingApprovalRow {
     erp2DryRun: item.erp2DryRun,
     disableReason: item.disableReason,
     stage: item.stage,
+    closedReason: item.closedReason,
+    stockArrivedDate: item.stockArrivedDate?.toISOString() ?? null,
   };
 }
 
 function hasAnyClick(item: Pick<DiscontinuedItem, "erp1DisabledDate" | "erp2DisabledDate">) {
   return Boolean(item.erp1DisabledDate || item.erp2DisabledDate);
+}
+
+/** For SKUs whose latest line was removed: their highest remaining cycle becomes the latest. */
+async function restoreLatestCycle(skus: string[]): Promise<void> {
+  for (const sku of new Set(skus)) {
+    const newest = await prisma.discontinuedItem.findFirst({
+      where: { sku },
+      orderBy: { cycleNumber: "desc" },
+      select: { id: true, isLatestCycle: true },
+    });
+    if (newest && !newest.isLatestCycle) {
+      await prisma.discontinuedItem.update({ where: { id: newest.id }, data: { isLatestCycle: true } });
+    }
+  }
 }
 
 /**
@@ -94,6 +112,8 @@ export async function clearDryRunClicks(): Promise<number> {
     await prisma.discontinuedItem.deleteMany({
       where: { id: { in: testOnly.map((row) => row.id) }, OR: [{ erp1DryRun: true }, { erp2DryRun: true }] },
     });
+    // A deleted test line may have been a SKU's latest cycle: its newest remaining line takes over.
+    await restoreLatestCycle(testOnly.filter((row) => row.isLatestCycle).map((row) => row.sku));
   }
   const testOnlyIds = new Set(testOnly.map((row) => row.id));
   for (const row of rows.filter((r) => !testOnlyIds.has(r.id))) {
@@ -166,23 +186,36 @@ export async function clearTestDataIfLive(): Promise<void> {
  */
 export async function loadPurchasingApproval(
   companyId: string,
-  options: { refresh?: boolean } = {},
+  options: {
+    refresh?: boolean;
+    /**
+     * Dashboard: read only. No test-data cleanup, no line created or refreshed, no Excluded SKUs
+     * added by a prefix rule — the saved lines are listed as they are.
+     */
+    readOnly?: boolean;
+  } = {},
 ): Promise<PurchasingApprovalData> {
   const testMode = isDiscontinueTestMode();
-  await clearTestDataIfLive();
+  const readOnly = Boolean(options.readOnly);
+  if (!readOnly) await clearTestDataIfLive();
 
   const [live, sales] = await Promise.all([
-    getLiveStockHealthData(companyId, options),
-    getSalesBudgetSalesData(companyId),
+    getLiveStockHealthData(companyId, { refresh: options.refresh, listRuleMatches: !readOnly }),
+    readOnly ? Promise.resolve(null) : getSalesBudgetSalesData(companyId),
   ]);
   // After the ERP load, so prefix rules (`BU0*`) list the Common SKUs they catch.
-  const excluded = await loadExcludedSkus(companyId);
+  const excluded = readOnly ? await readExcludedSkus(companyId) : await loadExcludedSkus(companyId);
 
   // Max Sale Qty: Sales Budget's Highest Sale Qty rule (best single completed month, all
   // channels) over the last MAX_SALE_MONTHS completed months — the current month is excluded.
-  const windowStart = `${addMonths(sales.currentMonth, -MAX_SALE_MONTHS)}-01`;
   const maxSaleOf = (sku: string) =>
-    maxSaleQtyInWindow(unitsByMonth(sales.bySku.get(skuKey(sku))), windowStart, sales.currentMonth);
+    sales
+      ? maxSaleQtyInWindow(
+          unitsByMonth(sales.bySku.get(skuKey(sku))),
+          `${addMonths(sales.currentMonth, -MAX_SALE_MONTHS)}-01`,
+          sales.currentMonth,
+        )
+      : null;
 
   const candidates = new Map<string, Prisma.DiscontinuedItemCreateManyInput>();
   for (const item of live.items) {
@@ -200,18 +233,16 @@ export async function loadPurchasingApproval(
     });
   }
 
-  const existing = await prisma.discontinuedItem.findMany();
+  // Each SKU's latest cycle; older cycles are history only. (A new cycle for a closed SKU is
+  // started by the cycle logic, never here: a SKU with any line is not re-created.)
+  const existing = await prisma.discontinuedItem.findMany({ where: LATEST_CYCLE });
   const existingByKey = new Map(existing.map((row) => [skuKey(row.sku), row]));
 
-  const toCreate = [...candidates.entries()]
-    .filter(([key]) => !existingByKey.has(key))
-    .map(([, data]) => data);
-  if (toCreate.length > 0) {
-    await prisma.discontinuedItem.createMany({ data: toCreate, skipDuplicates: true });
-  }
+  // New lines (and new cycles) are created only by the nightly ERP check, which starts them on the
+  // one-month hold (Phase C); this page never creates them.
 
   const refreshes: Prisma.PrismaPromise<unknown>[] = [];
-  for (const [key, data] of candidates) {
+  for (const [key, data] of readOnly ? [] : candidates) {
     const row = existingByKey.get(key);
     if (!row || hasAnyClick(row)) continue;
     if (
@@ -235,9 +266,13 @@ export async function loadPurchasingApproval(
   }
   if (refreshes.length > 0) await prisma.$transaction(refreshes);
 
-  const rows = await prisma.discontinuedItem.findMany({ orderBy: { sku: "asc" } });
+  const rows = await prisma.discontinuedItem.findMany({ where: LATEST_CYCLE, orderBy: { sku: "asc" } });
   return {
-    rows: rows.filter((row) => candidates.has(skuKey(row.sku)) || hasAnyClick(row)).map(toRow),
+    // A line on the one-month hold is hidden (and so never counted) until the hold ends.
+    rows: rows
+      .filter((row) => row.onHold !== true)
+      .filter((row) => candidates.has(skuKey(row.sku)) || hasAnyClick(row))
+      .map(toRow),
     testMode,
     fetchedAt: live.fetchedAt.toISOString(),
   };
@@ -344,13 +379,32 @@ export async function disableDiscontinuedItem(input: {
     throw new PurchasingApprovalError(`Remark must be ${REMARK_MAX} characters or fewer.`, 400);
   }
 
-  const row = await prisma.discontinuedItem.findUnique({ where: { sku: input.sku } });
+  // The SKU's latest cycle: older cycles are history and can never be clicked.
+  const row = await prisma.discontinuedItem.findFirst({ where: { sku: input.sku, ...LATEST_CYCLE } });
   if (!row) throw new PurchasingApprovalError("Item not found. Reload the list.", 404);
   if (!applicableErps(row.presentIn).includes(input.erp)) {
     throw new PurchasingApprovalError("This item is not in that ERP.", 400);
   }
+  if (row.onHold === true) {
+    throw new PurchasingApprovalError("This item is on the one-month hold. Reload the list.", 409);
+  }
+  if (row.closedReason) {
+    throw new PurchasingApprovalError(`This cycle is closed (${row.closedReason}). Reload the list.`, 409);
+  }
   const doneField = input.erp === "erp1" ? row.erp1DisabledDate : row.erp2DisabledDate;
   if (doneField) throw new PurchasingApprovalError("Already done for this ERP.", 409);
+
+  // The OSF ROP at the moment of the click ("ROP before"); kept from the first click of the cycle.
+  // Never blocks the click: if the OSF cannot be read the field stays empty.
+  const ropNow =
+    row.ropBefore == null
+      ? await loadRopBySku(input.companyId)
+          .then((rops) => rops.get(skuKey(row.sku)) ?? null)
+          .catch((error) => {
+            console.warn(`Discontinued Items: ROP before not saved for ${row.sku}:`, error);
+            return null;
+          })
+      : null;
 
   const testMode = isDiscontinueTestMode();
   if (!testMode) {
@@ -363,6 +417,8 @@ export async function disableDiscontinuedItem(input: {
     const claim = await tx.discontinuedItem.updateMany({
       where: {
         id: row.id,
+        closedReason: null,
+        OR: [{ onHold: null }, { onHold: false }],
         ...(input.erp === "erp1" ? { erp1DisabledDate: null } : { erp2DisabledDate: null }),
       },
       data:
@@ -381,6 +437,7 @@ export async function disableDiscontinuedItem(input: {
       where: { id: row.id },
       data: {
         disableReason: remark,
+        ...(current.ropBefore == null && ropNow != null ? { ropBefore: ropNow } : {}),
         stage,
         approvedDate: stage === "SHOPIFY_DRAFT" || stage === "DONE" ? now : null,
         doneDate: stage === "DONE" ? now : null,

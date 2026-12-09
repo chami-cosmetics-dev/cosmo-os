@@ -44,7 +44,7 @@ import {
   PRESENT_IN_LABELS,
   PURCHASING_APPROVAL_FILTER_LABELS,
   PURCHASING_APPROVAL_FILTERS,
-  STAGE_LABELS,
+  purchasingStatusLabel,
   type DiscontinueErp,
   type PurchasingApprovalData,
   type PurchasingApprovalFilter,
@@ -86,7 +86,7 @@ function columnValueOf(row: PurchasingApprovalRow, key: ColumnKey): string {
     case "remark":
       return row.disableReason?.trim() || BLANK_FILTER_VALUE;
     case "status":
-      return STAGE_LABELS[row.stage];
+      return purchasingStatusLabel(row);
   }
 }
 
@@ -152,7 +152,7 @@ export function ItemDraftingPurchasingApproval({
     const q = search.trim().toLowerCase();
     return (data?.rows ?? []).filter(
       (row) =>
-        matchesPurchasingApprovalFilter(row.stage, filter) &&
+        matchesPurchasingApprovalFilter(row, filter) &&
         (!q || row.sku.toLowerCase().includes(q) || (row.productTitle ?? "").toLowerCase().includes(q)),
     );
   }, [data, filter, search]);
@@ -198,7 +198,7 @@ export function ItemDraftingPurchasingApproval({
   );
 
   const pendingCount = useMemo(
-    () => (data?.rows ?? []).filter((row) => row.stage === "PENDING").length,
+    () => (data?.rows ?? []).filter((row) => row.stage === "PENDING" && !row.closedReason).length,
     [data],
   );
 
@@ -384,8 +384,10 @@ export function ItemDraftingPurchasingApproval({
                 </TableRow>
               ) : (
                 shown.map((row) => {
-                  const pending = row.stage === "PENDING";
-                  const approved = isApprovedStage(row.stage);
+                  // A cycle closed by the nightly ERP stock check: nothing to do, not "Approved".
+                  const closed = Boolean(row.closedReason);
+                  const pending = !closed && row.stage === "PENDING";
+                  const approved = !closed && isApprovedStage(row.stage);
                   return (
                     <TableRow
                       key={row.sku}
@@ -423,7 +425,7 @@ export function ItemDraftingPurchasingApproval({
                             <ErpButton
                               row={row}
                               erp={erp}
-                              canAct={canAct} 
+                              canAct={canAct && !closed} 
                               busy={busy === `${row.sku}::${erp}`}
                               disabledAll={busy !== null}
                               onClick={() => requestClick(row, erp)}
@@ -438,11 +440,11 @@ export function ItemDraftingPurchasingApproval({
                             onChange={(e) => setRemarks((prev) => ({ ...prev, [row.sku]: e.target.value }))}
                             placeholder="Required"
                             maxLength={500}
-                            disabled={!canAct || approved}
+                            disabled={!canAct || approved || closed}
                             className="h-8 pr-7 text-xs"
                             aria-label={`Remark for ${row.sku}`}
                           />
-                          {canAct && !approved && remarkOf(row) && (
+                          {canAct && !approved && !closed && remarkOf(row) && (
                             <button
                               type="button"
                               onClick={() => setRemarks((prev) => ({ ...prev, [row.sku]: "" }))}
@@ -461,11 +463,16 @@ export function ItemDraftingPurchasingApproval({
                             "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ring-1 ring-inset",
                             pending && "bg-amber-500/20 text-amber-800 ring-amber-500/60 dark:text-amber-200",
                             approved && "bg-emerald-500/15 text-emerald-800 ring-emerald-500/50 dark:text-emerald-200",
-                            !pending && !approved && "bg-muted text-muted-foreground ring-border",
+                            closed && "bg-sky-500/15 text-sky-800 ring-sky-500/50 dark:text-sky-200",
+                            !pending && !approved && !closed && "bg-muted text-muted-foreground ring-border",
                           )}
+                          title={row.closedReason ?? undefined}
                         >
-                          {STAGE_LABELS[row.stage]}
+                          {purchasingStatusLabel(row)}
                         </span>
+                        {row.closedReason && (
+                          <p className="mt-0.5 text-[11px] leading-tight text-muted-foreground">{row.closedReason}</p>
+                        )}
                       </TableCell>
                     </TableRow>
                   );

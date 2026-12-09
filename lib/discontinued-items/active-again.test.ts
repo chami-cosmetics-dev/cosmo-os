@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import {
   activeAgainPlaceholders,
+  activeAgainReason,
+  NOT_DRAFTED,
   describeSchedule,
   isWeeklyRunDue,
   parseActiveAgainSchedule,
@@ -63,5 +65,39 @@ describe("activeAgainPlaceholders", () => {
     expect(p.tableHtml).toContain("1.49%");
     expect(p.tableHtml).toContain("3,698");
     expect(p.tableHtml).toContain("Priority after being made active");
+  });
+
+  it("ERP lines: Reason, ERP enabled again, stock arrived; Not drafted", () => {
+    const p = activeAgainPlaceholders([
+      {
+        sku: "XYZ_1",
+        itemName: "Serum",
+        maxSale: null,
+        impressions: null,
+        clicks: null,
+        ctr: null,
+        avgPosition: null,
+        reason: "Supplier stopped",
+        draftedDate: NOT_DRAFTED,
+        currentPriority: "Discontinue",
+        activeReason: "Enabled again in ERP (stock arrived)",
+        erpEnabledAgainDate: "2026-12-10",
+        stockArrivedDate: "2026-12-05",
+        stockArrivedQty: 21,
+      },
+    ]);
+    for (const text of ["Reason", "ERP enabled again date", "Stock arrived date", "Stock arrived qty", "Not drafted", "2026-12-05", ">21<"]) {
+      expect(p.tableHtml).toContain(text);
+    }
+  });
+});
+
+describe("activeAgainReason", () => {
+  it("everything true for the line", () => {
+    expect(activeAgainReason({ madeActiveAgain: true, closedReason: null })).toBe("Active again in Shopify");
+    expect(activeAgainReason({ madeActiveAgain: false, closedReason: "Enabled again in ERP" })).toBe("Enabled again in ERP");
+    expect(activeAgainReason({ madeActiveAgain: true, closedReason: "Enabled again in ERP (stock arrived)" })).toBe(
+      "Active again in Shopify, Enabled again in ERP (stock arrived)",
+    );
   });
 });

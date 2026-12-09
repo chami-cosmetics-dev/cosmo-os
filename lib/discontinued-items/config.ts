@@ -7,13 +7,14 @@ export const DISCONTINUED_ITEMS_PERMISSIONS = {
   manager: "discontinued_items.manager",
 } as const;
 
-export const ITEM_DRAFTING_TABS = ["dashboard", "purchasing_approval", "shopify_draft"] as const;
+export const ITEM_DRAFTING_TABS = ["dashboard", "purchasing_approval", "shopify_draft", "history"] as const;
 export type ItemDraftingTab = (typeof ITEM_DRAFTING_TABS)[number];
 
 export const ITEM_DRAFTING_TAB_LABELS: Record<ItemDraftingTab, string> = {
   dashboard: "Dashboard",
   purchasing_approval: "Purchasing Approval",
   shopify_draft: "Shopify Draft",
+  history: "History",
 };
 
 export type ItemDraftingAccess = {
@@ -48,6 +49,8 @@ export function visibleItemDraftingTabs(access: ItemDraftingAccess): ItemDraftin
   return ITEM_DRAFTING_TABS.filter((tab) => {
     if (tab === "purchasing_approval") return access.canPurchasingApproval;
     if (tab === "shopify_draft") return access.canShopifyDraft;
+    // The full history (same data as "Download history"): Manager only, like the download.
+    if (tab === "history") return access.isManager;
     return true;
   });
 }

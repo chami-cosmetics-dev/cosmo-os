@@ -1,6 +1,7 @@
 import "server-only";
 
 import { ALREADY_DRAFTED_BY } from "@/lib/discontinued-items/already-drafted";
+import { OPEN_CYCLE } from "@/lib/discontinued-items/cycles";
 import { verdictOfShopifyStatus } from "@/lib/discontinued-items/verification";
 import {
   shopifyStoreHandle,
@@ -35,6 +36,7 @@ export async function completeAlreadyDraftedItems(
   const result: AlreadyDraftedRunResult = { checked: 0, completed: 0, error: null };
   const items = await prisma.discontinuedItem.findMany({
     where: {
+      ...OPEN_CYCLE,
       stage: "SHOPIFY_DRAFT",
       draftClickedDate: null,
       alreadyDraftCheckedAt: null,

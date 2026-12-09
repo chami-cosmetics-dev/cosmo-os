@@ -5,6 +5,8 @@ import type { Prisma } from "@prisma/client";
 import {
   ACTIVE_AGAIN_SETTING_KEY,
   activeAgainPlaceholders,
+  activeAgainReason,
+  NOT_DRAFTED,
   isWeeklyRunDue,
   parseActiveAgainSchedule,
   weeklySlot,
@@ -12,6 +14,8 @@ import {
   type ActiveAgainSchedule,
 } from "@/lib/discontinued-items/active-again";
 import { ACTIVE_AGAIN_MAIL_TEMPLATE } from "@/lib/discontinued-items/active-again-mail-template";
+import { LATEST_CYCLE } from "@/lib/discontinued-items/cycles";
+import { EXCLUDED_SKU_CLOSED_BY } from "@/lib/discontinued-items/excluded-close";
 import {
   clearActiveAgainMailFailed,
   notifyActiveAgainMailFailed,
@@ -39,14 +43,22 @@ import { prisma } from "@/lib/prisma";
 import { skuKey } from "@/lib/stock-health/calc";
 import { getLiveStockHealthData } from "@/lib/stock-health/weekly-summary";
 
-type StoredSetting = ActiveAgainSchedule & { lastRunWeek: string | null };
+type StoredSetting = ActiveAgainSchedule & {
+  lastRunWeek: string | null;
+  /**
+   * Lines closed "enabled again in ERP" taken into the weekly mail at its weekly run (kept until
+   * mailed, so a failed send retries the same batch; lines closed later wait for the next week).
+   */
+  erpBatch?: string[];
+};
 
 export async function getActiveAgainSetting(): Promise<StoredSetting & { updatedBy: string | null; updatedAt: string | null }> {
   const row = await prisma.discontinuedItemSetting.findUnique({ where: { key: ACTIVE_AGAIN_SETTING_KEY } });
-  const value = (row?.value ?? {}) as { lastRunWeek?: unknown };
+  const value = (row?.value ?? {}) as { lastRunWeek?: unknown; erpBatch?: unknown };
   return {
     ...parseActiveAgainSchedule(row?.value),
     lastRunWeek: typeof value.lastRunWeek === "string" ? value.lastRunWeek : null,
+    erpBatch: Array.isArray(value.erpBatch) ? value.erpBatch.filter((id): id is string => typeof id === "string") : [],
     updatedBy: row?.updatedBy ?? null,
     updatedAt: row?.updatedAt.toISOString() ?? null,
   };
@@ -64,12 +76,15 @@ async function writeSetting(value: StoredSetting, updatedBy?: string) {
 /** Saves the day / time (the week's run marker is kept, so a change never runs a week twice). */
 export async function saveActiveAgainSchedule(schedule: ActiveAgainSchedule, updatedBy: string) {
   const current = await getActiveAgainSetting();
-  await writeSetting({ ...parseActiveAgainSchedule(schedule), lastRunWeek: current.lastRunWeek }, updatedBy);
+  await writeSetting(
+    { ...parseActiveAgainSchedule(schedule), lastRunWeek: current.lastRunWeek, erpBatch: current.erpBatch },
+    updatedBy,
+  );
   return getActiveAgainSetting();
 }
 
 /** The company whose Email Template / ERP data is used: the one owning the Shopify store location. */
-async function mailCompanyId(): Promise<string | null> {
+export async function mailCompanyId(): Promise<string | null> {
   const store = await shopifyStoreHandle();
   if (store) {
     const location = await prisma.companyLocation.findFirst({
@@ -94,7 +109,8 @@ async function mailCompanyId(): Promise<string | null> {
  */
 export async function detectActiveAgain(now: Date = new Date()): Promise<number> {
   const items = await prisma.discontinuedItem.findMany({
-    where: { stage: "DONE", verification: "PASS", madeActiveAgain: false },
+    // Only each SKU's latest cycle: an older cycle is history and never re-flagged.
+    where: { ...LATEST_CYCLE, stage: "DONE", verification: "PASS", madeActiveAgain: false },
     select: { id: true, sku: true },
   });
   if (items.length === 0) return 0;
@@ -144,7 +160,11 @@ async function mailRows(companyId: string, ids: string[]): Promise<ActiveAgainMa
     getLiveStockHealthData(companyId),
   ]);
   const priorityBySku = new Map(live.items.map((i) => [skuKey(i.sku), i.priority]));
-  return items.map((item) => ({
+  const ymd = (d: Date | null) => (d ? formatAppIsoDate(d) : null);
+  return items.map((item) => {
+    const enabled = [item.erp1EnabledAgainDate, item.erp2EnabledAgainDate].filter((d): d is Date => d != null);
+    const firstEnabled = enabled.length ? new Date(Math.min(...enabled.map((d) => d.getTime()))) : null;
+    return {
     sku: item.sku,
     itemName: item.productTitle,
     maxSale: item.maxSaleQty,
@@ -153,10 +173,33 @@ async function mailRows(companyId: string, ids: string[]): Promise<ActiveAgainMa
     ctr: item.ctr != null ? Number(item.ctr) : null,
     avgPosition: item.avgPosition != null ? Number(item.avgPosition) : null,
     reason: item.disableReason,
-    draftedDate: item.draftClickedDate ? formatAppIsoDate(item.draftClickedDate) : null,
+    // Enabled again in an ERP before any Draft: "Not drafted" (Reason for draft = disable remark).
+    draftedDate: item.draftClickedDate ? formatAppIsoDate(item.draftClickedDate) : NOT_DRAFTED,
     currentPriority: priorityBySku.has(skuKey(item.sku)) ? (priorityBySku.get(skuKey(item.sku)) ?? "Blank") : null,
-  }));
+    activeReason: activeAgainReason(item),
+    erpEnabledAgainDate: ymd(firstEnabled),
+    stockArrivedDate: ymd(item.stockArrivedDate),
+    stockArrivedQty: item.stockArrivedQty != null ? Number(item.stockArrivedQty) : null,
+    };
+  });
 }
+
+/** Not on the Excluded SKUs rule (a nullable column: NULL counts as "not excluded"). */
+const NOT_EXCLUDED_CLOSED: Prisma.DiscontinuedItemWhereInput = {
+  OR: [{ draftClickedBy: null }, { draftClickedBy: { not: EXCLUDED_SKU_CLOSED_BY } }],
+};
+
+/**
+ * Events not mailed yet: drafted items made active again in Shopify, and lines closed by the
+ * nightly ERP check (enabled again in an ERP, any type; not only the latest cycle, since the
+ * same night can start the SKU's next cycle). Each event is marked separately once mailed.
+ */
+const PENDING_SHOPIFY: Prisma.DiscontinuedItemWhereInput = { madeActiveAgain: true, activeAgainNotifiedAt: null };
+const PENDING_ERP: Prisma.DiscontinuedItemWhereInput = {
+  closedReason: { not: null },
+  erpActiveAgainNotifiedAt: null,
+  ...NOT_EXCLUDED_CLOSED,
+};
 
 function render(template: Awaited<ReturnType<typeof loadTemplate>>, rows: ActiveAgainMailRow[], now: Date) {
   const placeholders = activeAgainPlaceholders(rows, {
@@ -245,9 +288,17 @@ export async function sendPendingActiveAgainMail(
   now: Date = new Date(),
   options: { source?: "cron" | "resend"; triggeredBy?: string | null; logMailId?: string } = {},
 ): Promise<ActiveAgainSendResult> {
+  const { erpBatch = [] } = await getActiveAgainSetting();
   const pending = await prisma.discontinuedItem.findMany({
-    where: { madeActiveAgain: true, activeAgainNotifiedAt: null },
-    select: { id: true },
+    where: { OR: [PENDING_SHOPIFY, { ...PENDING_ERP, id: { in: erpBatch } }] },
+    select: {
+      id: true,
+      madeActiveAgain: true,
+      activeAgainNotifiedAt: true,
+      closedReason: true,
+      erpActiveAgainNotifiedAt: true,
+      draftClickedBy: true,
+    },
   });
   if (pending.length === 0) return { status: "nothing_to_send" };
   const count = pending.length;
@@ -299,11 +350,38 @@ export async function sendPendingActiveAgainMail(
     await notifyActiveAgainMailFailed(`Sending failed: ${error}.`, count, now);
     return { status: "failed", count, error };
   }
-  await prisma.discontinuedItem.updateMany({
-    where: { id: { in: ids }, activeAgainNotifiedAt: null },
-    data: { activeAgainNotifiedAt: now },
-  });
+  // Only the events this mail reported (a line can carry an older, already-mailed one).
+  const shopifyIds = pending.filter((p) => p.madeActiveAgain && !p.activeAgainNotifiedAt).map((p) => p.id);
+  const erpIds = pending
+    .filter(
+      (p) =>
+        erpBatch.includes(p.id) &&
+        p.closedReason &&
+        !p.erpActiveAgainNotifiedAt &&
+        p.draftClickedBy !== EXCLUDED_SKU_CLOSED_BY,
+    )
+    .map((p) => p.id);
+  await prisma.$transaction([
+    prisma.discontinuedItem.updateMany({
+      where: { id: { in: shopifyIds }, activeAgainNotifiedAt: null },
+      data: { activeAgainNotifiedAt: now },
+    }),
+    prisma.discontinuedItem.updateMany({
+      where: { id: { in: erpIds }, erpActiveAgainNotifiedAt: null },
+      data: { erpActiveAgainNotifiedAt: now },
+    }),
+  ]);
   await markMailSent(mailId, { ...attempt, error: `${count} item${count === 1 ? "" : "s"} mailed.` });
+  // Mailed lines leave the batch (re-read, so a schedule change saved meanwhile is kept).
+  if (erpIds.length > 0) {
+    const current = await getActiveAgainSetting();
+    await writeSetting({
+      weekday: current.weekday,
+      time: current.time,
+      lastRunWeek: current.lastRunWeek,
+      erpBatch: (current.erpBatch ?? []).filter((id) => !erpIds.includes(id)),
+    });
+  }
   await clearActiveAgainMailFailed();
   return { status: "sent", count };
 }
@@ -365,7 +443,15 @@ export async function runScheduledActiveAgain(now: Date = new Date()) {
   if (isWeeklyRunDue(now, setting, setting.lastRunWeek)) {
     try {
       detected = await detectActiveAgain(now);
-      await writeSetting({ weekday: setting.weekday, time: setting.time, lastRunWeek: weeklySlot(now, setting).weekKey });
+      // This week's ERP lines: every closed line not mailed yet (plus any batch still unsent).
+      const erpNew = await prisma.discontinuedItem.findMany({ where: PENDING_ERP, select: { id: true } });
+      const erpBatch = [...new Set([...(setting.erpBatch ?? []), ...erpNew.map((l) => l.id)])];
+      await writeSetting({
+        weekday: setting.weekday,
+        time: setting.time,
+        lastRunWeek: weeklySlot(now, setting).weekKey,
+        erpBatch,
+      });
     } catch (error) {
       // Not marked as run: retried at the next tick.
       detectError = error instanceof Error ? error.message : "Detection failed";
@@ -387,7 +473,7 @@ export async function loadActiveAgainTestPlaceholders(
   if (key !== ACTIVE_AGAIN_MAIL_TEMPLATE.key) return null;
   const now = new Date();
   const flagged = await prisma.discontinuedItem.findMany({
-    where: { madeActiveAgain: true },
+    where: { OR: [{ madeActiveAgain: true }, { closedReason: { not: null }, ...NOT_EXCLUDED_CLOSED }] },
     orderBy: [{ activeAgainNotifiedAt: { sort: "asc", nulls: "first" } }, { activeDate: "desc" }],
     take: 20,
     select: { id: true },
@@ -407,6 +493,10 @@ export async function loadActiveAgainTestPlaceholders(
           reason: "Supplier discontinued",
           draftedDate: formatAppIsoDate(now),
           currentPriority: "Top",
+          activeReason: "Active again in Shopify, Enabled again in ERP (stock arrived)",
+          erpEnabledAgainDate: formatAppIsoDate(now),
+          stockArrivedDate: formatAppIsoDate(now),
+          stockArrivedQty: 12,
         },
       ];
   return render(template, rows, now).placeholders;

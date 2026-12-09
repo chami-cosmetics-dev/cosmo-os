@@ -30,7 +30,7 @@ const ITEM_PAGE = 500;
 const ITEM_MAX_PAGES = 80;
 const CACHE_TTL_MS = 60 * 60 * 1000;
 
-type ErpItem = {
+export type ErpItem = {
   sku: string;
   brand: string | null;
   priority: string | null;
@@ -63,7 +63,7 @@ function earlierCreation(
 }
 
 /** Every Item on one ERP: item code, name, brand, Product Priority, Created On, Disabled. */
-async function fetchErpItems(cfg: OsfErpCredentials): Promise<ErpItem[]> {
+export async function fetchErpItems(cfg: OsfErpCredentials): Promise<ErpItem[]> {
   const priorityField = await resolveProductPriorityFieldName(cfg);
   const fields = JSON.stringify(
     ["item_code", "item_name", "brand", "creation", "owner", "disabled", priorityField].filter(Boolean),
@@ -129,7 +129,15 @@ async function loadStockHealthItems(companyId: string): Promise<StockHealthItem[
     erp2 ? fetchErpItems(erp2.cfg) : Promise.resolve([]),
     loadSiteStatusBySku(companyId),
   ]);
+  return mergeErpItems(erp1Items, erp2Items, siteStatusBySku);
+}
 
+/** ERP 1 + ERP 2 Item lists merged by SKU (the same merge Stock Health / Purchasing Approval use). */
+export function mergeErpItems(
+  erp1Items: ErpItem[],
+  erp2Items: ErpItem[],
+  siteStatusBySku: Map<string, string> = new Map(),
+): StockHealthItem[] {
   const erp2BySku = new Map(erp2Items.map((item) => [skuKey(item.sku), item]));
   const erp1BySku = new Map(erp1Items.map((item) => [skuKey(item.sku), item]));
   // Disabled in every ERP the SKU is on (only on one ERP = that ERP's flag).
@@ -149,6 +157,8 @@ async function loadStockHealthItems(companyId: string): Promise<StockHealthItem[
       itemName: item.itemName ?? other?.itemName ?? null,
       inErp1: true,
       inErp2: Boolean(other),
+      erp1Disabled: item.disabled,
+      erp2Disabled: other ? other.disabled : undefined,
       ...earlierCreation(item, other),
     });
   }
@@ -162,6 +172,7 @@ async function loadStockHealthItems(companyId: string): Promise<StockHealthItem[
         itemName: item.itemName,
         inErp1: false,
         inErp2: true,
+        erp2Disabled: item.disabled,
         createdOn: item.createdOn,
         createdBy: item.createdBy,
       });
@@ -221,7 +232,15 @@ const inFlight = new Map<string, Promise<LiveStockHealthData>>();
  */
 export async function getLiveStockHealthData(
   companyId: string,
-  options: { refresh?: boolean } = {},
+  options: {
+    refresh?: boolean;
+    /**
+     * After a fresh ERP read, add the Common SKUs a prefix rule catches to the Excluded SKUs list
+     * (default). False for read-only screens (Item Drafting Dashboard): that read writes nothing;
+     * the next Stock Health build lists them.
+     */
+    listRuleMatches?: boolean;
+  } = {},
 ): Promise<LiveStockHealthData> {
   const cached = cache.get(companyId);
   if (!options.refresh && cached && Date.now() - cached.fetchedAt.getTime() < CACHE_TTL_MS) {
@@ -235,9 +254,11 @@ export async function getLiveStockHealthData(
     .then(([items, { stockBySku, stockByWarehouse, warehouseNames }]) => {
       const data = { items, stockBySku, stockByWarehouse, warehouseNames, fetchedAt: new Date() };
       cache.set(companyId, data);
-      listRuleMatches(companyId).catch((error) =>
-        console.error("Stock Health: listing rule-excluded SKUs failed:", error),
-      );
+      if (options.listRuleMatches !== false) {
+        listRuleMatches(companyId).catch((error) =>
+          console.error("Stock Health: listing rule-excluded SKUs failed:", error),
+        );
+      }
       return data;
     })
     .finally(() => inFlight.delete(companyId));
@@ -256,7 +277,8 @@ export async function loadExcludedSkus(companyId: string): Promise<ExcludedSkus>
   return excluded;
 }
 
-async function readExcludedSkus(companyId: string): Promise<ExcludedSkus> {
+/** Excluded SKUs as saved (read only: prefix-rule matches are not added). */
+export async function readExcludedSkus(companyId: string): Promise<ExcludedSkus> {
   const rows = await prisma.stockHealthExcludedSku.findMany({
     where: { companyId },
     select: { sku: true, countAnyway: true },

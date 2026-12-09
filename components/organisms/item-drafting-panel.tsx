@@ -6,6 +6,7 @@ import { PackageX } from "lucide-react";
 import { DumpDownloadButton } from "@/components/molecules/dump-download-button";
 import { ItemDraftingActiveAgainSettings } from "@/components/organisms/item-drafting-active-again-settings";
 import { ItemDraftingDashboard } from "@/components/organisms/item-drafting-dashboard";
+import { ItemDraftingHistory } from "@/components/organisms/item-drafting-history";
 import type { DashboardTarget } from "@/components/organisms/item-drafting-dashboard-charts";
 import { ItemDraftingPurchasingApproval } from "@/components/organisms/item-drafting-purchasing-approval";
 import { ItemDraftingShopifyDraft } from "@/components/organisms/item-drafting-shopify-draft";
@@ -94,7 +95,7 @@ export function ItemDraftingPanel({
           </p>
         </div>
         {access.isManager && (
-          // Manager-only: weekly "active again" mail schedule + full item history download.
+          // Manager-only: weekly "active again" mail schedule, history download.
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <ItemDraftingActiveAgainSettings />
             {/* Shows "Preparing…" while the file is built, then the download %, with a bar. */}
@@ -140,6 +141,8 @@ export function ItemDraftingPanel({
                 onItemsChanged={onItemsChanged}
                 filterRequest={purchasingRequest}
               />
+            ) : t === "history" ? (
+              <ItemDraftingHistory active={tab === "history"} reloadKey={countsKey} />
             ) : (
               <ItemDraftingShopifyDraft
                 canAct={access.canActShopifyDraft}
