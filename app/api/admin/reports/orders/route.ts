@@ -58,6 +58,7 @@ import {
   loadDumpSnapshot,
   saveDumpSnapshot,
   type SnapshotKind,
+  type DumpSnapshot,
   type SnapshotOrder,
 } from "@/lib/reports/dump-snapshot";
 import { dumpInvoiceShippingRuleFromStored } from "@/lib/reports/dump-invoice-shipping";
@@ -992,6 +993,8 @@ function buildLiveInvoiceRow(
 }
 
 /** Saved-copy entries for these orders, one page of lookups at a time. */
+const SNAPSHOT_BUILD_PAGES_AT_ONCE = 3;
+
 async function buildSnapshotOrders(companyId: string, orderIds: string[], headers: string[], kind: SnapshotKind) {
   const refs = await loadDumpReferenceData(companyId);
   const isItem = kind === "item-360";
@@ -999,8 +1002,12 @@ async function buildSnapshotOrders(companyId: string, orderIds: string[], header
   const pageSize = isItem ? DUMP_ITEM_EXPORT_ORDERS : DUMP_INVOICE_EXPORT_ORDERS;
   const out: SnapshotOrder[] = [];
   const cells = (row: unknown) => headers.map((header) => (row as Record<string, string>)[header] ?? "");
-  for (let i = 0; i < orderIds.length; i += pageSize) {
-    const where = { companyId, id: { in: orderIds.slice(i, i + pageSize) } };
+  const pages: string[][] = [];
+  for (let i = 0; i < orderIds.length; i += pageSize) pages.push(orderIds.slice(i, i + pageSize));
+  // A few pages at once: a first download builds the whole report inside one request.
+  const buildPage = async (pageIds: string[]) => {
+    const part: SnapshotOrder[] = [];
+    const where = { companyId, id: { in: pageIds } };
     const orders = isItem
       ? await prisma.order.findMany({ where, include: ORDER_DUMP_ITEM_INCLUDE })
       : await prisma.order.findMany({ where, include: ORDER_DUMP_INVOICE_INCLUDE });
@@ -1017,8 +1024,12 @@ async function buildSnapshotOrders(companyId: string, orderIds: string[], header
       const rows = isItem
         ? (await buildLiveItemRows(order as Prisma.OrderGetPayload<{ include: typeof ORDER_DUMP_ITEM_INCLUDE }>, ctx)).map(cells)
         : [cells(buildLiveInvoiceRow(order as Prisma.OrderGetPayload<{ include: typeof ORDER_DUMP_INVOICE_INCLUDE }>, ctx))];
-      out.push([order.id, resolveCustomerPhone(order) ?? "", rows]);
+      part.push([order.id, resolveCustomerPhone(order) ?? "", rows]);
     }
+    return part;
+  };
+  for (let i = 0; i < pages.length; i += SNAPSHOT_BUILD_PAGES_AT_ONCE) {
+    for (const part of await Promise.all(pages.slice(i, i + SNAPSHOT_BUILD_PAGES_AT_ONCE).map(buildPage))) out.push(...part);
   }
   return out;
 }
@@ -1030,6 +1041,16 @@ async function dumpOrderIds(companyId: string, from: Date, to: Date) {
     select: { id: true },
   });
   return rows.map((row) => row.id);
+}
+
+/** Builds the whole report and saves it. Stamped before reading, so anything changed meanwhile is redone on download. */
+async function buildAndSaveSnapshot(companyId: string, kind: SnapshotKind, from: Date, to: Date, headers: string[]) {
+  const builtAt = new Date().toISOString();
+  const ids = await dumpOrderIds(companyId, from, to);
+  // Saved only when every page succeeded; a failure leaves the previous copy.
+  const snapshot: DumpSnapshot = { builtAt, headers, orders: await buildSnapshotOrders(companyId, ids, headers, kind) };
+  await saveDumpSnapshot(companyId, kind, snapshot);
+  return snapshot;
 }
 
 /** Nightly: rebuild every company's saved report (Dump 3 by default, Dump 2 with kind=invoice-90). */
@@ -1046,27 +1067,28 @@ async function buildSavedItemDumps(request: NextRequest) {
   const headers = kind === "item-360" ? getOrderInvoiceItemCsvHeaders(false) : getOrderInvoiceCsvHeaders(false);
   const companies = await prisma.company.findMany({ select: { id: true } });
   for (const { id: companyId } of companies) {
-    // Stamped before reading, so anything changed during the build is redone on download.
-    const builtAt = new Date().toISOString();
-    const ids = await dumpOrderIds(companyId, from, to);
-    if (ids.length === 0) continue;
     // shortcut: one function run (item ~72 pages, ~10 min); split the build when it nears maxDuration.
-    const orders = await buildSnapshotOrders(companyId, ids, headers, kind);
-    // Saved only when every page succeeded; a failure leaves the previous copy.
-    await saveDumpSnapshot(companyId, kind, { builtAt, headers, orders });
+    await buildAndSaveSnapshot(companyId, kind, from, to, headers);
   }
   return NextResponse.json({ ok: true, companies: companies.length });
 }
 
 /** The saved report, brought up to date with what changed since it was built. */
-async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, to: Date, headers: string[]) {
+async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, to: Date, headers: string[], justBuilt = false): Promise<NextResponse | { csv: string; total: number; builtAt: Date }> {
   const unavailable = (reason: string) =>
     NextResponse.json({ error: `${reason} Use the full live download.` }, { status: 409 });
-  const snapshot = isSnapshotStorageConfigured() ? await loadDumpSnapshot(companyId, kind) : null;
-  if (!snapshot) return unavailable("No saved report yet.");
+  if (!isSnapshotStorageConfigured()) return unavailable("Saved reports are not set up.");
+  // No usable copy (first download, old, or new columns): build and save it now instead of waiting for the night job.
+  let snapshot = justBuilt ? null : await loadDumpSnapshot(companyId, kind);
+  if (
+    !snapshot ||
+    Date.now() - new Date(snapshot.builtAt).getTime() > SNAPSHOT_MAX_AGE_MS ||
+    snapshot.headers.join() !== headers.join()
+  ) {
+    if (justBuilt) return unavailable("The saved report could not be built.");
+    snapshot = await buildAndSaveSnapshot(companyId, kind, from, to, headers);
+  }
   const builtAt = new Date(snapshot.builtAt);
-  if (Date.now() - builtAt.getTime() > SNAPSHOT_MAX_AGE_MS) return unavailable("The saved report is out of date.");
-  if (snapshot.headers.join() !== headers.join()) return unavailable("The report columns have changed.");
 
   // 5 minutes of slack for clock differences between servers.
   const [ids, changes] = await Promise.all([
@@ -1075,7 +1097,11 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
   ]);
   const saved = new Map(snapshot.orders.map((entry) => [entry[0], entry]));
   const stale = ids.filter((id) => !saved.has(id) || changes.orderIds.has(id));
-  if (stale.length > SNAPSHOT_MAX_CHANGED_ORDERS) return unavailable("Too much has changed since the saved report.");
+  if (stale.length > SNAPSHOT_MAX_CHANGED_ORDERS) {
+    if (justBuilt) return unavailable("Too much has changed since the saved report.");
+    await buildAndSaveSnapshot(companyId, kind, from, to, headers);
+    return savedItemDump(companyId, kind, from, to, headers, true);
+  }
   const rebuilt = new Map((await buildSnapshotOrders(companyId, stale, headers, kind)).map((entry) => [entry[0], entry]));
 
   // Unchanged orders can still carry a customer who bought again or was re-allocated.
@@ -1085,7 +1111,11 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
     const phone = rebuilt.has(id) ? "" : saved.get(id)?.[1];
     if (phone && dumpPhoneKeys(phone).some((key) => changes.phoneKeys.has(key))) phones.add(phone);
   }
-  if (phones.size > SNAPSHOT_MAX_CHANGED_PHONES) return unavailable("Too many customers changed since the saved report.");
+  if (phones.size > SNAPSHOT_MAX_CHANGED_PHONES) {
+    if (justBuilt) return unavailable("Too many customers changed since the saved report.");
+    await buildAndSaveSnapshot(companyId, kind, from, to, headers);
+    return savedItemDump(companyId, kind, from, to, headers, true);
+  }
   const [contactByPhone, merchants] = await Promise.all([
     loadDumpContactFieldsByPhones(companyId, [...phones], refs.aliasToRoster),
     loadDumpAllocatedMerchants(companyId, refs.aliasToRoster),
