@@ -30,6 +30,8 @@ vi.mock("@/lib/report-download-log", () => ({ logReportDownload: vi.fn() }));
 vi.mock("@/lib/approval-koko-list", () => ({ loadKokoRefNumbersForOrders: async () => new Map() }));
 vi.mock("@/lib/merchant-groups", () => ({
   buildCouponToMerchantMap: () => new Map(),
+  buildResignedCouponMap: () => new Map(),
+  resignedMerchantUserWhere: () => ({}),
   getMerchantGroupUserMap: async () => new Map(),
 }));
 vi.mock("@/lib/customer-insight/allocation-summary", () => ({ loadAssignedMerchantAliasMap: async () => new Map() }));

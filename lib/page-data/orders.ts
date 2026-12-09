@@ -504,7 +504,8 @@ export async function fetchOrdersPageData(companyId: string, params: OrdersPageP
   if (params.returnFilter === "rearrange") {
     where.returns = { some: { actionType: "rearrange" } };
   } else if (params.returnFilter === "normal") {
-    where.returns = { none: {} };
+    // Keep non-rearrange return history (invoice revert, etc.) visible on Ready to Dispatch.
+    where.returns = { none: { actionType: "rearrange" } };
   }
 
   const orderSelect = {
