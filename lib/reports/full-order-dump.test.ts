@@ -30,6 +30,8 @@ vi.mock("@/lib/report-download-log", () => ({ logReportDownload: logDownload }))
 vi.mock("@/lib/approval-koko-list", () => ({ loadKokoRefNumbersForOrders: async () => new Map() }));
 vi.mock("@/lib/merchant-groups", () => ({
   buildCouponToMerchantMap: () => new Map(),
+  buildResignedCouponMap: () => new Map(),
+  resignedMerchantUserWhere: () => ({}),
   getMerchantGroupUserMap: async () => new Map(),
 }));
 

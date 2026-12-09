@@ -75,6 +75,8 @@ import {
 import {
   buildCouponToMerchantMap,
   getMerchantGroupUserMap,
+  buildResignedCouponMap,
+  resignedMerchantUserWhere,
 } from "@/lib/merchant-groups";
 import { getOrderDiscountCouponCode } from "@/lib/order-discount-coupon";
 import { getMerchantCouponCode } from "@/lib/order-merchant-coupon";
@@ -204,6 +206,7 @@ const DUMP_REFERENCE_TTL_MS = 2 * 60 * 1000;
 type DumpReferenceData = {
   expiresAt: number;
   couponToMerchant: ReturnType<typeof buildCouponToMerchantMap>;
+  resignedCoupons: ReturnType<typeof buildResignedCouponMap>;
   userToGroup: Awaited<ReturnType<typeof getMerchantGroupUserMap>>;
   shopifyUserIdToEmail: ReturnType<typeof buildShopifyUserIdToEmailMap>;
   erpnextUsernameToEmail: ReturnType<typeof buildErpnextUsernameToEmailMap>;
@@ -269,10 +272,14 @@ async function loadDumpReferenceData(companyId: string): Promise<DumpReferenceDa
   const cached = dumpReferenceCache.get(companyId);
   if (cached && cached.expiresAt > Date.now()) return cached;
 
-  const [merchantUsers, userToGroup, creatorUsers, vendors, aliasToRoster] = await Promise.all([
+  const [merchantUsers, resignedUsers, userToGroup, creatorUsers, vendors, aliasToRoster] = await Promise.all([
     prisma.user.findMany({
       where: { companyId, couponCodes: { isEmpty: false } },
       select: { id: true, knownName: true, name: true, email: true, couponCodes: true },
+    }),
+    prisma.user.findMany({
+      where: resignedMerchantUserWhere(companyId),
+      select: { id: true, knownName: true, name: true, email: true, couponCodes: true, employeeProfile: { select: { resignedAt: true } } },
     }),
     getMerchantGroupUserMap(companyId),
     prisma.user.findMany({
@@ -293,6 +300,7 @@ async function loadDumpReferenceData(companyId: string): Promise<DumpReferenceDa
   const data: DumpReferenceData = {
     expiresAt: Date.now() + DUMP_REFERENCE_TTL_MS,
     couponToMerchant: buildCouponToMerchantMap(merchantUsers, userToGroup),
+    resignedCoupons: buildResignedCouponMap(resignedUsers),
     userToGroup,
     shopifyUserIdToEmail: buildShopifyUserIdToEmailMap(creatorUsers),
     erpnextUsernameToEmail: buildErpnextUsernameToEmailMap(creatorUsers),
@@ -575,6 +583,8 @@ function dumpMerchantName(input: {
   merchantCouponCode: string | null;
   discountCouponCode?: string | null;
   couponToMerchant: Map<string, { id: string | null; name: string }>;
+  resignedCoupons?: ReturnType<typeof buildResignedCouponMap>;
+  orderDate?: Date | null;
   assignedMerchant: { id: string; knownName: string | null; name: string | null; email: string | null } | null;
   userToGroup: Map<string, { id: string; name: string }>;
 }) {
@@ -582,6 +592,8 @@ function dumpMerchantName(input: {
     merchantCouponCode: input.merchantCouponCode,
     discountCouponCode: input.discountCouponCode,
     couponToMerchant: input.couponToMerchant,
+    resignedCoupons: input.resignedCoupons,
+    orderDate: input.orderDate,
     assignedMerchantId: input.assignedMerchant?.id ?? null,
     assignedMerchantName: getUserDisplayName(input.assignedMerchant),
     userToGroup: input.userToGroup,
@@ -728,7 +740,7 @@ async function buildLiveItemRows(
   ctx: LiveItemContext,
 ) {
   const { orderIdToManualCreatorEmail, orderIdToKokoRefNumber, erpPaymentModes, contactByPhone, brandCatalog } = ctx;
-  const { couponToMerchant, userToGroup, shopifyUserIdToEmail, erpnextUsernameToEmail, vendorNames } = ctx.refs;
+  const { couponToMerchant, resignedCoupons, userToGroup, shopifyUserIdToEmail, erpnextUsernameToEmail, vendorNames } = ctx.refs;
   const customerName =
     getCustomerName(order.shippingAddress) ||
     getCustomerName(order.billingAddress) ||
@@ -767,6 +779,8 @@ async function buildLiveItemRows(
     merchantCouponCode,
     discountCouponCode: couponCode,
     couponToMerchant,
+    resignedCoupons,
+    orderDate: order.createdAt,
     assignedMerchant: order.assignedMerchant,
     userToGroup,
   });
@@ -881,7 +895,7 @@ function buildLiveInvoiceRow(
   ctx: LiveInvoiceContext,
 ) {
   const { orderIdToManualCreatorEmail, orderIdToKokoRefNumber, erpPaymentModes, contactByPhone } = ctx;
-  const { couponToMerchant, userToGroup, shopifyUserIdToEmail, erpnextUsernameToEmail } = ctx.refs;
+  const { couponToMerchant, resignedCoupons, userToGroup, shopifyUserIdToEmail, erpnextUsernameToEmail } = ctx.refs;
     const customerName =
       getCustomerName(order.shippingAddress) ||
       getCustomerName(order.billingAddress) ||
@@ -908,6 +922,8 @@ function buildLiveInvoiceRow(
       merchantCouponCode,
       discountCouponCode: discountCoupon,
       couponToMerchant,
+      resignedCoupons,
+      orderDate: order.createdAt,
       assignedMerchant: order.assignedMerchant,
       userToGroup,
     });
@@ -1314,6 +1330,7 @@ export async function GET(request: NextRequest) {
       const refs = await loadDumpReferenceData(companyId);
       const {
         couponToMerchant,
+        resignedCoupons,
         userToGroup,
         shopifyUserIdToEmail,
         erpnextUsernameToEmail,
@@ -1458,6 +1475,8 @@ export async function GET(request: NextRequest) {
                 merchantCouponCode,
                 discountCouponCode: couponCode,
                 couponToMerchant,
+                resignedCoupons,
+                orderDate: order.createdAt,
                 assignedMerchant: order.assignedMerchant,
                 userToGroup,
               });
@@ -1611,6 +1630,8 @@ export async function GET(request: NextRequest) {
                 merchantCouponCode,
                 discountCouponCode: discountCoupon,
                 couponToMerchant,
+                resignedCoupons,
+                orderDate: order.createdAt,
                 assignedMerchant: order.assignedMerchant,
                 userToGroup,
               });
@@ -1701,6 +1722,7 @@ export async function GET(request: NextRequest) {
       const refs = await loadDumpReferenceData(companyId);
       const {
         couponToMerchant,
+        resignedCoupons,
         userToGroup,
         shopifyUserIdToEmail,
         erpnextUsernameToEmail,
