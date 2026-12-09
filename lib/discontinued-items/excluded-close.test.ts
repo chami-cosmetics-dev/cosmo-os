@@ -74,6 +74,6 @@ describe("Dashboard", () => {
       checkFailed: false,
       closedExcluded: true,
     });
-    expect(s).toEqual({ purchasing: "approved", shopify: "excluded", after: null });
+    expect(s).toEqual({ purchasing: "approved", shopify: "excluded", after: [] });
   });
 });

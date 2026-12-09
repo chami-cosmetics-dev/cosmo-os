@@ -75,7 +75,19 @@ export type PurchasingApprovalRow = {
   erp2DryRun: boolean;
   disableReason: string | null;
   stage: DiscontinuedItemStage;
+  /** Closed by the nightly ERP stock check (e.g. "Enabled again in ERP (stock arrived)"); null = open. */
+  closedReason: string | null;
+  stockArrivedDate: string | null;
 };
+
+/**
+ * Status shown on Purchasing Approval. A closed cycle shows "Closed · stock arrived" once stock
+ * was found, "Closed · enabled again in ERP" before that.
+ */
+export function purchasingStatusLabel(row: Pick<PurchasingApprovalRow, "stage" | "closedReason" | "stockArrivedDate">): string {
+  if (row.closedReason) return row.stockArrivedDate ? "Closed · stock arrived" : "Closed · enabled again in ERP";
+  return STAGE_LABELS[row.stage];
+}
 
 export type PurchasingApprovalData = {
   rows: PurchasingApprovalRow[];
@@ -85,7 +97,7 @@ export type PurchasingApprovalData = {
   fetchedAt: string;
 };
 
-export const PURCHASING_APPROVAL_FILTERS = ["open", "waiting", "pending", "approved", "all"] as const;
+export const PURCHASING_APPROVAL_FILTERS = ["open", "waiting", "pending", "approved", "closed", "all"] as const;
 export type PurchasingApprovalFilter = (typeof PURCHASING_APPROVAL_FILTERS)[number];
 
 export const PURCHASING_APPROVAL_FILTER_LABELS: Record<PurchasingApprovalFilter, string> = {
@@ -93,14 +105,19 @@ export const PURCHASING_APPROVAL_FILTER_LABELS: Record<PurchasingApprovalFilter,
   waiting: "Waiting only (no ERP done)",
   pending: "Pending only",
   approved: "Approved",
+  closed: "Closed (enabled again in ERP)",
   all: "All",
 };
 
+/** A closed cycle is only under "Closed" / "All": never to approve, never counted as Approved. */
 export function matchesPurchasingApprovalFilter(
-  stage: DiscontinuedItemStage,
+  row: Pick<PurchasingApprovalRow, "stage" | "closedReason">,
   filter: PurchasingApprovalFilter,
 ): boolean {
   if (filter === "all") return true;
+  if (row.closedReason) return filter === "closed";
+  if (filter === "closed") return false;
+  const stage = row.stage;
   if (filter === "waiting") return stage === "AWAITING_APPROVAL";
   if (filter === "pending") return stage === "PENDING";
   if (filter === "approved") return isApprovedStage(stage);

@@ -3,6 +3,7 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 
 import { createNotification } from "@/lib/approval-workflow";
+import { OPEN_CYCLE } from "@/lib/discontinued-items/cycles";
 import {
   clearTestDataIfLive,
   isDiscontinueTestMode,
@@ -18,6 +19,8 @@ export const DISCONTINUED_NOTIFICATION_TYPES = {
   shopifyDraft: "discontinued_shopify_draft",
   checkFailed: "discontinued_check_failed",
   activeAgainMailFailed: "discontinued_active_again_mail_failed",
+  stockCheckFailed: "discontinued_stock_check_failed",
+  stockCheckDryRun: "discontinued_stock_check_dry_run",
 } as const;
 
 /** Pending reminder repeats at most this often while pending items remain. */
@@ -29,13 +32,15 @@ const PENDING_STATE_KEY = "pending";
  * - pending: in both ERPs, only one disabled;
  * - Shopify draft: approved for drafting and not drafted yet. SHOPIFY_DRAFT is only ever set for
  *   ERP 1 only / both, so ERP 2 only items never count.
+ * Only each SKU's latest cycle counts (older cycles are history), and only while open (a cycle
+ * closed by the nightly stock check is never counted).
  */
 export function discontinuedReminderWhere(
   category: "discontinued_pending" | "discontinued_shopify_draft",
 ): Prisma.DiscontinuedItemWhereInput {
   return category === "discontinued_pending"
-    ? { stage: "PENDING" }
-    : { stage: "SHOPIFY_DRAFT", draftClickedDate: null };
+    ? { ...OPEN_CYCLE, stage: "PENDING" }
+    : { ...OPEN_CYCLE, stage: "SHOPIFY_DRAFT", draftClickedDate: null };
 }
 
 export async function countDiscontinuedReminders(): Promise<{ pending: number; shopifyDraft: number }> {
@@ -168,6 +173,7 @@ const MISMATCH_STATE_KEY = "mismatch";
 
 /** Items whose latest Draft click failed the Shopify check (still Active / Archived) and not re-drafted. */
 export const MISMATCH_WHERE: Prisma.DiscontinuedItemWhereInput = {
+  ...OPEN_CYCLE,
   stage: "SHOPIFY_DRAFT",
   draftClickedDate: null,
   verification: "FAIL",
@@ -268,4 +274,30 @@ export async function notifyActiveAgainMailFailed(reason: string, count: number,
 
 export async function clearActiveAgainMailFailed() {
   await prisma.discontinuedItemReminderState.deleteMany({ where: { key: ACTIVE_AGAIN_FAILED_STATE_KEY } });
+}
+
+/**
+ * Nightly stock check: an ERP could not be read, so nothing was changed. Item Drafting managers
+ * are notified each failed night (the job runs again the next night).
+ */
+export async function notifyStockCheckFailed(reason: string): Promise<void> {
+  await notifyUsers(
+    await usersWithPermissions(["discontinued_items.manager"]),
+    DISCONTINUED_NOTIFICATION_TYPES.stockCheckFailed,
+    "Nightly ERP stock check failed: nothing was changed",
+    `${reason.slice(0, 300)} It runs again tomorrow night at 1:00 AM.`,
+  );
+}
+
+/**
+ * Nightly stock check run as a preview (dry run): it found lines it would update. Sent to Item
+ * Drafting managers when the list changes; the list is on Item Drafting → ERP stock check.
+ */
+export async function notifyStockCheckDryRun(count: number): Promise<void> {
+  await notifyUsers(
+    await usersWithPermissions(["discontinued_items.manager"]),
+    DISCONTINUED_NOTIFICATION_TYPES.stockCheckDryRun,
+    `ERP stock check (dry run): ${count} item${count === 1 ? "" : "s"} would be updated`,
+    "Nothing was changed. Download the list on Item Drafting → ERP stock check, then turn on Apply to let the nightly check record and close them.",
+  );
 }
