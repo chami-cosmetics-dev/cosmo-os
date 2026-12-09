@@ -130,6 +130,19 @@ describe("resolveDumpMerchantName", () => {
       }),
     ).toBe("sandali");
   });
+
+  it("reused code: old orders show the resigned owner, newer orders the current owner", () => {
+    const resignedCoupons = new Map([
+      ["mer91", [{ id: "old", name: "Old Owner", resignedAt: new Date("2026-06-30") }]],
+    ]);
+    const base = { merchantCouponCode: "MER91", couponToMerchant, resignedCoupons, userToGroup };
+    expect(resolveDumpMerchantName({ ...base, orderDate: new Date("2026-05-01") })).toBe("Old Owner");
+    expect(resolveDumpMerchantName({ ...base, orderDate: new Date("2026-08-01") })).toBe("sandali");
+    // No active owner: resigned name still shown, whatever the date.
+    expect(
+      resolveDumpMerchantName({ ...base, couponToMerchant: new Map(), orderDate: new Date("2026-08-01") }),
+    ).toBe("Old Owner");
+  });
 });
 
 describe("resolveDumpPaymentGateway", () => {

@@ -10,6 +10,7 @@ import {
   resolveTransferSlots,
   submitMaterialTransfer,
 } from "@/lib/material-transfer/erp";
+import { materialTransferLineFingerprint } from "@/lib/material-transfer/line-fingerprint";
 import {
   recoverAndRecordSentTransfer,
   recordSentTransferResilient,
@@ -18,6 +19,10 @@ import { materialTransferSubmitSchema } from "@/lib/validation/material-transfer
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
+
+// shortcut: per-instance memory; use a DB unique key if the app runs on several instances.
+const recentSubmits = new Map<string, number>();
+const DUPLICATE_WINDOW_MS = 60_000;
 
 export async function POST(request: NextRequest) {
   const auth = await requireMaterialTransferAccess();
@@ -38,6 +43,23 @@ export async function POST(request: NextRequest) {
       { status: 400 },
     );
   }
+
+  const now = Date.now();
+  for (const [k, t] of recentSubmits) if (now - t > DUPLICATE_WINDOW_MS) recentSubmits.delete(k);
+  const dupKey = [
+    auth.companyId,
+    parsed.data.slot,
+    parsed.data.sourceWarehouse,
+    parsed.data.targetWarehouse,
+    materialTransferLineFingerprint(parsed.data.lines),
+  ].join("|");
+  if (recentSubmits.has(dupKey)) {
+    return NextResponse.json(
+      { error: "This identical transfer was just submitted. Check the history before sending again." },
+      { status: 409 },
+    );
+  }
+  recentSubmits.set(dupKey, now);
 
   try {
     const slots = await resolveTransferSlots(auth.companyId);
@@ -98,6 +120,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json({ ...result, receiptId, receiptError });
   } catch (error) {
+    recentSubmits.delete(dupKey);
     const message =
       error instanceof MaterialTransferError ? error.message : erpErrorMessage(error);
     const maybeDropped =

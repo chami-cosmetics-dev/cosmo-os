@@ -1,5 +1,5 @@
 import { getOrderListFulfillmentStageBadges } from "@/lib/fulfillment-stage-display";
-import { applyMerchantGroup } from "@/lib/merchant-groups";
+import { applyMerchantGroup, type ResignedCouponOwner } from "@/lib/merchant-groups";
 import {
   parseOrderCouponList,
   resolveFixedSalesCouponBucket,
@@ -475,6 +475,9 @@ export function resolveDumpMerchantName(input: {
   assignedMerchantId?: string | null;
   assignedMerchantName?: string | null;
   userToGroup: Map<string, { id: string; name: string }>;
+  /** With orderDate: a resigned owner of the code wins for orders up to their resignation. */
+  resignedCoupons?: Map<string, ResignedCouponOwner[]>;
+  orderDate?: Date | null;
 }): string {
   const coupons = parseOrderCouponList(
     joinDumpCouponCodes(input.merchantCouponCode, input.discountCouponCode),
@@ -483,8 +486,15 @@ export function resolveDumpMerchantName(input: {
   if (fixedBucket) return fixedBucket.name;
 
   for (const coupon of parseOrderCouponList(input.merchantCouponCode)) {
+    const resigned = input.resignedCoupons?.get(coupon);
+    const past = input.orderDate
+      ? resigned?.find((r) => r.resignedAt && r.resignedAt >= input.orderDate!)
+      : undefined;
+    if (past?.name) return past.name;
     const merchant = input.couponToMerchant.get(coupon);
     if (merchant?.name) return merchant.name;
+    const lastResigned = resigned?.[resigned.length - 1];
+    if (lastResigned?.name) return lastResigned.name;
   }
 
   const assignedName = input.assignedMerchantName?.trim();
