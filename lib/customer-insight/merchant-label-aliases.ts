@@ -67,8 +67,8 @@ export const ASSIGNED_MERCHANT_ALIAS_GROUPS: AssignedMerchantAliasGroup[] = [
   },
   {
     value: "Naduni",
-    label: "Naduni",
-    aliases: ["Naduni", "Rukshika Naduni"],
+    label: "Naduni (MER88)",
+    aliases: ["Naduni", "Rukshika Naduni", "MER88"],
   },
 ];
 
