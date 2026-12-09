@@ -1,9 +1,20 @@
 "use client";
 
+import { useState } from "react";
+
 import { Donut, type Segment } from "@/components/organisms/stock-health-dashboard";
 import { formatNumber } from "@/components/organisms/sales-budget-table-ui";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import type { ItemDraftingDashboardData } from "@/lib/discontinued-items/dashboard";
 import type { ItemDraftingSummary, ShopifyDraftGroup } from "@/lib/discontinued-items/dashboard-summary";
+import { formatAppIsoDate } from "@/lib/format-datetime";
 import { cn } from "@/lib/utils";
 
 /** Where a click goes: Purchasing Approval (status filter) or Shopify Draft (Draft column filter). */
@@ -17,6 +28,8 @@ const COLORS = {
   yellowDeep: "#e9b949",
   yellowPale: "#fbecb8",
   orange: "#f8b47a",
+  // Active Again: ERP — a stronger orange, told apart from Active Again: Shopify (red).
+  orangeDeep: "#f59e42",
   green: "#9fdcbf",
   grey: "#cbd5e1",
   red: "#f4a3b1",
@@ -37,6 +50,8 @@ function DoughnutCard({
   title,
   subtitle,
   centreLabel,
+  centreValue,
+  footnote,
   segments,
   onOpen,
 }: {
@@ -44,6 +59,9 @@ function DoughnutCard({
   title: string;
   subtitle: string;
   centreLabel: string;
+  /** Centre number when segments overlap (default: their sum). */
+  centreValue?: number;
+  footnote?: string;
   segments: LegendSegment[];
   onOpen: (target: DashboardTarget) => void;
 }) {
@@ -59,6 +77,7 @@ function DoughnutCard({
           id={id}
           segments={segments}
           centreLabel={centreLabel}
+          centreValue={centreValue}
           onSegmentClick={(key) => {
             const target = byKey.get(key)?.target;
             if (target) onOpen(target);
@@ -103,6 +122,7 @@ function DoughnutCard({
             );
           })}
         </ul>
+        {footnote && <p className="mt-2 px-2 text-[11px] italic leading-snug text-muted-foreground">{footnote}</p>}
       </CardContent>
     </Card>
   );
@@ -110,16 +130,19 @@ function DoughnutCard({
 
 /**
  * Item Drafting → Dashboard: count cards + three doughnuts (Purchasing → Shopify Draft → After
- * Drafting). Every item is in exactly one segment per doughnut (see dashboard-summary). Read-only.
+ * Drafting/Disabling); see dashboard-summary. Held items are only on the "On hold" card. Read-only.
  */
 export function ItemDraftingDashboardCharts({
   summary,
+  held = [],
   onOpen,
 }: {
   summary: ItemDraftingSummary;
+  held?: ItemDraftingDashboardData["held"];
   onOpen: (target: DashboardTarget) => void;
 }) {
-  if (summary.total === 0) {
+  const [heldOpen, setHeldOpen] = useState(false);
+  if (summary.total === 0 && summary.onHold === 0) {
     return (
       <Card className={CARD_CLASS}>
         <CardContent className="py-10 text-center text-sm text-muted-foreground">
@@ -218,14 +241,21 @@ export function ItemDraftingDashboardCharts({
       label: "Still Drafted",
       value: summary.after.stillDrafted,
       fill: COLORS.green,
-      explanation: "Drafted items that are still drafted",
+      explanation: "Drafted items in neither Active Again segment",
     },
     {
-      key: "activeAgain",
-      label: "Active Again",
-      value: summary.after.activeAgain,
+      key: "activeAgainShopify",
+      label: "Active Again: Shopify",
+      value: summary.after.activeAgainShopify,
       fill: COLORS.red,
-      explanation: "Drafted items that became active again",
+      explanation: "Drafted items that became active again in Shopify",
+    },
+    {
+      key: "activeAgainErp",
+      label: "Active Again: ERP",
+      value: summary.after.activeAgainErp,
+      fill: COLORS.orangeDeep,
+      explanation: "Disabled items that were enabled again in an ERP",
     },
   ];
 
@@ -236,12 +266,13 @@ export function ItemDraftingDashboardCharts({
     { label: "Mismatch", value: summary.shopify.mismatch, fill: COLORS.red, target: shopify[2].target },
     { label: "Completed", value: summary.shopify.completed, fill: COLORS.green },
     { label: "Already drafted in Shopify", value: summary.shopify.alreadyDraft, fill: COLORS.violet },
-    { label: "Active Again", value: summary.after.activeAgain, fill: COLORS.red },
+    { label: "Active Again: Shopify", value: summary.after.activeAgainShopify, fill: COLORS.red },
+    { label: "Active Again: ERP", value: summary.after.activeAgainErp, fill: COLORS.orangeDeep },
   ];
 
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4 lg:grid-cols-7">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5 xl:grid-cols-9">
         {countCards.map((c) => {
           const inner = (
             <>
@@ -269,7 +300,60 @@ export function ItemDraftingDashboardCharts({
             </div>
           );
         })}
+        <button
+          type="button"
+          onClick={() => setHeldOpen(true)}
+          title="Items waiting out their one month before Purchasing Approval"
+          className="rounded-2xl border border-dashed border-border bg-card px-4 py-3 text-left shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
+        >
+          <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+            <span className="size-2.5 rounded-full" style={{ backgroundColor: COLORS.grey }} aria-hidden />
+            On hold
+          </span>
+          <span className="mt-1 block text-2xl font-semibold tabular-nums">{formatNumber(summary.onHold)}</span>
+        </button>
       </div>
+      <Dialog open={heldOpen} onOpenChange={setHeldOpen}>
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>On hold ({formatNumber(held.length)})</DialogTitle>
+            <DialogDescription>
+              Out of stock less than a month ago: each item appears in Purchasing Approval as Waiting on its hold-until
+              date if its stock is still 0 (checked every night). Read only.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="max-h-[60vh] overflow-auto rounded-md border">
+            <table className="w-full text-sm">
+              <thead className="sticky top-0 bg-muted text-xs">
+                <tr>
+                  <th className="px-3 py-2 text-left font-semibold">SKU</th>
+                  <th className="px-3 py-2 text-left font-semibold">Item name</th>
+                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Stock-out date</th>
+                  <th className="px-3 py-2 text-left font-semibold whitespace-nowrap">Hold until</th>
+                </tr>
+              </thead>
+              <tbody>
+                {held.length === 0 ? (
+                  <tr>
+                    <td colSpan={4} className="px-3 py-6 text-center text-muted-foreground">
+                      No items on hold.
+                    </td>
+                  </tr>
+                ) : (
+                  held.map((h) => (
+                    <tr key={h.sku} className="border-t">
+                      <td className="px-3 py-1.5 font-mono text-xs">{h.sku}</td>
+                      <td className="px-3 py-1.5">{h.productTitle ?? "-"}</td>
+                      <td className="px-3 py-1.5 tabular-nums whitespace-nowrap">{formatAppIsoDate(h.stockoutDate, "-")}</td>
+                      <td className="px-3 py-1.5 tabular-nums whitespace-nowrap">{formatAppIsoDate(h.holdUntil, "-")}</td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </DialogContent>
+      </Dialog>
       <div className="grid gap-4 md:grid-cols-3">
         <DoughnutCard
           id="item-drafting-donut-purchasing"
@@ -289,9 +373,11 @@ export function ItemDraftingDashboardCharts({
         />
         <DoughnutCard
           id="item-drafting-donut-after"
-          title="After Drafting"
-          subtitle="Completed + already drafted items, checked weekly."
-          centreLabel="Drafted"
+          title="After Drafting/Disabling"
+          subtitle="Drafted items (checked weekly in Shopify) and disabled items enabled again in an ERP."
+          centreLabel="Items"
+          centreValue={summary.afterItems}
+          footnote="An item active in both Shopify and ERP is counted in both."
           segments={after}
           onOpen={onOpen}
         />

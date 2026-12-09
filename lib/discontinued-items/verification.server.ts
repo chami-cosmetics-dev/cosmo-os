@@ -4,6 +4,7 @@ import {
   notifyCheckFailed,
   notifyMismatchIfDue,
 } from "@/lib/discontinued-items/notifications";
+import { LATEST_CYCLE } from "@/lib/discontinued-items/cycles";
 import { verdictOfShopifyStatus } from "@/lib/discontinued-items/verification";
 import { clearTestDataIfLive } from "@/lib/discontinued-items/purchasing-approval.server";
 import { pickShopifyStoreHandle } from "@/lib/osf/shopify-catalog-prices";
@@ -88,14 +89,16 @@ export async function runDraftVerification(
   const now = options.now ?? new Date();
   const recheck = options.recheckSkus !== undefined;
   const attempts = await prisma.discontinuedItemDraftAttempt.findMany({
+    // Only Draft clicks on each SKU's latest cycle (older cycles are history).
     where: recheck
       ? {
           result: "CHECK_FAILED",
-          ...(options.recheckSkus ? { item: { sku: { in: options.recheckSkus } } } : {}),
+          item: { ...LATEST_CYCLE, ...(options.recheckSkus ? { sku: { in: options.recheckSkus } } : {}) },
         }
       : {
           result: { in: ["AWAITING", "CHECK_FAILED"] },
           clickedAt: { lte: now },
+          item: LATEST_CYCLE,
         },
     include: { item: true },
     orderBy: { clickedAt: "asc" },
@@ -184,6 +187,13 @@ export async function runDraftVerification(
     }
   }
 
+  // Awaiting Check lines found enabled again in an ERP close once the check has settled them.
+  if (result.passed + result.failed > 0) {
+    const { closeEnabledAgainLines } = await import("@/lib/discontinued-items/stock-check.server");
+    await closeEnabledAgainLines().catch((error) =>
+      console.error("[Discontinued Items] closing enabled-again lines after the check failed:", error),
+    );
+  }
   result.mismatchNotified = (await notifyMismatchIfDue(now)).sent;
   result.checkFailedNotified = await notifyCheckFailed(now);
   if (result.checkFailed > 0) {

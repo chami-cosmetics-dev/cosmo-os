@@ -9,144 +9,144 @@ datasource db {
 }
 
 model Company {
-  id                              String                             @id @default(cuid())
-  name                            String
-  employeeSize                    String?
-  address                         String?
-  createdById                     String                             @unique
-  createdAt                       DateTime                           @default(now())
-  updatedAt                       DateTime                           @updatedAt
-  logoUrl                         String?
-  faviconUrl                      String?
-  categories                      Category[]
-  createdBy                       User                               @relation("CompanyCreator", fields: [createdById], references: [id], onDelete: Cascade)
-  locations                       CompanyLocation[]
-  courierServices                 CourierService[]
-  customers                       Customer[]
-  departments                     Department[]
-  designations                    Designation[]
-  suppliers                       Supplier[]
-  emailTemplates                  EmailTemplate[]
-  smsTemplates                    SmsTemplate[]
-  loyaltySmsConfig                LoyaltySmsConfig?
-  loyaltyWishSends                LoyaltyWishSend[]
-  employeeProfiles                EmployeeProfile[]
-  failedOrderWebhooks             FailedOrderWebhook[]
-  erpGrnWebhooks                  ErpGrnWebhook[]
-  auditLogs                       AuditLog[]
-  invites                         Invite[]
-  orders                          Order[]
-  packageHoldReasons              PackageHoldReason[]
-  nmrApprovedItemCodes            NmrApprovedItemCode[]
-  productItems                    ProductItem[]
-  cosmoAcademyExplanations        CosmoAcademyExplanation[]
-  cosmoAcademyProgress            CosmoAcademyProgress[]
-  sampleFreeIssueItems            SampleFreeIssueItem[]
-  shopifyWebhookSecrets           ShopifyWebhookSecret[]
-  stickerBatches                  StickerBatch[]
-  stickerBatchItems               StickerBatchItem[]
-  merchantOrderReviews            MerchantOrderReview[]
-  orderExchanges                  OrderExchange[]
-  orderReturns                    OrderReturn[]
-  orderWaybillUploads             WaybillUpload[]
-  orderWaybills                   OrderWaybill[]
-  approvalRequests                ApprovalRequest[]
-  approvalKokoReferences          ApprovalKokoReference[]
-  notifications                   Notification[]
-  smsLogs                         SmsLog[]
-  smsNotificationConfigs          SmsNotificationConfig[]
-  smsPortalConfig                 SmsPortalConfig?
-  users                           User[]                             @relation("CompanyMembers")
-  vendors                         Vendor[]
-  contacts                        ContactMaster[]
-  complaints                      Complaint[]
-  shippingChargeOptions           ShippingChargeOption[]
-  erpWarehouses                   CompanyLocationWarehouse[]
-  kokoCompanies                   KokoCompany[]
-  citypakAccounts                 CitypakAccount[]
-  dashboardBrandConfigs           DashboardBrandConfig[]
-  contactAllocationOptions        ContactAllocationOption[]
-  productItemAssets               ProductItemAsset[]
-  printFormats                    PrintFormat[]
-  files                           File[]
+  id                                  String                               @id @default(cuid())
+  name                                String
+  employeeSize                        String?
+  address                             String?
+  createdById                         String                               @unique
+  createdAt                           DateTime                             @default(now())
+  updatedAt                           DateTime                             @updatedAt
+  logoUrl                             String?
+  faviconUrl                          String?
+  categories                          Category[]
+  createdBy                           User                                 @relation("CompanyCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  locations                           CompanyLocation[]
+  courierServices                     CourierService[]
+  customers                           Customer[]
+  departments                         Department[]
+  designations                        Designation[]
+  suppliers                           Supplier[]
+  emailTemplates                      EmailTemplate[]
+  smsTemplates                        SmsTemplate[]
+  loyaltySmsConfig                    LoyaltySmsConfig?
+  loyaltyWishSends                    LoyaltyWishSend[]
+  employeeProfiles                    EmployeeProfile[]
+  failedOrderWebhooks                 FailedOrderWebhook[]
+  erpGrnWebhooks                      ErpGrnWebhook[]
+  auditLogs                           AuditLog[]
+  invites                             Invite[]
+  orders                              Order[]
+  packageHoldReasons                  PackageHoldReason[]
+  nmrApprovedItemCodes                NmrApprovedItemCode[]
+  productItems                        ProductItem[]
+  cosmoAcademyExplanations            CosmoAcademyExplanation[]
+  cosmoAcademyProgress                CosmoAcademyProgress[]
+  sampleFreeIssueItems                SampleFreeIssueItem[]
+  shopifyWebhookSecrets               ShopifyWebhookSecret[]
+  stickerBatches                      StickerBatch[]
+  stickerBatchItems                   StickerBatchItem[]
+  merchantOrderReviews                MerchantOrderReview[]
+  orderExchanges                      OrderExchange[]
+  orderReturns                        OrderReturn[]
+  orderWaybillUploads                 WaybillUpload[]
+  orderWaybills                       OrderWaybill[]
+  approvalRequests                    ApprovalRequest[]
+  approvalKokoReferences              ApprovalKokoReference[]
+  notifications                       Notification[]
+  smsLogs                             SmsLog[]
+  smsNotificationConfigs              SmsNotificationConfig[]
+  smsPortalConfig                     SmsPortalConfig?
+  users                               User[]                               @relation("CompanyMembers")
+  vendors                             Vendor[]
+  contacts                            ContactMaster[]
+  complaints                          Complaint[]
+  shippingChargeOptions               ShippingChargeOption[]
+  erpWarehouses                       CompanyLocationWarehouse[]
+  kokoCompanies                       KokoCompany[]
+  citypakAccounts                     CitypakAccount[]
+  dashboardBrandConfigs               DashboardBrandConfig[]
+  contactAllocationOptions            ContactAllocationOption[]
+  productItemAssets                   ProductItemAsset[]
+  printFormats                        PrintFormat[]
+  files                               File[]
   // Call center performance tracking: records each time a merchant clicks Update
   // in the allocation panel — drives the dashboard performance analysis chart
-  contactAllocationUpdates        ContactAllocationUpdate[]
-  erpnextInstances                ErpnextInstance[]
-  grnPurchaseReceipts             GrnPurchaseReceipt[]
-  grnBackfillPurchaseReceipts     GrnBackfillPurchaseReceipt[]
-  grnSupplierStockReturns         GrnSupplierStockReturn[]
-  grnBackfillSupplierStockReturns GrnBackfillSupplierStockReturn[]
-  grnBackfillPurchaseInvoices     GrnBackfillPurchaseInvoice[]
-  pickListGroups                  PickListGroup[]
-  ogfEmailLogs                    OgfEmailLog[]
-  financeScopes                   UserFinanceScope[]
-  dailySalesSmsConfig             DailySalesSmsConfig?
-  dailySalesSmsSendLogs           DailySalesSmsSendLog[]
-  erpSyncFailureEmailConfig       ErpSyncFailureEmailConfig?
-  erpSyncFailureEmailSendLogs     ErpSyncFailureEmailSendLog[]
-  callFollowUpMailConfig          CallFollowUpMailConfig?
-  callFollowUpMailSendLogs        CallFollowUpMailSendLog[]
-  callFollowUpMailRuns            CallFollowUpMailRun[]
-  receivableEmailSendLogs         ReceivableEmailSendLog[]
-  grnPendingEmailConfig           GrnPendingEmailConfig?
-  grnPendingEmailSendLogs         GrnPendingEmailSendLog[]
-  productOsfProfiles              ProductOsfProfile[]
-  productOsfRops                  ProductOsfRop[]
-  highRiskReorderRecords          HighRiskReorderRecord[]
-  osfColumnConfigs                OsfColumnConfig[]
-  osfMonthlySalesHistories        OsfMonthlySalesHistory[]
-  osfPurchaseHistoryLines         OsfPurchaseHistoryLine[]
-  osfBuyers                       OsfBuyer[]
-  osfUserColumnAccess             OsfUserColumnAccess[]
-  storeStockCountReports          StoreStockCountReport[]
-  storeStockCountItems            StoreStockCountReportItem[]
-  storeStockCountLanes            StoreStockCountItemLane[]
-  storeStockCountUserSaves        StoreStockCountUserSave[]
-  shopifyAbandonedCheckouts       ShopifyAbandonedCheckout[]
-  abandonedCheckoutSyncs          CompanyAbandonedCheckoutSync[]
-  contactPurchaseSummarySync      CompanyContactPurchaseSummarySync?
-  adaptPurchaseHistories          AdaptPurchaseHistory[]
-  contactRemovedEmails            ContactRemovedEmail[]
-  contactInsightCallQueues        ContactInsightCallQueue[]
-  bookNoteDays                    BookNoteDay[]
-  merchantMonthlyTargets          MerchantMonthlyTarget[]
-  merchantMonthlyTargetHistory    MerchantMonthlyTargetHistory[]
-  marketCompetitorLinks           MarketCompetitorLink[]
-  erpStockSnapshots               ErpStockSnapshot[]
-  supplierPayableSnapshots        SupplierPayableSnapshot[]
-  receivableOutstandingSnapshots  ReceivableOutstandingSnapshot[]
-  osRegistrationQrs               OsRegistrationQr[]
-  osRegistrationCaptures          OsRegistrationCapture[]
-  osRegistrationSettings          OsRegistrationSettings?
-  itemCreationRequests            ItemCreationRequest[]
-  itemCreationBrandAllocations    ItemCreationBrandAllocation[]
-  itemCreationStockReceipts       ItemCreationStockReceipt[]
-  storeAllocationPurchaseReceipts StoreAllocationPurchaseReceipt[]
-  storeAllocationExcessStocks     StoreAllocationExcessStock[]
-  stockRequests                   StockRequest[]
-  materialTransfers               MaterialTransfer[]
-  shopItemRequests                ShopItemRequest[]
-  newItemRequests                 NewItemRequest[]
-  newItemRequestVotes             NewItemRequestVote[]
-  loyaltyReasonTemplates          LoyaltyReasonTemplate[]
-  salesBudgetSnapshots            SalesBudgetSnapshot[]
-  salesBudgetSalesBuckets         SalesBudgetSalesBucket[]
-  salesBudgetSalesSync            SalesBudgetSalesSync?
-  salesBudgetHistoryFiles         SalesBudgetHistoryFile[]
-  stockHealthWeeklySnapshots      StockHealthWeeklySnapshot[]
-  stockHealthExcludedSkus         StockHealthExcludedSku[]
-  shopStockLocations              ShopStockLocation[]
-  shopStockExcludedWarehouses     ShopStockExcludedWarehouse[]
-  stockHealthSummaryMails         StockHealthSummaryMail[]
-  stockHealthSkuSnapshots         StockHealthSkuSnapshot[]
-  riderFinanceCashReceipts        RiderFinanceCashReceipt[]
-  giftVoucherGroups                    GiftVoucherGroup[]
-  giftVoucherCodes                     GiftVoucherCode[]
-  giftVoucherCounter                   GiftVoucherCounter?
-  salesReportConfig                    SalesReportConfig?
-  orderAvailabilityPriorityWarehouses  OrderAvailabilityPriorityWarehouse[]
-  citypakOverdueUpdates CitypakOverdueUpdate[]
+  contactAllocationUpdates            ContactAllocationUpdate[]
+  erpnextInstances                    ErpnextInstance[]
+  grnPurchaseReceipts                 GrnPurchaseReceipt[]
+  grnBackfillPurchaseReceipts         GrnBackfillPurchaseReceipt[]
+  grnSupplierStockReturns             GrnSupplierStockReturn[]
+  grnBackfillSupplierStockReturns     GrnBackfillSupplierStockReturn[]
+  grnBackfillPurchaseInvoices         GrnBackfillPurchaseInvoice[]
+  pickListGroups                      PickListGroup[]
+  ogfEmailLogs                        OgfEmailLog[]
+  financeScopes                       UserFinanceScope[]
+  dailySalesSmsConfig                 DailySalesSmsConfig?
+  dailySalesSmsSendLogs               DailySalesSmsSendLog[]
+  erpSyncFailureEmailConfig           ErpSyncFailureEmailConfig?
+  erpSyncFailureEmailSendLogs         ErpSyncFailureEmailSendLog[]
+  callFollowUpMailConfig              CallFollowUpMailConfig?
+  callFollowUpMailSendLogs            CallFollowUpMailSendLog[]
+  callFollowUpMailRuns                CallFollowUpMailRun[]
+  receivableEmailSendLogs             ReceivableEmailSendLog[]
+  grnPendingEmailConfig               GrnPendingEmailConfig?
+  grnPendingEmailSendLogs             GrnPendingEmailSendLog[]
+  productOsfProfiles                  ProductOsfProfile[]
+  productOsfRops                      ProductOsfRop[]
+  highRiskReorderRecords              HighRiskReorderRecord[]
+  osfColumnConfigs                    OsfColumnConfig[]
+  osfMonthlySalesHistories            OsfMonthlySalesHistory[]
+  osfPurchaseHistoryLines             OsfPurchaseHistoryLine[]
+  osfBuyers                           OsfBuyer[]
+  osfUserColumnAccess                 OsfUserColumnAccess[]
+  storeStockCountReports              StoreStockCountReport[]
+  storeStockCountItems                StoreStockCountReportItem[]
+  storeStockCountLanes                StoreStockCountItemLane[]
+  storeStockCountUserSaves            StoreStockCountUserSave[]
+  shopifyAbandonedCheckouts           ShopifyAbandonedCheckout[]
+  abandonedCheckoutSyncs              CompanyAbandonedCheckoutSync[]
+  contactPurchaseSummarySync          CompanyContactPurchaseSummarySync?
+  adaptPurchaseHistories              AdaptPurchaseHistory[]
+  contactRemovedEmails                ContactRemovedEmail[]
+  contactInsightCallQueues            ContactInsightCallQueue[]
+  bookNoteDays                        BookNoteDay[]
+  merchantMonthlyTargets              MerchantMonthlyTarget[]
+  merchantMonthlyTargetHistory        MerchantMonthlyTargetHistory[]
+  marketCompetitorLinks               MarketCompetitorLink[]
+  erpStockSnapshots                   ErpStockSnapshot[]
+  supplierPayableSnapshots            SupplierPayableSnapshot[]
+  receivableOutstandingSnapshots      ReceivableOutstandingSnapshot[]
+  osRegistrationQrs                   OsRegistrationQr[]
+  osRegistrationCaptures              OsRegistrationCapture[]
+  osRegistrationSettings              OsRegistrationSettings?
+  itemCreationRequests                ItemCreationRequest[]
+  itemCreationBrandAllocations        ItemCreationBrandAllocation[]
+  itemCreationStockReceipts           ItemCreationStockReceipt[]
+  storeAllocationPurchaseReceipts     StoreAllocationPurchaseReceipt[]
+  storeAllocationExcessStocks         StoreAllocationExcessStock[]
+  stockRequests                       StockRequest[]
+  materialTransfers                   MaterialTransfer[]
+  shopItemRequests                    ShopItemRequest[]
+  newItemRequests                     NewItemRequest[]
+  newItemRequestVotes                 NewItemRequestVote[]
+  loyaltyReasonTemplates              LoyaltyReasonTemplate[]
+  salesBudgetSnapshots                SalesBudgetSnapshot[]
+  salesBudgetSalesBuckets             SalesBudgetSalesBucket[]
+  salesBudgetSalesSync                SalesBudgetSalesSync?
+  salesBudgetHistoryFiles             SalesBudgetHistoryFile[]
+  stockHealthWeeklySnapshots          StockHealthWeeklySnapshot[]
+  stockHealthExcludedSkus             StockHealthExcludedSku[]
+  shopStockLocations                  ShopStockLocation[]
+  shopStockExcludedWarehouses         ShopStockExcludedWarehouse[]
+  stockHealthSummaryMails             StockHealthSummaryMail[]
+  stockHealthSkuSnapshots             StockHealthSkuSnapshot[]
+  riderFinanceCashReceipts            RiderFinanceCashReceipt[]
+  giftVoucherGroups                   GiftVoucherGroup[]
+  giftVoucherCodes                    GiftVoucherCode[]
+  giftVoucherCounter                  GiftVoucherCounter?
+  salesReportConfig                   SalesReportConfig?
+  orderAvailabilityPriorityWarehouses OrderAvailabilityPriorityWarehouse[]
+  citypakOverdueUpdates               CitypakOverdueUpdate[]
 }
 
 model SalesReportConfig {
@@ -188,39 +188,39 @@ model File {
 }
 
 model ErpnextInstance {
-  id                    String            @id @default(cuid())
-  companyId             String
-  label                 String
-  baseUrl               String
-  apiKey                String
-  apiSecret             String
-  incomingWebhookSecret String?
-  cashMop               String?
-  codMop                String?
-  cardDeliveryMop       String?
-  bankTransferMop       String?
-  kokoMop               String?
-  webxpayMop            String?
+  id                             String                          @id @default(cuid())
+  companyId                      String
+  label                          String
+  baseUrl                        String
+  apiKey                         String
+  apiSecret                      String
+  incomingWebhookSecret          String?
+  cashMop                        String?
+  codMop                         String?
+  cardDeliveryMop                String?
+  bankTransferMop                String?
+  kokoMop                        String?
+  webxpayMop                     String?
   /// ERP Mode of Payment for Mintpay BNPL (e.g. "Mintpay").
-  mintpayMop            String?
+  mintpayMop                     String?
   /// ERP Mode of Payment for Citypak/City Pack courier collections (e.g. "City Pak").
-  citypakMop            String?
+  citypakMop                     String?
   /// ERP Mode of Payment for AMEX card collections (e.g. "AMEX").
-  amexMop               String?
-  taxesAndCharges       String?
-  shippingRule          String?
-  shippingItem          String?
-  shippingChargeAccount String?
+  amexMop                        String?
+  taxesAndCharges                String?
+  shippingRule                   String?
+  shippingItem                   String?
+  shippingChargeAccount          String?
   /// When set, only Shopify orders created at or after this time are synced to ERPNext SI.
-  shopifySyncEnabledAt  DateTime?
-  createdAt             DateTime          @default(now())
-  updatedAt             DateTime          @updatedAt
-  company               Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  locations             CompanyLocation[]
-  supplierPayableSnapshots SupplierPayableSnapshot[]
+  shopifySyncEnabledAt           DateTime?
+  createdAt                      DateTime                        @default(now())
+  updatedAt                      DateTime                        @updatedAt
+  company                        Company                         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  locations                      CompanyLocation[]
+  supplierPayableSnapshots       SupplierPayableSnapshot[]
   receivableOutstandingSnapshots ReceivableOutstandingSnapshot[]
-  erpGrnWebhooks ErpGrnWebhook[]
-  shopStockLocationWarehouses ShopStockLocationWarehouse[]
+  erpGrnWebhooks                 ErpGrnWebhook[]
+  shopStockLocationWarehouses    ShopStockLocationWarehouse[]
 
   @@index([companyId])
 }
@@ -422,93 +422,93 @@ model ProductItem {
 }
 
 model ItemCreationRequest {
-  id                      String                              @id @default(cuid())
-  companyId               String
-  sku                     String
-  description             String
-  standardPrice           Decimal                             @db.Decimal(12, 2)
-  ogfPrice                Decimal?                            @db.Decimal(12, 2)
-  gccPrice                Decimal?                            @db.Decimal(12, 2)
-  addErp1OgfPrice         Boolean                             @default(false)
-  country                 String
-  countryClaimType         String?
-  taxStatus               String                              @default("Vat / Non Vat")
-  creationSources         Json                                @default("[\"SHOPIFY\"]")
-  overallStatus           ItemCreationOverallStatus           @default(IN_PROGRESS)
-  seoSetupStatus          ItemCreationSeoSetupStatus          @default(PENDING)
-  seoActivationStatus     ItemCreationSeoActivationStatus     @default(LOCKED)
-  digitalMarketingStatus  ItemCreationDigitalStatus           @default(PENDING)
-  digitalMarketingBrand   String?
-  digitalMarketingAssigneeId String?
-  digitalMarketingAssigneeIds Json @default("[]")
-  purchasingStatus        ItemCreationPurchasingStatus        @default(LOCKED)
-  storeTransferStatus     ItemCreationStoreTransferStatus     @default(PENDING)
-  storeStockStatus        ItemCreationStoreStockStatus        @default(WAITING_FOR_PRICE)
-  imageDriveUrl           String?
-  itemCreatedAt           DateTime?
-  itemCreatedBy           String?
-  imageCreatedAt          DateTime?
-  imageCreatedBy          String?
-  imageUpdatedAt          DateTime?
-  imageUpdatedBy          String?
-  erpStandardPrice        Decimal?                            @db.Decimal(12, 2)
-  erpOgfPrice             Decimal?                            @db.Decimal(12, 2)
-  erp1ItemCode            String?
-  erp1ItemName            String?
-  erp1Brand               String?
-  erp1Barcodes            Json?
-  erp1ItemCreatedAt       DateTime?
-  erp2ItemCode            String?
-  erp2ItemCreatedAt       DateTime?
-  erp2ItemCreationStatus  ItemCreationErp2ItemStatus          @default(WAITING_ERP1)
-  erp2ItemCreationError   String?
-  erp1StandardPrice       Decimal?                            @db.Decimal(12, 2)
-  erp1OgfPrice            Decimal?                            @db.Decimal(12, 2)
-  erp2StandardPrice       Decimal?                            @db.Decimal(12, 2)
-  erp2OgfPrice            Decimal?                            @db.Decimal(12, 2)
-  erp2GccPrice            Decimal?                            @db.Decimal(12, 2)
-  erp1StandardPriceStatus ItemCreationPriceOperationStatus    @default(PENDING)
-  erp1OgfPriceStatus      ItemCreationPriceOperationStatus    @default(NOT_REQUIRED)
-  erp2StandardPriceStatus ItemCreationPriceOperationStatus    @default(PENDING)
-  erp2OgfPriceStatus      ItemCreationPriceOperationStatus    @default(NOT_REQUIRED)
-  erp2GccPriceStatus      ItemCreationPriceOperationStatus    @default(NOT_REQUIRED)
-  erp1StandardPriceError  String?
-  erp1OgfPriceError       String?
-  erp2StandardPriceError  String?
-  erp2OgfPriceError       String?
-  erp2GccPriceError       String?
-  pricesUpdatedAt         DateTime?
-  pricesUpdatedBy         String?
-  standardPriceSeenAt     DateTime?
-  ogfPriceSeenAt          DateTime?
-  gccPriceSeenAt          DateTime?
-  priceUpdatedAt          DateTime?
-  priceUpdatedBy          String?
-  priceUpdatedSource      ItemCreationUpdateSource?
-  sentAt                  DateTime?
-  sentBy                  String?
-  receivedAt              DateTime?
-  receivedBy              String?
-  stockReadyAt            DateTime?
-  stockAddedAt            DateTime?
-  stockAddedBy            String?
-  stockAddedSource        ItemCreationUpdateSource?
-  activatedAt             DateTime?
-  activatedBy             String?
-  shopifyProductId        String?
-  shopifyVariantId        String?
-  shopifyRemovalPending   Boolean                             @default(false)
-  shopifyActivationStatus ItemCreationShopifyActivationStatus @default(LOCKED)
-  shopifyActivatedAt      DateTime?
-  shopifyActivationError  String?
-  completedAt             DateTime?
-  createdBy               String
-  createdAt               DateTime                            @default(now())
-  updatedAt               DateTime                            @updatedAt
-  company                 Company                             @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  digitalMarketingAssignee User?                              @relation("ItemCreationDigitalMarketingAssignee", fields: [digitalMarketingAssigneeId], references: [id], onDelete: SetNull)
-  activities              ItemCreationActivity[]
-  stockReceiptItems       ItemCreationStockReceiptItem[]
+  id                          String                              @id @default(cuid())
+  companyId                   String
+  sku                         String
+  description                 String
+  standardPrice               Decimal                             @db.Decimal(12, 2)
+  ogfPrice                    Decimal?                            @db.Decimal(12, 2)
+  gccPrice                    Decimal?                            @db.Decimal(12, 2)
+  addErp1OgfPrice             Boolean                             @default(false)
+  country                     String
+  countryClaimType            String?
+  taxStatus                   String                              @default("Vat / Non Vat")
+  creationSources             Json                                @default("[\"SHOPIFY\"]")
+  overallStatus               ItemCreationOverallStatus           @default(IN_PROGRESS)
+  seoSetupStatus              ItemCreationSeoSetupStatus          @default(PENDING)
+  seoActivationStatus         ItemCreationSeoActivationStatus     @default(LOCKED)
+  digitalMarketingStatus      ItemCreationDigitalStatus           @default(PENDING)
+  digitalMarketingBrand       String?
+  digitalMarketingAssigneeId  String?
+  digitalMarketingAssigneeIds Json                                @default("[]")
+  purchasingStatus            ItemCreationPurchasingStatus        @default(LOCKED)
+  storeTransferStatus         ItemCreationStoreTransferStatus     @default(PENDING)
+  storeStockStatus            ItemCreationStoreStockStatus        @default(WAITING_FOR_PRICE)
+  imageDriveUrl               String?
+  itemCreatedAt               DateTime?
+  itemCreatedBy               String?
+  imageCreatedAt              DateTime?
+  imageCreatedBy              String?
+  imageUpdatedAt              DateTime?
+  imageUpdatedBy              String?
+  erpStandardPrice            Decimal?                            @db.Decimal(12, 2)
+  erpOgfPrice                 Decimal?                            @db.Decimal(12, 2)
+  erp1ItemCode                String?
+  erp1ItemName                String?
+  erp1Brand                   String?
+  erp1Barcodes                Json?
+  erp1ItemCreatedAt           DateTime?
+  erp2ItemCode                String?
+  erp2ItemCreatedAt           DateTime?
+  erp2ItemCreationStatus      ItemCreationErp2ItemStatus          @default(WAITING_ERP1)
+  erp2ItemCreationError       String?
+  erp1StandardPrice           Decimal?                            @db.Decimal(12, 2)
+  erp1OgfPrice                Decimal?                            @db.Decimal(12, 2)
+  erp2StandardPrice           Decimal?                            @db.Decimal(12, 2)
+  erp2OgfPrice                Decimal?                            @db.Decimal(12, 2)
+  erp2GccPrice                Decimal?                            @db.Decimal(12, 2)
+  erp1StandardPriceStatus     ItemCreationPriceOperationStatus    @default(PENDING)
+  erp1OgfPriceStatus          ItemCreationPriceOperationStatus    @default(NOT_REQUIRED)
+  erp2StandardPriceStatus     ItemCreationPriceOperationStatus    @default(PENDING)
+  erp2OgfPriceStatus          ItemCreationPriceOperationStatus    @default(NOT_REQUIRED)
+  erp2GccPriceStatus          ItemCreationPriceOperationStatus    @default(NOT_REQUIRED)
+  erp1StandardPriceError      String?
+  erp1OgfPriceError           String?
+  erp2StandardPriceError      String?
+  erp2OgfPriceError           String?
+  erp2GccPriceError           String?
+  pricesUpdatedAt             DateTime?
+  pricesUpdatedBy             String?
+  standardPriceSeenAt         DateTime?
+  ogfPriceSeenAt              DateTime?
+  gccPriceSeenAt              DateTime?
+  priceUpdatedAt              DateTime?
+  priceUpdatedBy              String?
+  priceUpdatedSource          ItemCreationUpdateSource?
+  sentAt                      DateTime?
+  sentBy                      String?
+  receivedAt                  DateTime?
+  receivedBy                  String?
+  stockReadyAt                DateTime?
+  stockAddedAt                DateTime?
+  stockAddedBy                String?
+  stockAddedSource            ItemCreationUpdateSource?
+  activatedAt                 DateTime?
+  activatedBy                 String?
+  shopifyProductId            String?
+  shopifyVariantId            String?
+  shopifyRemovalPending       Boolean                             @default(false)
+  shopifyActivationStatus     ItemCreationShopifyActivationStatus @default(LOCKED)
+  shopifyActivatedAt          DateTime?
+  shopifyActivationError      String?
+  completedAt                 DateTime?
+  createdBy                   String
+  createdAt                   DateTime                            @default(now())
+  updatedAt                   DateTime                            @updatedAt
+  company                     Company                             @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  digitalMarketingAssignee    User?                               @relation("ItemCreationDigitalMarketingAssignee", fields: [digitalMarketingAssigneeId], references: [id], onDelete: SetNull)
+  activities                  ItemCreationActivity[]
+  stockReceiptItems           ItemCreationStockReceiptItem[]
 
   @@index([companyId, sku])
   @@index([companyId, overallStatus])
@@ -584,21 +584,21 @@ model StoreAllocationExcessStock {
 }
 
 model StoreAllocationPurchaseReceipt {
-  id            String   @id @default(cuid())
-  companyId     String
-  erpInstanceId String
-  erpLabel      String
-  erpCompany    String
-  supplier      String
-  warehouse     String
-  items         Json
-  status        String   @default("CREATING")
+  id              String   @id @default(cuid())
+  companyId       String
+  erpInstanceId   String
+  erpLabel        String
+  erpCompany      String
+  supplier        String
+  warehouse       String
+  items           Json
+  status          String   @default("CREATING")
   purchaseReceipt String?
-  error         String?
-  createdBy     String?
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
-  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  error           String?
+  createdBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  company         Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([companyId, status, createdAt])
 }
@@ -725,133 +725,133 @@ model Invite {
 }
 
 model User {
-  id                                     String                         @id @default(cuid())
-  auth0Id                                String                         @unique
-  email                                  String?                        @unique
-  name                                   String?
-  picture                                String?
-  createdAt                              DateTime                       @default(now())
-  updatedAt                              DateTime                       @updatedAt
-  companyId                              String?
-  dateOfBirth                            DateTime?
-  gender                                 String?
-  knownName                              String?
-  mobile                                 String?
-  nicNo                                  String?
-  couponCodes                            String[]                       @default([])
-  wholesaleCouponCodes                   String[]                       @default([])
-  shopifyUserIds                         String[]                       @default([])
-  erpnextUsername                        String?                        @unique
-  profilePhotoUrl                        String?
-  createdCompany                         Company?                       @relation("CompanyCreator")
-  defaultMerchantLocations               CompanyLocation[]              @relation("LocationDefaultMerchant")
-  employeeProfile                        EmployeeProfile?
-  materialTransfersCreated               MaterialTransfer[]             @relation("MaterialTransferCreatedBy")
-  shopItemRequestsCreated                ShopItemRequest[]              @relation("ShopItemRequestCreatedBy")
-  shopItemRequestsDone                   ShopItemRequest[]              @relation("ShopItemRequestDoneBy")
-  newItemRequestsCreated                 NewItemRequest[]               @relation("NewItemRequestCreatedBy")
-  newItemRequestsStatusChanged           NewItemRequest[]               @relation("NewItemRequestStatusChangedBy")
-  newItemRequestVotes                    NewItemRequestVote[]           @relation("NewItemRequestVoteUser")
-  salesBudgetSnapshotsSaved              SalesBudgetSnapshot[]          @relation("SalesBudgetSnapshotSavedBy")
-  shopStockExcludedWarehousesCreated     ShopStockExcludedWarehouse[]   @relation("ShopStockExcludedWarehouseCreatedBy")
-  materialTransfersReceived              MaterialTransfer[]             @relation("MaterialTransferReceivedBy")
-  materialTransferLinesCounted           MaterialTransferLine[]         @relation("MaterialTransferLineCountedBy")
-  invitesSent                            Invite[]                       @relation("InvitedBy")
-  assignedOrders                         Order[]                        @relation("OrderAssignedMerchant")
-  ordersDeliveryCompleteBy               Order[]                        @relation("OrderDeliveryCompleteBy")
-  ordersDispatchedBy                     Order[]                        @relation("OrderDispatchedBy")
-  dispatchedOrders                       Order[]                        @relation("OrderDispatchedByRider")
-  exchangeActions                        OrderExchange[]                @relation("OrderExchangeActionBy")
-  exchangeCreated                        OrderExchange[]                @relation("OrderExchangeCreatedBy")
-  exchangeMerchantAssignments            OrderExchange[]                @relation("OrderExchangeMerchantUser")
-  ordersInvoiceCompleteBy                Order[]                        @relation("OrderInvoiceCompleteBy")
-  ordersRevertedFromInvoiceCompleteBy    Order[]                        @relation("OrderRevertedFromInvoiceCompleteBy")
-  ordersLastPrintedBy                    Order[]                        @relation("OrderLastPrintedBy")
-  ordersPackageReadyBy                   Order[]                        @relation("OrderPackageReadyBy")
-  ordersSampleFreeIssueCompleteBy        Order[]                        @relation("OrderSampleFreeIssueCompleteBy")
-  ordersKokoLinkTimeConfirmedBy          Order[]                        @relation("OrderKokoLinkTimeConfirmedBy")
-  ordersCancelledBy                      Order[]                        @relation("OrderCancelledBy")
-  grnHandovers                           GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptHandoverBy")
-  grnHandoverReverts                     GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptHandoverRevertedBy")
-  grnHandoverReceipts                    GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptHandoverReceivedBy")
-  grnValuationConfirmations              GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptValuationConfirmedBy")
-  grnValuationConfirmationReverts        GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptValuationConfirmRevertedBy")
-  grnNotReceived                         GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptNotReceivedBy")
-  grnValuations                          GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptValuedBy")
-  grnValuationReverts                    GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptValuedRevertedBy")
-  grnReceipts                            GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptReceivedBy")
-  grnReceiptReverts                      GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptReceivedRevertedBy")
-  grnBackfillHandovers                   GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptHandoverBy")
-  grnBackfillHandoverReverts             GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptHandoverRevertedBy")
-  grnBackfillHandoverReceipts            GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptHandoverReceivedBy")
-  grnBackfillValuationConfirmations      GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptValuationConfirmedBy")
-  grnBackfillValuationConfirmationReverts GrnBackfillPurchaseReceipt[]  @relation("GrnBackfillPurchaseReceiptValuationConfirmRevertedBy")
-  grnBackfillNotReceived                 GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptNotReceivedBy")
-  grnBackfillValuations                  GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptValuedBy")
-  grnBackfillValuationReverts            GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptValuedRevertedBy")
-  grnBackfillReceipts                    GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptReceivedBy")
-  grnBackfillReceiptReverts              GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptReceivedRevertedBy")
-  orderRemarksAdded                      OrderRemark[]
-  orderSampleFreeIssuesAdded             OrderSampleFreeIssue[]
-  smsLogs                                SmsLog[]
-  company                                Company?                       @relation("CompanyMembers", fields: [companyId], references: [id])
-  deliveryPayments                       DeliveryPayment[]
-  mobileSessions                         RiderMobileSession[]
-  merchantOrderReviews                   MerchantOrderReview[]          @relation("MerchantOrderReviewUser")
-  merchantOrderReturns                   OrderReturn[]                  @relation("OrderReturnMerchantUser")
-  orderReturnsActioned                   OrderReturn[]                  @relation("OrderReturnActionBy")
-  orderReturnsMarked                     OrderReturn[]                  @relation("OrderReturnReturnedBy")
-  orderReturnsRidden                     OrderReturn[]                  @relation("OrderReturnRider")
-  complaintsCreated                      Complaint[]                    @relation("ComplaintCreatedBy")
-  complaintsResolved                     Complaint[]                    @relation("ComplaintResolvedBy")
-  waybillUploads                         WaybillUpload[]
-  approvalRequestsRequested              ApprovalRequest[]              @relation("ApprovalRequestRequestedBy")
-  approvalRequestsReviewed               ApprovalRequest[]              @relation("ApprovalRequestReviewedBy")
-  notifications                          Notification[]
-  receivedCashHandovers                  RiderCashHandover[]            @relation("RiderCashHandoverReceivedBy")
-  riderCashHandovers                     RiderCashHandover[]            @relation("RiderCashHandovers")
-  financeCashReceiptsAsRider             RiderFinanceCashReceipt[]      @relation("RiderFinanceCashReceiptRider")
-  financeCashReceiptsReceived            RiderFinanceCashReceipt[]      @relation("RiderFinanceCashReceiptReceivedBy")
-  riderDeliveryTasks                     RiderDeliveryTask[]            @relation("RiderDeliveryTaskRider")
-  riderDeliveryTasksManualIncentive      RiderDeliveryTask[]            @relation("RiderDeliveryTaskManualIncentiveBy")
-  userRoles                              UserRole[]
-  itemCreationBrandAllocations           ItemCreationBrandAllocation[] @relation("ItemCreationBrandAllocationUser")
-  itemCreationDigitalMarketingRequests   ItemCreationRequest[]          @relation("ItemCreationDigitalMarketingAssignee")
-  osfUserColumnAccess                    OsfUserColumnAccess[]
-  storeStockCountReportsCreated          StoreStockCountReport[]        @relation("StoreStockCountReportCreatedBy")
-  storeStockCountReportsUpdated          StoreStockCountReport[]        @relation("StoreStockCountReportUpdatedBy")
-  storeStockCountReportsSubmitted        StoreStockCountReport[]        @relation("StoreStockCountReportSubmittedBy")
-  storeStockCountLanes                   StoreStockCountItemLane[]
-  storeStockCountUserSaves               StoreStockCountUserSave[]
-  auditLogs                              AuditLog[]                     @relation("AuditLogActor")
-  cosmoAcademyExplanationsCreated        CosmoAcademyExplanation[]      @relation("CosmoAcademyExplanationCreatedBy")
-  cosmoAcademyProgress                   CosmoAcademyProgress[]
-  productItemAssets                      ProductItemAsset[]
-  uploadedFiles                          File[]
+  id                                      String                         @id @default(cuid())
+  auth0Id                                 String                         @unique
+  email                                   String?                        @unique
+  name                                    String?
+  picture                                 String?
+  createdAt                               DateTime                       @default(now())
+  updatedAt                               DateTime                       @updatedAt
+  companyId                               String?
+  dateOfBirth                             DateTime?
+  gender                                  String?
+  knownName                               String?
+  mobile                                  String?
+  nicNo                                   String?
+  couponCodes                             String[]                       @default([])
+  wholesaleCouponCodes                    String[]                       @default([])
+  shopifyUserIds                          String[]                       @default([])
+  erpnextUsername                         String?                        @unique
+  profilePhotoUrl                         String?
+  createdCompany                          Company?                       @relation("CompanyCreator")
+  defaultMerchantLocations                CompanyLocation[]              @relation("LocationDefaultMerchant")
+  employeeProfile                         EmployeeProfile?
+  materialTransfersCreated                MaterialTransfer[]             @relation("MaterialTransferCreatedBy")
+  shopItemRequestsCreated                 ShopItemRequest[]              @relation("ShopItemRequestCreatedBy")
+  shopItemRequestsDone                    ShopItemRequest[]              @relation("ShopItemRequestDoneBy")
+  newItemRequestsCreated                  NewItemRequest[]               @relation("NewItemRequestCreatedBy")
+  newItemRequestsStatusChanged            NewItemRequest[]               @relation("NewItemRequestStatusChangedBy")
+  newItemRequestVotes                     NewItemRequestVote[]           @relation("NewItemRequestVoteUser")
+  salesBudgetSnapshotsSaved               SalesBudgetSnapshot[]          @relation("SalesBudgetSnapshotSavedBy")
+  shopStockExcludedWarehousesCreated      ShopStockExcludedWarehouse[]   @relation("ShopStockExcludedWarehouseCreatedBy")
+  materialTransfersReceived               MaterialTransfer[]             @relation("MaterialTransferReceivedBy")
+  materialTransferLinesCounted            MaterialTransferLine[]         @relation("MaterialTransferLineCountedBy")
+  invitesSent                             Invite[]                       @relation("InvitedBy")
+  assignedOrders                          Order[]                        @relation("OrderAssignedMerchant")
+  ordersDeliveryCompleteBy                Order[]                        @relation("OrderDeliveryCompleteBy")
+  ordersDispatchedBy                      Order[]                        @relation("OrderDispatchedBy")
+  dispatchedOrders                        Order[]                        @relation("OrderDispatchedByRider")
+  exchangeActions                         OrderExchange[]                @relation("OrderExchangeActionBy")
+  exchangeCreated                         OrderExchange[]                @relation("OrderExchangeCreatedBy")
+  exchangeMerchantAssignments             OrderExchange[]                @relation("OrderExchangeMerchantUser")
+  ordersInvoiceCompleteBy                 Order[]                        @relation("OrderInvoiceCompleteBy")
+  ordersRevertedFromInvoiceCompleteBy     Order[]                        @relation("OrderRevertedFromInvoiceCompleteBy")
+  ordersLastPrintedBy                     Order[]                        @relation("OrderLastPrintedBy")
+  ordersPackageReadyBy                    Order[]                        @relation("OrderPackageReadyBy")
+  ordersSampleFreeIssueCompleteBy         Order[]                        @relation("OrderSampleFreeIssueCompleteBy")
+  ordersKokoLinkTimeConfirmedBy           Order[]                        @relation("OrderKokoLinkTimeConfirmedBy")
+  ordersCancelledBy                       Order[]                        @relation("OrderCancelledBy")
+  grnHandovers                            GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptHandoverBy")
+  grnHandoverReverts                      GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptHandoverRevertedBy")
+  grnHandoverReceipts                     GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptHandoverReceivedBy")
+  grnValuationConfirmations               GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptValuationConfirmedBy")
+  grnValuationConfirmationReverts         GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptValuationConfirmRevertedBy")
+  grnNotReceived                          GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptNotReceivedBy")
+  grnValuations                           GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptValuedBy")
+  grnValuationReverts                     GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptValuedRevertedBy")
+  grnReceipts                             GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptReceivedBy")
+  grnReceiptReverts                       GrnPurchaseReceipt[]           @relation("GrnPurchaseReceiptReceivedRevertedBy")
+  grnBackfillHandovers                    GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptHandoverBy")
+  grnBackfillHandoverReverts              GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptHandoverRevertedBy")
+  grnBackfillHandoverReceipts             GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptHandoverReceivedBy")
+  grnBackfillValuationConfirmations       GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptValuationConfirmedBy")
+  grnBackfillValuationConfirmationReverts GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptValuationConfirmRevertedBy")
+  grnBackfillNotReceived                  GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptNotReceivedBy")
+  grnBackfillValuations                   GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptValuedBy")
+  grnBackfillValuationReverts             GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptValuedRevertedBy")
+  grnBackfillReceipts                     GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptReceivedBy")
+  grnBackfillReceiptReverts               GrnBackfillPurchaseReceipt[]   @relation("GrnBackfillPurchaseReceiptReceivedRevertedBy")
+  orderRemarksAdded                       OrderRemark[]
+  orderSampleFreeIssuesAdded              OrderSampleFreeIssue[]
+  smsLogs                                 SmsLog[]
+  company                                 Company?                       @relation("CompanyMembers", fields: [companyId], references: [id])
+  deliveryPayments                        DeliveryPayment[]
+  mobileSessions                          RiderMobileSession[]
+  merchantOrderReviews                    MerchantOrderReview[]          @relation("MerchantOrderReviewUser")
+  merchantOrderReturns                    OrderReturn[]                  @relation("OrderReturnMerchantUser")
+  orderReturnsActioned                    OrderReturn[]                  @relation("OrderReturnActionBy")
+  orderReturnsMarked                      OrderReturn[]                  @relation("OrderReturnReturnedBy")
+  orderReturnsRidden                      OrderReturn[]                  @relation("OrderReturnRider")
+  complaintsCreated                       Complaint[]                    @relation("ComplaintCreatedBy")
+  complaintsResolved                      Complaint[]                    @relation("ComplaintResolvedBy")
+  waybillUploads                          WaybillUpload[]
+  approvalRequestsRequested               ApprovalRequest[]              @relation("ApprovalRequestRequestedBy")
+  approvalRequestsReviewed                ApprovalRequest[]              @relation("ApprovalRequestReviewedBy")
+  notifications                           Notification[]
+  receivedCashHandovers                   RiderCashHandover[]            @relation("RiderCashHandoverReceivedBy")
+  riderCashHandovers                      RiderCashHandover[]            @relation("RiderCashHandovers")
+  financeCashReceiptsAsRider              RiderFinanceCashReceipt[]      @relation("RiderFinanceCashReceiptRider")
+  financeCashReceiptsReceived             RiderFinanceCashReceipt[]      @relation("RiderFinanceCashReceiptReceivedBy")
+  riderDeliveryTasks                      RiderDeliveryTask[]            @relation("RiderDeliveryTaskRider")
+  riderDeliveryTasksManualIncentive       RiderDeliveryTask[]            @relation("RiderDeliveryTaskManualIncentiveBy")
+  userRoles                               UserRole[]
+  itemCreationBrandAllocations            ItemCreationBrandAllocation[]  @relation("ItemCreationBrandAllocationUser")
+  itemCreationDigitalMarketingRequests    ItemCreationRequest[]          @relation("ItemCreationDigitalMarketingAssignee")
+  osfUserColumnAccess                     OsfUserColumnAccess[]
+  storeStockCountReportsCreated           StoreStockCountReport[]        @relation("StoreStockCountReportCreatedBy")
+  storeStockCountReportsUpdated           StoreStockCountReport[]        @relation("StoreStockCountReportUpdatedBy")
+  storeStockCountReportsSubmitted         StoreStockCountReport[]        @relation("StoreStockCountReportSubmittedBy")
+  storeStockCountLanes                    StoreStockCountItemLane[]
+  storeStockCountUserSaves                StoreStockCountUserSave[]
+  auditLogs                               AuditLog[]                     @relation("AuditLogActor")
+  cosmoAcademyExplanationsCreated         CosmoAcademyExplanation[]      @relation("CosmoAcademyExplanationCreatedBy")
+  cosmoAcademyProgress                    CosmoAcademyProgress[]
+  productItemAssets                       ProductItemAsset[]
+  uploadedFiles                           File[]
   // Call center performance tracking: records updates made by this merchant user
-  contactAllocationUpdates               ContactAllocationUpdate[]
-  pickListGroupsPrinted                  PickListGroup[]                @relation("PickListGroupPrintedBy")
-  financeScopes                          UserFinanceScope[]
-  abandonedCheckoutFollowUps             ShopifyAbandonedCheckout[]     @relation("ShopifyAbandonedCheckoutFollowUpBy")
-  stockRequestActions                    StockRequest[]                 @relation("StockRequestLastActionBy")
-  stockRequestsCreated                   StockRequest[]                 @relation("StockRequestCreatedBy")
-  bookNoteDaysCreated                    BookNoteDay[]                  @relation("BookNoteDayCreatedBy")
-  bookNoteDaysUpdated                    BookNoteDay[]                  @relation("BookNoteDayUpdatedBy")
-  merchantMonthlyTargets                 MerchantMonthlyTarget[]        @relation("MerchantMonthlyTargetUser")
-  merchantTargetsAssigned                MerchantMonthlyTarget[]        @relation("MerchantMonthlyTargetAssignedBy")
-  merchantMonthlyTargetHistoryAsMerchant MerchantMonthlyTargetHistory[] @relation("MerchantMonthlyTargetHistoryUser")
-  merchantMonthlyTargetHistoryAssigned   MerchantMonthlyTargetHistory[] @relation("MerchantMonthlyTargetHistoryAssignedBy")
-  loyaltyAssignments                     ContactMaster[]                @relation("ContactLoyaltyAssignedBy")
-  contactEmailsRemoved                   ContactRemovedEmail[]          @relation("ContactRemovedEmailBy")
-  callQueueAsMerchant                    ContactInsightCallQueue[]      @relation("CallQueueMerchant")
-  callQueueAssigned                      ContactInsightCallQueue[]      @relation("CallQueueAssignedBy")
-  callQueueCompleted                     ContactInsightCallQueue[]      @relation("CallQueueCompletedBy")
-  marketCompetitorLinksCreated           MarketCompetitorLink[]         @relation("MarketCompetitorLinkCreatedBy")
-  marketCompetitorLinksUpdated           MarketCompetitorLink[]         @relation("MarketCompetitorLinkUpdatedBy")
-  marketPriceHistoriesChanged            MarketCompetitorPriceHistory[] @relation("MarketPriceHistoryChangedBy")
-  osRegistrationQrsCreated               OsRegistrationQr[]             @relation("OsRegistrationQrCreatedBy")
-  osRegistrationCaptures                 OsRegistrationCapture[]        @relation("OsRegistrationCaptureActor")
-  citypakOverdueUpdates CitypakOverdueUpdate[]
+  contactAllocationUpdates                ContactAllocationUpdate[]
+  pickListGroupsPrinted                   PickListGroup[]                @relation("PickListGroupPrintedBy")
+  financeScopes                           UserFinanceScope[]
+  abandonedCheckoutFollowUps              ShopifyAbandonedCheckout[]     @relation("ShopifyAbandonedCheckoutFollowUpBy")
+  stockRequestActions                     StockRequest[]                 @relation("StockRequestLastActionBy")
+  stockRequestsCreated                    StockRequest[]                 @relation("StockRequestCreatedBy")
+  bookNoteDaysCreated                     BookNoteDay[]                  @relation("BookNoteDayCreatedBy")
+  bookNoteDaysUpdated                     BookNoteDay[]                  @relation("BookNoteDayUpdatedBy")
+  merchantMonthlyTargets                  MerchantMonthlyTarget[]        @relation("MerchantMonthlyTargetUser")
+  merchantTargetsAssigned                 MerchantMonthlyTarget[]        @relation("MerchantMonthlyTargetAssignedBy")
+  merchantMonthlyTargetHistoryAsMerchant  MerchantMonthlyTargetHistory[] @relation("MerchantMonthlyTargetHistoryUser")
+  merchantMonthlyTargetHistoryAssigned    MerchantMonthlyTargetHistory[] @relation("MerchantMonthlyTargetHistoryAssignedBy")
+  loyaltyAssignments                      ContactMaster[]                @relation("ContactLoyaltyAssignedBy")
+  contactEmailsRemoved                    ContactRemovedEmail[]          @relation("ContactRemovedEmailBy")
+  callQueueAsMerchant                     ContactInsightCallQueue[]      @relation("CallQueueMerchant")
+  callQueueAssigned                       ContactInsightCallQueue[]      @relation("CallQueueAssignedBy")
+  callQueueCompleted                      ContactInsightCallQueue[]      @relation("CallQueueCompletedBy")
+  marketCompetitorLinksCreated            MarketCompetitorLink[]         @relation("MarketCompetitorLinkCreatedBy")
+  marketCompetitorLinksUpdated            MarketCompetitorLink[]         @relation("MarketCompetitorLinkUpdatedBy")
+  marketPriceHistoriesChanged             MarketCompetitorPriceHistory[] @relation("MarketPriceHistoryChangedBy")
+  osRegistrationQrsCreated                OsRegistrationQr[]             @relation("OsRegistrationQrCreatedBy")
+  osRegistrationCaptures                  OsRegistrationCapture[]        @relation("OsRegistrationCaptureActor")
+  citypakOverdueUpdates                   CitypakOverdueUpdate[]
 }
 
 /// Monthly sales target for a merchant-role user (Asia/Colombo calendar month).
@@ -1697,9 +1697,13 @@ model DeliveryPayment {
   referenceNote      String?
   bankReference      String?
   cardReference      String?
-  /** Last 4 digits of card used for card-on-delivery (also mirrored in cardReference). */
+  /**
+   * Last 4 digits of card used for card-on-delivery (also mirrored in cardReference).
+   */
   cardLast4          String?
-  /** Cloudinary URL of payment-slip photo for card-on-delivery. */
+  /**
+   * Cloudinary URL of payment-slip photo for card-on-delivery.
+   */
   cardSlipImageUrl   String?
   collectedAt        DateTime?
   idempotencyKey     String?                  @unique
@@ -1792,11 +1796,11 @@ model RiderCashHandoverItem {
 
 /// Finance accepted a printed rider cash slip for one rider and date range.
 model RiderFinanceCashReceipt {
-  id            String   @id @default(cuid())
-  companyId     String
-  riderId       String
-  periodFrom    DateTime @db.Date
-  periodTo      DateTime @db.Date
+  id              String   @id @default(cuid())
+  companyId       String
+  riderId         String
+  periodFrom      DateTime @db.Date
+  periodTo        DateTime @db.Date
   receivedById    String
   receivedAt      DateTime @default(now())
   /// ERP company this receipt confirms. Null on older receipts that covered every company on the slip.
@@ -1804,9 +1808,9 @@ model RiderFinanceCashReceipt {
   companyTotals   Json
   fullTotal       Decimal  @db.Decimal(12, 2)
   createdAt       DateTime @default(now())
-  company       Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
-  rider         User     @relation("RiderFinanceCashReceiptRider", fields: [riderId], references: [id], onDelete: Restrict)
-  receivedBy    User     @relation("RiderFinanceCashReceiptReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
+  company         Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  rider           User     @relation("RiderFinanceCashReceiptRider", fields: [riderId], references: [id], onDelete: Restrict)
+  receivedBy      User     @relation("RiderFinanceCashReceiptReceivedBy", fields: [receivedById], references: [id], onDelete: Restrict)
 
   @@index([companyId, riderId, periodFrom, periodTo])
   @@index([companyId, riderId, handoverCompany])
@@ -1866,8 +1870,8 @@ model Supplier {
 }
 
 model EmployeeProfile {
-  id                        String           @id @default(cuid())
-  userId                    String           @unique
+  id                        String                  @id @default(cuid())
+  userId                    String                  @unique
   companyId                 String
   employeeNumber            String?
   epfNumber                 String?
@@ -1879,21 +1883,21 @@ model EmployeeProfile {
   /// Calendar day (Asia/Colombo YYYY-MM-DD) when outletId was last chosen.
   activeOutletDateKey       String?
   appointmentDate           DateTime?
-  status                    EmployeeStatus   @default(active)
+  status                    EmployeeStatus          @default(active)
   resignedAt                DateTime?
-  createdAt                 DateTime         @default(now())
-  updatedAt                 DateTime         @updatedAt
+  createdAt                 DateTime                @default(now())
+  updatedAt                 DateTime                @updatedAt
   offboardingAcknowledgedAt DateTime?
   resignationReason         String?
-  isRider                   Boolean          @default(false)
-  isShopMerchant            Boolean          @default(false)
-  company                   Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  department                Department?      @relation(fields: [departmentId], references: [id])
-  designation               Designation?     @relation(fields: [designationId], references: [id])
-  location                  CompanyLocation? @relation(fields: [locationId], references: [id])
-  outlet                    Outlet?          @relation(fields: [outletId], references: [id], onDelete: SetNull)
+  isRider                   Boolean                 @default(false)
+  isShopMerchant            Boolean                 @default(false)
+  company                   Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  department                Department?             @relation(fields: [departmentId], references: [id])
+  designation               Designation?            @relation(fields: [designationId], references: [id])
+  location                  CompanyLocation?        @relation(fields: [locationId], references: [id])
+  outlet                    Outlet?                 @relation(fields: [outletId], references: [id], onDelete: SetNull)
   outletAssignments         EmployeeProfileOutlet[]
-  user                      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user                      User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([companyId, outletId])
 }
@@ -1912,18 +1916,18 @@ model EmployeeProfileOutlet {
 }
 
 model StickerBatch {
-  id                  String             @id @default(cuid())
-  companyId           String
-  supplierId          String
-  batchName           String
-  batchDate           DateTime
-  remark              String?
-  printCosmeticsLogo  Boolean            @default(true)
-  createdAt           DateTime           @default(now())
-  updatedAt           DateTime           @updatedAt
-  company             Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  supplier            Supplier           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
-  items               StickerBatchItem[]
+  id                 String             @id @default(cuid())
+  companyId          String
+  supplierId         String
+  batchName          String
+  batchDate          DateTime
+  remark             String?
+  printCosmeticsLogo Boolean            @default(true)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  company            Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  supplier           Supplier           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  items              StickerBatchItem[]
 
   @@unique([companyId, batchName])
   @@index([companyId, createdAt])
@@ -2231,32 +2235,32 @@ model ErpSyncFailureEmailSendLog {
 /// Call Follow-up Mail (Settings → Email Templates card). Subject / body come from the
 /// built-in Email Template "call_follow_up_mail"; To / CC / dates live here.
 model CallFollowUpMailConfig {
-  id             String   @id @default(cuid())
-  companyId      String   @unique
-  enabled        Boolean  @default(false)
+  id              String    @id @default(cuid())
+  companyId       String    @unique
+  enabled         Boolean   @default(false)
   /// Asia/Colombo calendar day (YYYY-MM-DD) the mails go out. Set manually each time.
-  sendingDate    String?
+  sendingDate     String?
   /// Last purchase month (YYYY-MM). Set manually each time.
-  purchaseMonth  String?
+  purchaseMonth   String?
   /// { [roster merchant value]: email } — blank / missing = that merchant gets no mail.
-  merchantEmails Json     @default("{}")
-  ccOnline       String   @default("")
-  ccShop         String   @default("")
+  merchantEmails  Json      @default("{}")
+  ccOnline        String    @default("")
+  ccShop          String    @default("")
   /// ERROR NUMBER, not-allocated and unlisted-merchant numbers go here in one mail (To).
-  fixedEmail     String   @default("")
+  fixedEmail      String    @default("")
   /// CC of the fixed-email mail.
-  fixedCc        String   @default("")
+  fixedCc         String    @default("")
   /// Asia/Colombo time of day (HH:mm) the mails go out on the Sending date.
-  sendTime       String?
+  sendTime        String?
   /// Cron run lock so overlapping runs never send the same merchant twice.
-  runLockedUntil DateTime?
+  runLockedUntil  DateTime?
   /// "Send follow-up mail" — saved with each run when the run is first calculated.
-  followUpEnabled Boolean @default(false)
+  followUpEnabled Boolean   @default(false)
   /// Follow-up goes out this many days after the run's earliest successful send.
-  followUpDays   Int      @default(14)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
-  company        Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  followUpDays    Int       @default(14)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  company         Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
 }
 
 /// One row per scheduled merchant mail attempt. Read by the future send-log screen.
@@ -2848,13 +2852,13 @@ model CitypakAccount {
 }
 
 model ProductItemAsset {
-  id           String   @id @default(cuid())
-  companyId    String
-  sku          String
-  type         String
-  fileName     String
-  blobUrl      String
-  fileSize     Int?
+  id              String   @id @default(cuid())
+  companyId       String
+  sku             String
+  type            String
+  fileName        String
+  blobUrl         String
+  fileSize        Int?
   mimeType        String?
   provider        String   @default("cloudinary")
   /// Video/audio length from Cloudinary; videos up to 60s count as short-form.
@@ -2898,13 +2902,13 @@ model ContactAllocationUpdate {
 // ── Outlet Reviews Feature ──────────────────────────────────────────────────
 
 model Outlet {
-  id               String                 @id @default(cuid())
-  companyId        String
-  name             String
-  createdAt        DateTime               @default(now())
-  updatedAt        DateTime               @updatedAt
-  reviews          OutletReview[]
-  employeeProfiles EmployeeProfile[]
+  id                 String                  @id @default(cuid())
+  companyId          String
+  name               String
+  createdAt          DateTime                @default(now())
+  updatedAt          DateTime                @updatedAt
+  reviews            OutletReview[]
+  employeeProfiles   EmployeeProfile[]
   profileAssignments EmployeeProfileOutlet[]
 
   @@unique([companyId, name])
@@ -2959,41 +2963,41 @@ model PhysicalConsultation {
 // ── Order Support File (OSF) ────────────────────────────────────────────────
 
 model ProductOsfProfile {
-  id                      String   @id @default(cuid())
+  id                      String    @id @default(cuid())
   companyId               String
   sku                     String
   shopAvailability        String?
-  ogfPrice                Decimal? @db.Decimal(12, 2)
+  ogfPrice                Decimal?  @db.Decimal(12, 2)
   /// Chami shop selling rate from ERP "GCC PRICE LIST". Online stays on ProductItem.price.
-  gccPrice                Decimal? @db.Decimal(12, 2)
+  gccPrice                Decimal?  @db.Decimal(12, 2)
   /// Buyer target unit purchase cost for the SKU (manual; ROP template import or editor).
-  targetPurchaseRate      Decimal? @db.Decimal(12, 2)
+  targetPurchaseRate      Decimal?  @db.Decimal(12, 2)
   /// Per-SKU reorder alert/filter threshold (1–100). Null ⇒ treat as 70 at runtime.
   reorderThresholdPercent Int?
-  highRiskOrderPlaced    Boolean  @default(false)
-  highRiskOrderQty       Int?
-  highRiskSupplier       String?
-  highRiskReceiveDate    DateTime? @db.Date
-  highRiskReason         String?
-  createdAt               DateTime @default(now())
-  updatedAt               DateTime @updatedAt
-  company                 Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  highRiskOrderPlaced     Boolean   @default(false)
+  highRiskOrderQty        Int?
+  highRiskSupplier        String?
+  highRiskReceiveDate     DateTime? @db.Date
+  highRiskReason          String?
+  createdAt               DateTime  @default(now())
+  updatedAt               DateTime  @updatedAt
+  company                 Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@unique([companyId, sku])
   @@index([companyId])
 }
 
 model HighRiskReorderRecord {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
   companyId        String
-  cycleStart       DateTime @db.Date
+  cycleStart       DateTime  @db.Date
   sku              String
   totalRop         Int
   totalStock       Float
   reorderQty       Int
-  bestPrice        Decimal? @db.Decimal(12, 2)
+  bestPrice        Decimal?  @db.Decimal(12, 2)
   bestSupplier     String?
-  orderPlaced      Boolean  @default(false)
+  orderPlaced      Boolean   @default(false)
   orderQty         Int?
   orderSupplier    String?
   orderReceiveDate DateTime? @db.Date
@@ -3001,11 +3005,11 @@ model HighRiskReorderRecord {
   replacementSku   String?
   changedPriority  String?
   otherReason      String?
-  status           String   @default("active")
-  createdAt        DateTime @default(now())
+  status           String    @default("active")
+  createdAt        DateTime  @default(now())
   fulfilledAt      DateTime?
   archivedAt       DateTime?
-  company          Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  company          Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   @@index([companyId, cycleStart, status])
   @@index([companyId, sku, createdAt])
@@ -3042,29 +3046,29 @@ model ErpStockSnapshot {
 }
 
 model OsfColumnConfig {
-  id                String           @id @default(cuid())
-  companyId         String
-  key               String
-  label             String
-  companyLocationId String?
+  id                 String           @id @default(cuid())
+  companyId          String
+  key                String
+  label              String
+  companyLocationId  String?
   // Optional direct ERP targeting: when set, stock is read from these warehouses
   // in this ERP instance instead of (or in addition to) the mapped location.
   // Used for warehouses that are not their own Cosmo location (e.g. Cosmo shops).
-  erpnextInstanceId String?
+  erpnextInstanceId  String?
   /// ERP company name that scopes sales/purchase docs (Vault OSF). Null for Cosmo.
-  erpCompany        String?
-  directWarehouses  String[]         @default([])
-  includeInStock    Boolean          @default(true)
-  includeInRop      Boolean          @default(true)
-  allocationPriority Int             @default(2)
+  erpCompany         String?
+  directWarehouses   String[]         @default([])
+  includeInStock     Boolean          @default(true)
+  includeInRop       Boolean          @default(true)
+  allocationPriority Int              @default(2)
   warehouseType      String?
   onlinePriority     Int?
-  sortOrder         Int              @default(0)
-  active            Boolean          @default(true)
-  createdAt         DateTime         @default(now())
-  updatedAt         DateTime         @updatedAt
-  company           Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  companyLocation   CompanyLocation? @relation(fields: [companyLocationId], references: [id], onDelete: SetNull)
+  sortOrder          Int              @default(0)
+  active             Boolean          @default(true)
+  createdAt          DateTime         @default(now())
+  updatedAt          DateTime         @updatedAt
+  company            Company          @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  companyLocation    CompanyLocation? @relation(fields: [companyLocationId], references: [id], onDelete: SetNull)
 
   @@unique([companyId, key])
   @@index([companyId, sortOrder])
@@ -3135,64 +3139,64 @@ model OsfBuyer {
 }
 
 model GrnPurchaseReceipt {
-  id                      String                   @id @default(cuid())
-  companyId               String
-  companyLocationId       String?
-  name                    String
-  supplier                String
-  supplierName            String?
-  postingDate             DateTime?
-  postingTime             String?
-  docstatus               Int?
-  status                  String?
-  amendedFrom             String?
-  owner                   String?
-  creation                DateTime?
-  handoverAt              DateTime?
-  handoverById            String?
-  handoverRevertedAt      DateTime?
-  handoverRevertedById    String?
-  handoverReceivedAt      DateTime?
-  handoverReceivedById    String?
-  valuationConfirmedAt    DateTime?
-  valuationConfirmedById  String?
-  piSubmitError            String?
-  piSubmitErrorAt          DateTime?
-  valuationConfirmRevertedAt   DateTime?
-  valuationConfirmRevertedById String?
-  requiresValuationConfirmation Boolean @default(false)
-  notReceivedAt           DateTime?
-  notReceivedById         String?
-  valuedAt                DateTime?
-  valuedById              String?
-  valuedRevertedAt        DateTime?
-  valuedRevertedById      String?
-  valuationRejectedAt     DateTime?
-  valuationRejectedById   String?
-  receivedAt              DateTime?
-  receivedById            String?
-  receivedRevertedAt      DateTime?
-  receivedRevertedById    String?
-  supplierStockReturnName String?
-  deletedAt               DateTime?
-  rawPayload              Json
-  createdAt               DateTime                 @default(now())
-  updatedAt               DateTime                 @updatedAt
-  company                 Company                  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  companyLocation         CompanyLocation?         @relation(fields: [companyLocationId], references: [id], onDelete: SetNull)
-  handoverBy              User?                    @relation("GrnPurchaseReceiptHandoverBy", fields: [handoverById], references: [id], onDelete: SetNull)
-  handoverRevertedBy      User?                    @relation("GrnPurchaseReceiptHandoverRevertedBy", fields: [handoverRevertedById], references: [id], onDelete: SetNull)
-  handoverReceivedBy      User?                    @relation("GrnPurchaseReceiptHandoverReceivedBy", fields: [handoverReceivedById], references: [id], onDelete: SetNull)
-  valuationConfirmedBy    User?                    @relation("GrnPurchaseReceiptValuationConfirmedBy", fields: [valuationConfirmedById], references: [id], onDelete: SetNull)
-  valuationConfirmRevertedBy User?                 @relation("GrnPurchaseReceiptValuationConfirmRevertedBy", fields: [valuationConfirmRevertedById], references: [id], onDelete: SetNull)
-  notReceivedBy           User?                    @relation("GrnPurchaseReceiptNotReceivedBy", fields: [notReceivedById], references: [id], onDelete: SetNull)
-  items                   GrnPurchaseReceiptItem[]
-  purchaseInvoices        GrnPurchaseInvoice[]
-  supplierStockReturnLinks GrnSupplierStockReturnPurchaseReceipt[]
-  receivedBy              User?                    @relation("GrnPurchaseReceiptReceivedBy", fields: [receivedById], references: [id], onDelete: SetNull)
-  receivedRevertedBy      User?                    @relation("GrnPurchaseReceiptReceivedRevertedBy", fields: [receivedRevertedById], references: [id], onDelete: SetNull)
-  valuedBy                User?                    @relation("GrnPurchaseReceiptValuedBy", fields: [valuedById], references: [id], onDelete: SetNull)
-  valuedRevertedBy        User?                    @relation("GrnPurchaseReceiptValuedRevertedBy", fields: [valuedRevertedById], references: [id], onDelete: SetNull)
+  id                            String                                  @id @default(cuid())
+  companyId                     String
+  companyLocationId             String?
+  name                          String
+  supplier                      String
+  supplierName                  String?
+  postingDate                   DateTime?
+  postingTime                   String?
+  docstatus                     Int?
+  status                        String?
+  amendedFrom                   String?
+  owner                         String?
+  creation                      DateTime?
+  handoverAt                    DateTime?
+  handoverById                  String?
+  handoverRevertedAt            DateTime?
+  handoverRevertedById          String?
+  handoverReceivedAt            DateTime?
+  handoverReceivedById          String?
+  valuationConfirmedAt          DateTime?
+  valuationConfirmedById        String?
+  piSubmitError                 String?
+  piSubmitErrorAt               DateTime?
+  valuationConfirmRevertedAt    DateTime?
+  valuationConfirmRevertedById  String?
+  requiresValuationConfirmation Boolean                                 @default(false)
+  notReceivedAt                 DateTime?
+  notReceivedById               String?
+  valuedAt                      DateTime?
+  valuedById                    String?
+  valuedRevertedAt              DateTime?
+  valuedRevertedById            String?
+  valuationRejectedAt           DateTime?
+  valuationRejectedById         String?
+  receivedAt                    DateTime?
+  receivedById                  String?
+  receivedRevertedAt            DateTime?
+  receivedRevertedById          String?
+  supplierStockReturnName       String?
+  deletedAt                     DateTime?
+  rawPayload                    Json
+  createdAt                     DateTime                                @default(now())
+  updatedAt                     DateTime                                @updatedAt
+  company                       Company                                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  companyLocation               CompanyLocation?                        @relation(fields: [companyLocationId], references: [id], onDelete: SetNull)
+  handoverBy                    User?                                   @relation("GrnPurchaseReceiptHandoverBy", fields: [handoverById], references: [id], onDelete: SetNull)
+  handoverRevertedBy            User?                                   @relation("GrnPurchaseReceiptHandoverRevertedBy", fields: [handoverRevertedById], references: [id], onDelete: SetNull)
+  handoverReceivedBy            User?                                   @relation("GrnPurchaseReceiptHandoverReceivedBy", fields: [handoverReceivedById], references: [id], onDelete: SetNull)
+  valuationConfirmedBy          User?                                   @relation("GrnPurchaseReceiptValuationConfirmedBy", fields: [valuationConfirmedById], references: [id], onDelete: SetNull)
+  valuationConfirmRevertedBy    User?                                   @relation("GrnPurchaseReceiptValuationConfirmRevertedBy", fields: [valuationConfirmRevertedById], references: [id], onDelete: SetNull)
+  notReceivedBy                 User?                                   @relation("GrnPurchaseReceiptNotReceivedBy", fields: [notReceivedById], references: [id], onDelete: SetNull)
+  items                         GrnPurchaseReceiptItem[]
+  purchaseInvoices              GrnPurchaseInvoice[]
+  supplierStockReturnLinks      GrnSupplierStockReturnPurchaseReceipt[]
+  receivedBy                    User?                                   @relation("GrnPurchaseReceiptReceivedBy", fields: [receivedById], references: [id], onDelete: SetNull)
+  receivedRevertedBy            User?                                   @relation("GrnPurchaseReceiptReceivedRevertedBy", fields: [receivedRevertedById], references: [id], onDelete: SetNull)
+  valuedBy                      User?                                   @relation("GrnPurchaseReceiptValuedBy", fields: [valuedById], references: [id], onDelete: SetNull)
+  valuedRevertedBy              User?                                   @relation("GrnPurchaseReceiptValuedRevertedBy", fields: [valuedRevertedById], references: [id], onDelete: SetNull)
 
   @@unique([companyId, name])
   @@index([companyId, creation(sort: Desc)])
@@ -3235,15 +3239,15 @@ model GrnPurchaseReceiptItem {
 /// live ERP values, so the approval records the reviewed PR/SKU rather than a
 /// snapshot of a price or discount.
 model GrnMarginApproval {
-  id                  String   @id @default(cuid())
-  companyId           String
-  purchaseReceiptName String
-  purchaseReceiptIsBackfill Boolean @default(false)
-  itemCode            String
-  approvedAt          DateTime @default(now())
-  approvedById        String?
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @updatedAt
+  id                        String   @id @default(cuid())
+  companyId                 String
+  purchaseReceiptName       String
+  purchaseReceiptIsBackfill Boolean  @default(false)
+  itemCode                  String
+  approvedAt                DateTime @default(now())
+  approvedById              String?
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
 
   @@unique([companyId, purchaseReceiptName, purchaseReceiptIsBackfill, itemCode])
   @@index([companyId, purchaseReceiptIsBackfill, purchaseReceiptName])
@@ -3253,17 +3257,17 @@ model GrnMarginApproval {
 /// PR-level confirmation that a GRN-received receipt is cleared for payment.
 /// Intercompany receipts skip margin review but still require this approval.
 model GrnPaymentApproval {
-  id                        String   @id @default(cuid())
+  id                        String    @id @default(cuid())
   companyId                 String
   purchaseReceiptName       String
-  purchaseReceiptIsBackfill Boolean  @default(false)
+  purchaseReceiptIsBackfill Boolean   @default(false)
   approvedAt                DateTime? @default(now())
   approvedById              String?
   paidAt                    DateTime?
   paidById                  String?
   paymentEntryName          String?
-  createdAt                 DateTime @default(now())
-  updatedAt                 DateTime @updatedAt
+  createdAt                 DateTime  @default(now())
+  updatedAt                 DateTime  @updatedAt
 
   @@unique([companyId, purchaseReceiptName, purchaseReceiptIsBackfill])
   @@index([companyId, purchaseReceiptIsBackfill, purchaseReceiptName])
@@ -3271,23 +3275,23 @@ model GrnPaymentApproval {
 }
 
 model GrnSupplierStockReturn {
-  id                  String                       @id @default(cuid())
-  companyId           String
-  name                String
-  supplier            String
-  supplierName        String?
-  returnDate          DateTime?
-  docstatus           Int?
-  amendedFrom         String?
-  owner               String?
-  creation            DateTime?
-  purchaseReceiptName String?
-  deletedAt           DateTime?
-  rawPayload          Json
-  createdAt           DateTime                     @default(now())
-  updatedAt           DateTime                     @updatedAt
-  company             Company                      @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  items               GrnSupplierStockReturnItem[]
+  id                   String                                  @id @default(cuid())
+  companyId            String
+  name                 String
+  supplier             String
+  supplierName         String?
+  returnDate           DateTime?
+  docstatus            Int?
+  amendedFrom          String?
+  owner                String?
+  creation             DateTime?
+  purchaseReceiptName  String?
+  deletedAt            DateTime?
+  rawPayload           Json
+  createdAt            DateTime                                @default(now())
+  updatedAt            DateTime                                @updatedAt
+  company              Company                                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items                GrnSupplierStockReturnItem[]
   purchaseReceiptLinks GrnSupplierStockReturnPurchaseReceipt[]
 
   @@unique([companyId, name])
@@ -3306,7 +3310,7 @@ model GrnSupplierStockReturnPurchaseReceipt {
   createdAt             DateTime               @default(now())
   updatedAt             DateTime               @updatedAt
   supplierStockReturn   GrnSupplierStockReturn @relation(fields: [supplierStockReturnId], references: [id], onDelete: Cascade)
-  purchaseReceipt       GrnPurchaseReceipt    @relation(fields: [purchaseReceiptId], references: [id], onDelete: Cascade)
+  purchaseReceipt       GrnPurchaseReceipt     @relation(fields: [purchaseReceiptId], references: [id], onDelete: Cascade)
 
   @@unique([supplierStockReturnId, purchaseReceiptId])
   @@index([companyId, supplierStockReturnId])
@@ -3314,16 +3318,16 @@ model GrnSupplierStockReturnPurchaseReceipt {
 }
 
 model GrnSpecialLink {
-  id                    String                 @id @default(cuid())
-  companyId             String
-  supplierStockReturnName String
-  supplierStockReturnIsBackfill Boolean @default(false)
-  purchaseReceiptName     String
-  purchaseReceiptIsBackfill Boolean @default(false)
-  reason                String
-  createdByName         String?
-  createdAt             DateTime               @default(now())
-  updatedAt             DateTime               @updatedAt
+  id                            String   @id @default(cuid())
+  companyId                     String
+  supplierStockReturnName       String
+  supplierStockReturnIsBackfill Boolean  @default(false)
+  purchaseReceiptName           String
+  purchaseReceiptIsBackfill     Boolean  @default(false)
+  reason                        String
+  createdByName                 String?
+  createdAt                     DateTime @default(now())
+  updatedAt                     DateTime @updatedAt
 
   @@unique([companyId, supplierStockReturnName, supplierStockReturnIsBackfill, purchaseReceiptName, purchaseReceiptIsBackfill])
   @@index([companyId, supplierStockReturnName, supplierStockReturnIsBackfill])
@@ -3351,18 +3355,18 @@ model GrnSupplierStockReturnItem {
 /// returns. One Material Issue can be linked to more than one SSR, so its
 /// posted valuation is normalized and SSR links are stored separately.
 model GrnMaterialIssue {
-  id              String                 @id @default(cuid())
-  companyId       String
-  name            String
-  erpCompany      String?
-  purpose         String?
-  stockEntryType  String?
-  docstatus       Int?
-  postingDate     DateTime?
-  rawPayload      Json
-  createdAt       DateTime               @default(now())
-  updatedAt       DateTime               @updatedAt
-  items           GrnMaterialIssueItem[]
+  id                       String                                    @id @default(cuid())
+  companyId                String
+  name                     String
+  erpCompany               String?
+  purpose                  String?
+  stockEntryType           String?
+  docstatus                Int?
+  postingDate              DateTime?
+  rawPayload               Json
+  createdAt                DateTime                                  @default(now())
+  updatedAt                DateTime                                  @updatedAt
+  items                    GrnMaterialIssueItem[]
   supplierStockReturnLinks GrnSupplierStockReturnMaterialIssueLink[]
 
   @@unique([companyId, name])
@@ -3391,74 +3395,74 @@ model GrnMaterialIssueItem {
 }
 
 model GrnSupplierStockReturnMaterialIssueLink {
-  id                           String           @id @default(cuid())
-  companyId                    String
-  supplierStockReturnName      String
-  supplierStockReturnIsBackfill Boolean         @default(false)
-  materialIssueId              String
-  createdAt                    DateTime         @default(now())
-  updatedAt                    DateTime         @updatedAt
-  materialIssue                GrnMaterialIssue @relation(fields: [materialIssueId], references: [id], onDelete: Cascade)
+  id                            String           @id @default(cuid())
+  companyId                     String
+  supplierStockReturnName       String
+  supplierStockReturnIsBackfill Boolean          @default(false)
+  materialIssueId               String
+  createdAt                     DateTime         @default(now())
+  updatedAt                     DateTime         @updatedAt
+  materialIssue                 GrnMaterialIssue @relation(fields: [materialIssueId], references: [id], onDelete: Cascade)
 
   @@unique([companyId, supplierStockReturnName, supplierStockReturnIsBackfill])
   @@index([companyId, materialIssueId])
 }
 
 model GrnBackfillPurchaseReceipt {
-  id                String                           @id @default(cuid())
-  companyId         String
-  companyLocationId String?
-  name              String
-  supplier          String
-  supplierName      String?
-  postingDate       DateTime?
-  postingTime       String?
-  docstatus         Int?
-  status            String?
-  amendedFrom       String?
-  owner             String?
-  creation          DateTime?
-  handoverAt              DateTime?
-  handoverById            String?
-  handoverRevertedAt      DateTime?
-  handoverRevertedById    String?
-  handoverReceivedAt      DateTime?
-  handoverReceivedById    String?
-  valuationConfirmedAt    DateTime?
-  valuationConfirmedById  String?
-  valuationConfirmRevertedAt   DateTime?
-  valuationConfirmRevertedById String?
-  requiresValuationConfirmation Boolean @default(false)
-  notReceivedAt           DateTime?
-  notReceivedById         String?
-  valuedAt                DateTime?
-  valuedById              String?
-  valuedRevertedAt        DateTime?
-  valuedRevertedById      String?
-  valuationRejectedAt     DateTime?
-  valuationRejectedById   String?
-  receivedAt              DateTime?
-  receivedById            String?
-  receivedRevertedAt      DateTime?
-  receivedRevertedById    String?
-  deletedAt         DateTime?
-  rawPayload        Json
-  createdAt         DateTime                         @default(now())
-  updatedAt         DateTime                         @updatedAt
-  company           Company                          @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  companyLocation   CompanyLocation?                 @relation(fields: [companyLocationId], references: [id], onDelete: SetNull)
-  handoverBy              User?                    @relation("GrnBackfillPurchaseReceiptHandoverBy", fields: [handoverById], references: [id], onDelete: SetNull)
-  handoverRevertedBy      User?                    @relation("GrnBackfillPurchaseReceiptHandoverRevertedBy", fields: [handoverRevertedById], references: [id], onDelete: SetNull)
-  handoverReceivedBy      User?                    @relation("GrnBackfillPurchaseReceiptHandoverReceivedBy", fields: [handoverReceivedById], references: [id], onDelete: SetNull)
-  valuationConfirmedBy    User?                    @relation("GrnBackfillPurchaseReceiptValuationConfirmedBy", fields: [valuationConfirmedById], references: [id], onDelete: SetNull)
-  valuationConfirmRevertedBy User?                 @relation("GrnBackfillPurchaseReceiptValuationConfirmRevertedBy", fields: [valuationConfirmRevertedById], references: [id], onDelete: SetNull)
-  notReceivedBy           User?                    @relation("GrnBackfillPurchaseReceiptNotReceivedBy", fields: [notReceivedById], references: [id], onDelete: SetNull)
-  valuedBy                User?                    @relation("GrnBackfillPurchaseReceiptValuedBy", fields: [valuedById], references: [id], onDelete: SetNull)
-  valuedRevertedBy        User?                    @relation("GrnBackfillPurchaseReceiptValuedRevertedBy", fields: [valuedRevertedById], references: [id], onDelete: SetNull)
-  receivedBy              User?                    @relation("GrnBackfillPurchaseReceiptReceivedBy", fields: [receivedById], references: [id], onDelete: SetNull)
-  receivedRevertedBy      User?                    @relation("GrnBackfillPurchaseReceiptReceivedRevertedBy", fields: [receivedRevertedById], references: [id], onDelete: SetNull)
-  items             GrnBackfillPurchaseReceiptItem[]
-  supplierStockReturnLinks GrnBackfillSupplierStockReturnPurchaseReceipt[]
+  id                            String                                          @id @default(cuid())
+  companyId                     String
+  companyLocationId             String?
+  name                          String
+  supplier                      String
+  supplierName                  String?
+  postingDate                   DateTime?
+  postingTime                   String?
+  docstatus                     Int?
+  status                        String?
+  amendedFrom                   String?
+  owner                         String?
+  creation                      DateTime?
+  handoverAt                    DateTime?
+  handoverById                  String?
+  handoverRevertedAt            DateTime?
+  handoverRevertedById          String?
+  handoverReceivedAt            DateTime?
+  handoverReceivedById          String?
+  valuationConfirmedAt          DateTime?
+  valuationConfirmedById        String?
+  valuationConfirmRevertedAt    DateTime?
+  valuationConfirmRevertedById  String?
+  requiresValuationConfirmation Boolean                                         @default(false)
+  notReceivedAt                 DateTime?
+  notReceivedById               String?
+  valuedAt                      DateTime?
+  valuedById                    String?
+  valuedRevertedAt              DateTime?
+  valuedRevertedById            String?
+  valuationRejectedAt           DateTime?
+  valuationRejectedById         String?
+  receivedAt                    DateTime?
+  receivedById                  String?
+  receivedRevertedAt            DateTime?
+  receivedRevertedById          String?
+  deletedAt                     DateTime?
+  rawPayload                    Json
+  createdAt                     DateTime                                        @default(now())
+  updatedAt                     DateTime                                        @updatedAt
+  company                       Company                                         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  companyLocation               CompanyLocation?                                @relation(fields: [companyLocationId], references: [id], onDelete: SetNull)
+  handoverBy                    User?                                           @relation("GrnBackfillPurchaseReceiptHandoverBy", fields: [handoverById], references: [id], onDelete: SetNull)
+  handoverRevertedBy            User?                                           @relation("GrnBackfillPurchaseReceiptHandoverRevertedBy", fields: [handoverRevertedById], references: [id], onDelete: SetNull)
+  handoverReceivedBy            User?                                           @relation("GrnBackfillPurchaseReceiptHandoverReceivedBy", fields: [handoverReceivedById], references: [id], onDelete: SetNull)
+  valuationConfirmedBy          User?                                           @relation("GrnBackfillPurchaseReceiptValuationConfirmedBy", fields: [valuationConfirmedById], references: [id], onDelete: SetNull)
+  valuationConfirmRevertedBy    User?                                           @relation("GrnBackfillPurchaseReceiptValuationConfirmRevertedBy", fields: [valuationConfirmRevertedById], references: [id], onDelete: SetNull)
+  notReceivedBy                 User?                                           @relation("GrnBackfillPurchaseReceiptNotReceivedBy", fields: [notReceivedById], references: [id], onDelete: SetNull)
+  valuedBy                      User?                                           @relation("GrnBackfillPurchaseReceiptValuedBy", fields: [valuedById], references: [id], onDelete: SetNull)
+  valuedRevertedBy              User?                                           @relation("GrnBackfillPurchaseReceiptValuedRevertedBy", fields: [valuedRevertedById], references: [id], onDelete: SetNull)
+  receivedBy                    User?                                           @relation("GrnBackfillPurchaseReceiptReceivedBy", fields: [receivedById], references: [id], onDelete: SetNull)
+  receivedRevertedBy            User?                                           @relation("GrnBackfillPurchaseReceiptReceivedRevertedBy", fields: [receivedRevertedById], references: [id], onDelete: SetNull)
+  items                         GrnBackfillPurchaseReceiptItem[]
+  supplierStockReturnLinks      GrnBackfillSupplierStockReturnPurchaseReceipt[]
 
   @@unique([companyId, name])
   @@index([companyId, creation(sort: Desc)])
@@ -3497,23 +3501,23 @@ model GrnBackfillPurchaseReceiptItem {
 }
 
 model GrnBackfillSupplierStockReturn {
-  id                  String                               @id @default(cuid())
-  companyId           String
-  name                String
-  supplier            String
-  supplierName        String?
-  returnDate          DateTime?
-  docstatus           Int?
-  amendedFrom         String?
-  owner               String?
-  creation            DateTime?
-  purchaseReceiptName String?
-  deletedAt           DateTime?
-  rawPayload          Json
-  createdAt           DateTime                             @default(now())
-  updatedAt           DateTime                             @updatedAt
-  company             Company                              @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  items               GrnBackfillSupplierStockReturnItem[]
+  id                   String                                          @id @default(cuid())
+  companyId            String
+  name                 String
+  supplier             String
+  supplierName         String?
+  returnDate           DateTime?
+  docstatus            Int?
+  amendedFrom          String?
+  owner                String?
+  creation             DateTime?
+  purchaseReceiptName  String?
+  deletedAt            DateTime?
+  rawPayload           Json
+  createdAt            DateTime                                        @default(now())
+  updatedAt            DateTime                                        @updatedAt
+  company              Company                                         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  items                GrnBackfillSupplierStockReturnItem[]
   purchaseReceiptLinks GrnBackfillSupplierStockReturnPurchaseReceipt[]
 
   @@unique([companyId, name])
@@ -3525,14 +3529,14 @@ model GrnBackfillSupplierStockReturn {
 }
 
 model GrnBackfillSupplierStockReturnPurchaseReceipt {
-  id                    String                          @id @default(cuid())
+  id                    String                         @id @default(cuid())
   companyId             String
   supplierStockReturnId String
   purchaseReceiptId     String
-  createdAt             DateTime                        @default(now())
-  updatedAt             DateTime                        @updatedAt
-  supplierStockReturn   GrnBackfillSupplierStockReturn  @relation(fields: [supplierStockReturnId], references: [id], onDelete: Cascade)
-  purchaseReceipt       GrnBackfillPurchaseReceipt      @relation(fields: [purchaseReceiptId], references: [id], onDelete: Cascade)
+  createdAt             DateTime                       @default(now())
+  updatedAt             DateTime                       @updatedAt
+  supplierStockReturn   GrnBackfillSupplierStockReturn @relation(fields: [supplierStockReturnId], references: [id], onDelete: Cascade)
+  purchaseReceipt       GrnBackfillPurchaseReceipt     @relation(fields: [purchaseReceiptId], references: [id], onDelete: Cascade)
 
   @@unique([supplierStockReturnId, purchaseReceiptId])
   @@index([companyId, supplierStockReturnId])
@@ -3573,7 +3577,7 @@ model GrnBackfillPurchaseInvoice {
   creation                DateTime?
   purchaseReceiptName     String?
   supplierStockReturnName String?
-  deletedAt              DateTime?
+  deletedAt               DateTime?
   rawPayload              Json
   createdAt               DateTime                         @default(now())
   updatedAt               DateTime                         @updatedAt
@@ -3642,7 +3646,7 @@ model GrnPurchaseInvoice {
   creation                DateTime?
   purchaseReceiptName     String?
   supplierStockReturnName String?
-  deletedAt              DateTime?
+  deletedAt               DateTime?
   rawPayload              Json
   createdAt               DateTime                 @default(now())
   updatedAt               DateTime                 @updatedAt
@@ -3720,26 +3724,26 @@ model GrnStorageFolder {
 }
 
 model GrnStorageFile {
-  id                    String           @id @default(cuid())
-  folderId              String
-  originalName          String
-  displayName           String
-  normalizedName        String
-  extension             String
-  mimeType              String
-  sizeBytes             BigInt
-  cloudinaryUrl         String
-  cloudinaryPublicId    String           @unique
-  cloudinaryAssetId     String?          @unique
+  id                     String           @id @default(cuid())
+  folderId               String
+  originalName           String
+  displayName            String
+  normalizedName         String
+  extension              String
+  mimeType               String
+  sizeBytes              BigInt
+  cloudinaryUrl          String
+  cloudinaryPublicId     String           @unique
+  cloudinaryAssetId      String?          @unique
   cloudinaryResourceType String
   cloudinaryDeliveryType String           @default("authenticated")
-  cloudinaryVersion     String?
-  uploadedById          String
-  updatedById           String?
-  status                String           @default("ACTIVE")
-  createdAt             DateTime         @default(now())
-  updatedAt             DateTime         @updatedAt
-  folder                GrnStorageFolder @relation(fields: [folderId], references: [id], onDelete: Restrict)
+  cloudinaryVersion      String?
+  uploadedById           String
+  updatedById            String?
+  status                 String           @default("ACTIVE")
+  createdAt              DateTime         @default(now())
+  updatedAt              DateTime         @updatedAt
+  folder                 GrnStorageFolder @relation(fields: [folderId], references: [id], onDelete: Restrict)
 
   @@index([folderId, status])
   @@index([folderId, normalizedName])
@@ -3747,18 +3751,18 @@ model GrnStorageFile {
 }
 
 model GrnStorageCleanupRun {
-  id                String    @id @default(cuid())
+  id                String          @id @default(cuid())
   companyId         String
   retentionMonth    DateTime
   scheduledDeleteAt DateTime
   startedAt         DateTime?
   completedAt       DateTime?
-  foldersDeleted    Int       @default(0)
-  filesDeleted      Int       @default(0)
-  bytesRemoved      BigInt    @default(0)
-  failedDeletions   Int       @default(0)
-  retryCount        Int       @default(0)
-  status            String    @default("PENDING")
+  foldersDeleted    Int             @default(0)
+  filesDeleted      Int             @default(0)
+  bytesRemoved      BigInt          @default(0)
+  failedDeletions   Int             @default(0)
+  retryCount        Int             @default(0)
+  status            String          @default("PENDING")
   errorSummary      String?
   company           CompanyLocation @relation(fields: [companyId], references: [id], onDelete: Restrict)
 
@@ -3768,13 +3772,13 @@ model GrnStorageCleanupRun {
 }
 
 model GrnStorageOrphanAsset {
-  id             String   @id @default(cuid())
-  cloudinaryUrl  String   @unique
-  reason         String
-  attemptCount   Int      @default(0)
-  lastError      String?
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @updatedAt
+  id            String   @id @default(cuid())
+  cloudinaryUrl String   @unique
+  reason        String
+  attemptCount  Int      @default(0)
+  lastError     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
   @@map("grn_storage_orphan_assets")
 }
@@ -3901,19 +3905,19 @@ model ShopItemRequest {
 /// Saved Sales Budget for one month, frozen when saved (like the report snapshots): every
 /// merchant / shop line + the user edits as JSON. Download builds the Excel from it.
 model SalesBudgetSnapshot {
-  id            String   @id @default(cuid())
+  id            String                  @id @default(cuid())
   companyId     String
   /// Budget month, YYYY-MM (saved during the month before).
   targetMonth   String
   /// { sections: the Export sheets' lines, edits: the edited Budgeted Qty cells }.
   snapshot      Json
-  lastUpdatedAt DateTime @default(now())
+  lastUpdatedAt DateTime                @default(now())
   lastSavedById String?
-  createdAt     DateTime @default(now())
+  createdAt     DateTime                @default(now())
   /// The sales history CSV frozen with this budget (set on each save; null = not stored yet).
   historyFileId String?
-  company       Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  lastSavedBy   User?    @relation("SalesBudgetSnapshotSavedBy", fields: [lastSavedById], references: [id], onDelete: SetNull)
+  company       Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  lastSavedBy   User?                   @relation("SalesBudgetSnapshotSavedBy", fields: [lastSavedById], references: [id], onDelete: SetNull)
   historyFile   SalesBudgetHistoryFile? @relation(fields: [historyFileId], references: [id], onDelete: SetNull)
 
   @@unique([companyId, targetMonth])
@@ -4028,7 +4032,7 @@ model StockHealthSkuSnapshot {
 
 /// One row per Monday Stock Health summary mail (two mails: weekly + rop) — stops a second send.
 model StockHealthSummaryMail {
-  id         String   @id @default(cuid())
+  id         String                          @id @default(cuid())
   companyId  String
   /// Monday, YYYY-MM-DD (Asia/Colombo).
   mailDate   String
@@ -4039,9 +4043,9 @@ model StockHealthSummaryMail {
   /// Comma-separated recipients the mail went to.
   recipients String
   error      String?
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  createdAt  DateTime                        @default(now())
+  updatedAt  DateTime                        @updatedAt
+  company    Company                         @relation(fields: [companyId], references: [id], onDelete: Cascade)
   attempts   StockHealthSummaryMailAttempt[]
 
   @@unique([companyId, mailDate, part])
@@ -4540,10 +4544,10 @@ model StockRequest {
   lastActionBy User?   @relation("StockRequestLastActionBy", fields: [lastActionById], references: [id], onDelete: SetNull)
   createdBy    User?   @relation("StockRequestCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
+  @@unique([companyId, externalRef])
   @@index([companyId, status, createdAt(sort: Desc)])
   @@index([companyId, shopifyVariantId, customerPhone])
   @@index([shopifyInventoryItemId, restockEmailSentAt])
-  @@unique([companyId, externalRef])
   @@index([shopifyStoreHandle, sku])
   @@index([companyId, source, createdById, createdAt(sort: Desc)])
   @@index([source, awaitingStock, restockedAt])
@@ -4552,20 +4556,20 @@ model StockRequest {
 /// A batch of gift voucher codes sharing a prefix and validity window. Used only to identify
 /// codes and block reuse; the discount itself is applied elsewhere.
 model GiftVoucherGroup {
-  id               String            @id @default(cuid())
-  companyId        String
+  id          String            @id @default(cuid())
+  companyId   String
   /// Permanent number from GiftVoucherCounter (141, 142, …); never reused. Part of generated codes.
-  groupNumber      Int
-  name             String
-  codePrefix       String
-  quantity         Int
-  startDate        DateTime          @db.Date
-  endDate          DateTime          @db.Date
-  createdById      String?
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  company          Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
-  codes            GiftVoucherCode[]
+  groupNumber Int
+  name        String
+  codePrefix  String
+  quantity    Int
+  startDate   DateTime          @db.Date
+  endDate     DateTime          @db.Date
+  createdById String?
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+  company     Company           @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  codes       GiftVoucherCode[]
 
   @@unique([companyId, name])
   @@unique([companyId, groupNumber])
@@ -4651,48 +4655,77 @@ enum DiscontinuedItemStage {
 /// Shopify drafting, verification and (optionally) reactivation. "*By" fields hold the user's
 /// display name, like ItemCreation.
 model DiscontinuedItem {
-  id               String                        @id @default(cuid())
-  sku              String                        @unique
-  productTitle     String?
-  priorityStatus   String?
-  maxSaleQty       Int?
-  impressions      Int?
-  clicks           Int?
-  ctr              Decimal?                      @db.Decimal(7, 4)
-  avgPosition      Decimal?                      @db.Decimal(8, 2)
-  presentIn        DiscontinuedItemPresence?
-  erp1DisabledDate DateTime?
-  erp1DisabledBy   String?
-  erp2DisabledDate DateTime?
-  erp2DisabledBy   String?
+  id                       String                        @id @default(cuid())
+  /// A line is SKU + cycle: each time a disabled SKU goes out of stock again it gets a new cycle
+  /// (a new line); older lines are history only and never altered.
+  sku                      String
+  /// 1, 2, …; existing lines are cycle 1.
+  cycleNumber              Int                           @default(1)
+  /// The SKU's newest cycle: the only line shown / counted / acted on as an active item. Set to
+  /// false on the older line in the same transaction that creates the next cycle.
+  isLatestCycle            Boolean                       @default(true)
+  productTitle             String?
+  priorityStatus           String?
+  maxSaleQty               Int?
+  impressions              Int?
+  clicks                   Int?
+  ctr                      Decimal?                      @db.Decimal(7, 4)
+  avgPosition              Decimal?                      @db.Decimal(8, 2)
+  presentIn                DiscontinuedItemPresence?
+  erp1DisabledDate         DateTime?
+  erp1DisabledBy           String?
+  erp2DisabledDate         DateTime?
+  erp2DisabledBy           String?
   /// The ERP 1 / ERP 2 click ran in test mode (dry run): nothing was changed in that ERP.
-  erp1DryRun       Boolean                       @default(false)
-  erp2DryRun       Boolean                       @default(false)
-  stage            DiscontinuedItemStage         @default(AWAITING_APPROVAL)
+  erp1DryRun               Boolean                       @default(false)
+  erp2DryRun               Boolean                       @default(false)
+  stage                    DiscontinuedItemStage         @default(AWAITING_APPROVAL)
   /// When every applicable ERP was disabled.
-  approvedDate     DateTime?
+  approvedDate             DateTime?
   /// When the SEO "approved for drafting" notification counted this item (sent once per item).
-  seoNotifiedAt    DateTime?
+  seoNotifiedAt            DateTime?
   /// When Shopify was read (once, after approval) to see if the product was already Draft. Draft
   /// → completed by the system ("Already drafted in Shopify"); null = not checked yet (retried).
-  alreadyDraftCheckedAt DateTime?
-  disableReason    String?
-  redirectionLink  String?
-  draftClickedDate DateTime?
-  draftClickedBy   String?
-  verification     DiscontinuedItemVerification?
+  alreadyDraftCheckedAt    DateTime?
+  disableReason            String?
+  redirectionLink          String?
+  draftClickedDate         DateTime?
+  draftClickedBy           String?
+  verification             DiscontinuedItemVerification?
   /// When `verification` was set (the Shopify check of the latest Draft click).
-  verifiedAt       DateTime?
+  verifiedAt               DateTime?
   /// The weekly "active again" mail included this item (set only after the mail was sent).
-  activeAgainNotifiedAt DateTime?
-  doneDate         DateTime?
-  madeActiveAgain  Boolean                       @default(false)
-  activeDate       DateTime?
-  createdAt        DateTime                      @default(now())
-  updatedAt        DateTime                      @updatedAt
+  activeAgainNotifiedAt    DateTime?
+  /// The weekly active-again mail reported this line's "enabled again in ERP" closing (Phase B), once.
+  erpActiveAgainNotifiedAt DateTime?
+  doneDate                 DateTime?
+  madeActiveAgain          Boolean                       @default(false)
+  activeDate               DateTime?
+  /// When the SKU's total stock went to 0 for this cycle.
+  stockoutDate             DateTime?
+  /// The line may appear in Purchasing Approval from this date (Phase C).
+  holdUntil                DateTime?
+  /// Held back from Purchasing Approval (Phase C); null = never set.
+  onHold                   Boolean?
+  /// When / how much stock came in after disabling.
+  stockArrivedDate         DateTime?
+  stockArrivedQty          Decimal?                      @db.Decimal(14, 3)
+  /// ROP at disable time and after stock arrived (saved only if it changed).
+  ropBefore                Decimal?                      @db.Decimal(14, 3)
+  ropAfter                 Decimal?                      @db.Decimal(14, 3)
+  /// Why the cycle was closed, e.g. "Stock has arrived".
+  closedReason             String?
+  /// When the item was found enabled again in ERP 1 / ERP 2.
+  erp1EnabledAgainDate     DateTime?
+  erp2EnabledAgainDate     DateTime?
+  createdAt                DateTime                      @default(now())
+  updatedAt                DateTime                      @updatedAt
 
-  draftAttempts    DiscontinuedItemDraftAttempt[]
+  draftAttempts DiscontinuedItemDraftAttempt[]
+  holdEvents    DiscontinuedItemHoldEvent[]
 
+  @@unique([sku, cycleNumber])
+  @@index([isLatestCycle, stage])
   @@index([stage])
   @@index([presentIn])
   @@index([doneDate])
@@ -4712,6 +4745,24 @@ enum DiscontinuedDraftCheckResult {
 }
 
 /// Every Draft click on a Discontinued Item and its Shopify check — earlier attempts are kept.
+/// Hold history of a Discontinued Items line (Phase C): hold started / cancelled / ended / restarted,
+/// with the values before and after. Rows are only ever added.
+model DiscontinuedItemHoldEvent {
+  id        String           @id @default(cuid())
+  itemId    String
+  /// When the event happened (the nightly run).
+  at        DateTime
+  /// HOLD_STARTED | HOLD_CANCELLED | HOLD_ENDED | HOLD_RESTARTED
+  event     String
+  oldValue  String?
+  newValue  String?
+  note      String?
+  createdAt DateTime         @default(now())
+  item      DiscontinuedItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId, at])
+}
+
 model DiscontinuedItemDraftAttempt {
   id                    String                       @id @default(cuid())
   itemId                String
@@ -4749,23 +4800,23 @@ model DiscontinuedItemReminderState {
 /// used). Metrics are merged per product handle: { handle: [clicks, impressions, Σ(impressions ×
 /// position)] }.
 model DiscontinuedSearchConsoleReport {
-  id           String   @id @default(cuid())
-  fileName     String
+  id            String    @id @default(cuid())
+  fileName      String
   /// The file's own "created" date (workbook properties); must be today (Sri Lanka) to upload.
   fileCreatedAt DateTime?
-  uploadedBy   String
-  uploadedAt   DateTime @default(now())
+  uploadedBy    String
+  uploadedAt    DateTime  @default(now())
   /// Rows on the Pages sheet / product-page rows used / rows skipped (not a product page, bad numbers).
-  pagesRead    Int
-  productRows  Int
-  skippedRows  Int
+  pagesRead     Int
+  productRows   Int
+  skippedRows   Int
   /// Distinct product handles in the file.
-  handleCount  Int
+  handleCount   Int
   /// The Filters sheet as read ({ "Search type": "...", ... }).
-  filters      Json
+  filters       Json
   /// Messages shown with the report (e.g. a filter that differs from the expected one).
-  warnings     Json
-  metrics      Json
+  warnings      Json
+  metrics       Json
 
   @@index([uploadedAt])
 }

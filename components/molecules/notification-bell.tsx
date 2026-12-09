@@ -36,6 +36,9 @@ function notificationHref(item: NotificationItem) {
       ? "/dashboard/email-logs?tab=call-follow-up"
       : "/dashboard/settings/email-templates";
   }
+  if (item.type === "discontinued_stock_check_failed" || item.type === "discontinued_stock_check_dry_run") {
+    return "/dashboard/discontinued-items/item-drafting";
+  }
   if (item.type === "discontinued_active_again_mail_failed") {
     return "/dashboard/settings/email-templates";
   }

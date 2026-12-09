@@ -8,7 +8,10 @@ const { db, sendStockHealthSummaryEmail, template } = vi.hoisted(() => ({
   db: {
     rows: [] as Array<{ id: string; companyId: string; part: string; mailDate: string; status: string; recipients: string; error: string | null; createdAt: Date; updatedAt: Date }>,
     attempts: [] as Array<{ mailId: string; status: string; source: string; error: string | null; createdAt: Date }>,
-    pending: [{ id: "i1" }, { id: "i2" }],
+    pending: [
+      { id: "i1", madeActiveAgain: true, activeAgainNotifiedAt: null },
+      { id: "i2", madeActiveAgain: true, activeAgainNotifiedAt: null },
+    ],
   },
 }));
 
@@ -42,6 +45,8 @@ vi.mock("@/lib/prisma", () => {
       },
       companyLocation: { findFirst: vi.fn(async () => null) },
       emailTemplate: { findUnique: vi.fn(async () => template.value) },
+      discontinuedItemSetting: { findUnique: vi.fn(async () => null), upsert: vi.fn(async () => ({})) },
+      $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
       discontinuedItem: {
         findMany: vi.fn(async ({ where }: { where?: { id?: unknown } } = {}) => (where?.id ? [] : db.pending)),
         updateMany: vi.fn(async () => {
@@ -83,7 +88,10 @@ vi.mock("@/lib/prisma", () => {
 beforeEach(() => {
   db.rows = [];
   db.attempts = [];
-  db.pending = [{ id: "i1" }, { id: "i2" }];
+  db.pending = [
+    { id: "i1", madeActiveAgain: true, activeAgainNotifiedAt: null },
+    { id: "i2", madeActiveAgain: true, activeAgainNotifiedAt: null },
+  ];
   sendStockHealthSummaryEmail.mockClear();
   template.value = { ...template.value, recipients: "a@x.lk" };
 });

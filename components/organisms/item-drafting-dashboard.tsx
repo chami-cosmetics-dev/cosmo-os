@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Loader2, RefreshCw, UserX } from "lucide-react";
+import { Ban, Check, Loader2, RefreshCw, UserX } from "lucide-react";
 
 import {
   BLANK_FILTER_VALUE,
@@ -30,11 +30,15 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import {
+  ERP_STATUS_LABELS,
+  erpStatusTooltip,
   isGuestCreated,
+  type ErpCycleHistory,
+  type ErpStatus,
   type ItemDraftingDashboardData,
   type ItemDraftingDashboardRow,
 } from "@/lib/discontinued-items/dashboard";
-import { formatAppIsoDateTime } from "@/lib/format-datetime";
+import { formatAppDateTimeShort, formatAppIsoDateTime } from "@/lib/format-datetime";
 import { cn } from "@/lib/utils";
 
 /**
@@ -51,14 +55,15 @@ const COLUMN_WIDTHS: (string | null)[] = [
   "66px", // Max sale qty
   "110px", // Present in → ERP 1 / Website
   "110px", // Present in → ERP 2
+  "80px", // Times disabled
 ];
 
 const COLUMNS = COLUMN_WIDTHS.length;
 
 /** Columns with an Excel-style filter. */
-const COLUMN_KEYS = ["sku", "item", "created", "stock", "rop", "maxSale", "erp1", "erp2"] as const;
+const COLUMN_KEYS = ["sku", "item", "created", "stock", "rop", "maxSale", "erp1", "erp2", "timesDisabled"] as const;
 type ColumnKey = (typeof COLUMN_KEYS)[number];
-const NUMERIC_COLUMNS = new Set<ColumnKey>(["stock", "rop", "maxSale"]);
+const NUMERIC_COLUMNS = new Set<ColumnKey>(["stock", "rop", "maxSale", "timesDisabled"]);
 
 /** The value a column filter lists / matches for a row (what the cell shows, as text). */
 function columnValueOf(row: ItemDraftingDashboardRow, key: ColumnKey): string {
@@ -80,15 +85,24 @@ function columnValueOf(row: ItemDraftingDashboardRow, key: ColumnKey): string {
     case "maxSale":
       return num(row.maxSaleQty);
     case "erp1":
-      return row.inErp1 ? "Present" : "Not in ERP";
+      return ERP_STATUS_LABELS[row.erp1Status];
     case "erp2":
-      return row.inErp2 ? "Present" : "Not in ERP";
+      return ERP_STATUS_LABELS[row.erp2Status];
+    case "timesDisabled":
+      return String(row.timesDisabled);
   }
 }
 
 /** Number sort for the numeric columns (blank first when ascending). */
 function numericOf(row: ItemDraftingDashboardRow, key: ColumnKey): number {
-  const value = key === "stock" ? row.currentStock : key === "rop" ? row.rop : row.maxSaleQty;
+  const value =
+    key === "stock"
+      ? row.currentStock
+      : key === "rop"
+        ? row.rop
+        : key === "timesDisabled"
+          ? row.timesDisabled
+          : row.maxSaleQty;
   return value ?? Number.NEGATIVE_INFINITY;
 }
 
@@ -105,15 +119,27 @@ function GuestDate({ date }: { date: string }) {
   );
 }
 
-/** Whether the SKU is on that ERP's Item list: a green ✓, or "Not in ERP" in grey. */
-function ErpPresenceCell({ inErp }: { inErp: boolean }) {
-  if (!inErp) {
+/**
+ * The item in that ERP now (from the page's ERP read): green ✓ enabled, red ⊘ disabled, or
+ * "Not in ERP" in grey. Hover: the latest cycle's disabled / enabled-again date.
+ */
+function ErpPresenceCell({ status, history }: { status: ErpStatus; history: ErpCycleHistory }) {
+  if (status === "absent") {
     return <span className="text-xs text-muted-foreground">Not in ERP</span>;
   }
+  const tooltip = erpStatusTooltip(status, history, (iso) => formatAppDateTimeShort(iso));
+  if (status === "disabled") {
+    return (
+      <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-600 dark:text-red-400" title={tooltip}>
+        <Ban className="h-3.5 w-3.5" aria-hidden />
+        disabled
+      </span>
+    );
+  }
   return (
-    <span className="inline-flex text-emerald-600 dark:text-emerald-400" title="Present">
+    <span className="inline-flex text-emerald-600 dark:text-emerald-400" title={tooltip}>
       <Check className="h-3.5 w-3.5" aria-hidden />
-      <span className="sr-only">Present</span>
+      <span className="sr-only">Enabled</span>
     </span>
   );
 }
@@ -238,7 +264,7 @@ export function ItemDraftingDashboard({
   return (
     <div className="space-y-4">
       {data?.summary && (
-        <ItemDraftingDashboardCharts summary={data.summary} onOpen={(target) => onOpen?.(target)} />
+        <ItemDraftingDashboardCharts summary={data.summary} held={data.held} onOpen={(target) => onOpen?.(target)} />
       )}
     <Card>
       <CardHeader className="space-y-3">
@@ -265,6 +291,19 @@ export function ItemDraftingDashboard({
             </Button>
           </div>
         </div>
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+          <span className="font-semibold">Present in:</span>
+          <span className="inline-flex items-center gap-1">
+            <Check className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" aria-hidden />
+            enabled in the ERP
+          </span>
+          <span className="inline-flex items-center gap-1">
+            <Ban className="h-3.5 w-3.5 text-red-600 dark:text-red-400" aria-hidden />
+            <span className="font-semibold text-red-600 dark:text-red-400">disabled</span> in the ERP
+          </span>
+          <span>“Not in ERP”: not on that ERP&apos;s item list.</span>
+          <span>Hover a mark for the disabled / enabled-again date.</span>
+        </p>
         <p className="text-xs text-muted-foreground">
           Read-only. Variant SKUs with Product Priority “Discontinue” and 0 stock (the Purchasing
           Approval list).
@@ -341,6 +380,9 @@ export function ItemDraftingDashboard({
                   {headerWithFilter("maxSale", "Max sale qty", "Max sale qty")}
                 </TableHead>
                 <TableHead colSpan={2} className={HEAD_CLASS}>Present in</TableHead>
+                <TableHead rowSpan={2} className={HEAD_CLASS}>
+                  {headerWithFilter("timesDisabled", "Times disabled", "Times disabled")}
+                </TableHead>
               </TableRow>
               <TableRow>
                 <TableHead className={HEAD_CLASS}>
@@ -399,11 +441,12 @@ export function ItemDraftingDashboard({
                     <TableCell className="text-center tabular-nums">{formatNumber(row.rop)}</TableCell>
                     <TableCell className="text-center tabular-nums">{formatNumber(row.maxSaleQty)}</TableCell>
                     <TableCell className="text-center">
-                      <ErpPresenceCell inErp={row.inErp1} />
+                      <ErpPresenceCell status={row.erp1Status} history={row.erp1History} />
                     </TableCell>
                     <TableCell className="text-center">
-                      <ErpPresenceCell inErp={row.inErp2} />
+                      <ErpPresenceCell status={row.erp2Status} history={row.erp2History} />
                     </TableCell>
+                    <TableCell className="text-center tabular-nums">{row.timesDisabled}</TableCell>
                   </TableRow>
                 ))
               )}
