@@ -2294,10 +2294,10 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
     () =>
       data.supplierStockReturns.filter(
         (row) =>
-          row.docstatus === 1 &&
-          Boolean(row.purchaseReceiptName) &&
-          (row.matchRecommendation?.percentage ?? 0) >= 100 &&
-          (!permissions.canMatchSsr || Boolean(intercompanySupplierRuleForSupplier(row.supplier, row.supplierName))) &&
+          ((row.docstatus === 2 && (Boolean(row.purchaseReceiptName) || row.purchaseReceiptNames.length > 0)) ||
+            (row.docstatus === 1 && Boolean(row.purchaseReceiptName) &&
+              (row.matchRecommendation?.percentage ?? 0) >= 100 &&
+              (!permissions.canMatchSsr || Boolean(intercompanySupplierRuleForSupplier(row.supplier, row.supplierName))))) &&
           ssrMatchesSearch(row),
       ),
     [data.supplierStockReturns, intercompanySupplierRuleForSupplier, permissions.canMatchSsr, ssrMatchesSearch],
@@ -3761,7 +3761,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                     const isCleanMatch = matchedPercentage >= 100;
                     return (
                       <TableRow key={`matched:${rowKey}`} className="cursor-pointer" onClick={() => setSelectedSsr(row)}>
-                        <TableCell className="font-medium">{row.name}</TableCell>
+                        <TableCell className="font-medium">{row.name}{row.docstatus === 2 && <div className="mt-1"><CancelledBadge /></div>}</TableCell>
                         <TableCell>
                           <div>{row.supplier}</div>
                           {row.supplierName && (
@@ -3824,11 +3824,11 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                           ) : (
                             <span className="text-xs text-muted-foreground">-</span>
                           )}
-                          {row.purchaseReceiptName && (
+                          {(row.purchaseReceiptName || row.purchaseReceiptNames.length > 0) && (
                             <Button
                               size="sm"
                               variant="outline"
-                              disabled={row.docstatus === 2 || !permissions.canMatchSsr || busyKey === `unlink:${rowKey}`}
+                              disabled={!permissions.canMatchSsr || busyKey === `unlink:${rowKey}`}
                               onClick={(event) => {
                                 event.stopPropagation();
                                 unlinkSsr(row);
