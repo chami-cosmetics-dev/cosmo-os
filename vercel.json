@@ -6,6 +6,10 @@
       "schedule": "30 22 * * *"
     },
     {
+      "path": "/api/cron/report-snapshot?kind=invoice-90",
+      "schedule": "0 23 * * *"
+    },
+    {
       "path": "/api/cron/inventory-ageing-email",
       "schedule": "30 18 * * *"
     },

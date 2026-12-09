@@ -192,7 +192,12 @@ export function DumpReportsPanel({ historicalYears, permissionKeys, recentLogs =
             <ReportRow
               title="Web-site Invoice Detail (Invoice Wise) [Last 90 Days]"
               subtitle="Invoice-wise website and manual order export for the last 90 days."
-              actions={allowedActions([{ href: "/api/admin/reports/orders?report=invoice&range=last-90", label: "Dump 2", permission: REPORT_DUMP_PERMISSIONS.invoice90, tone: "sky" }])}
+              actions={allowedActions([
+                ...(savedReports
+                  ? [{ href: "/api/admin/reports/orders?report=invoice&range=last-90&source=saved", label: "Fast download", permission: REPORT_DUMP_PERMISSIONS.invoice90, tone: "emerald" as const }]
+                  : []),
+                { href: "/api/admin/reports/orders?report=invoice&range=last-90", label: savedReports ? "Full live download" : "Dump 2", permission: REPORT_DUMP_PERMISSIONS.invoice90, tone: "sky" },
+              ])}
             />
             <ReportRow
               title="Web-site Invoice Item Detail (Invoice/Item Wise) [Last 90 Days]"

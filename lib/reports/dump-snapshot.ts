@@ -23,15 +23,20 @@ export function isSnapshotStorageConfigured() {
   return process.env.REPORTS_SNAPSHOT_ENABLED === "1";
 }
 
-const publicId = (companyId: string) =>
-  `cosmo-os/report-snapshots/${companyId}/invoice-item-warehouse-360.json.gz`;
+/** Which saved report: the 360-day item report (Dump 3) or the 90-day invoice report (Dump 2). */
+export type SnapshotKind = "item-360" | "invoice-90";
 
-export async function saveDumpSnapshot(companyId: string, snapshot: DumpSnapshot) {
-  await replaceStoredRawFile(publicId(companyId), gzipSync(JSON.stringify(snapshot)));
+const publicId = (companyId: string, kind: SnapshotKind) =>
+  kind === "item-360"
+    ? `cosmo-os/report-snapshots/${companyId}/invoice-item-warehouse-360.json.gz`
+    : `cosmo-os/report-snapshots/${companyId}/invoice-last-90.json.gz`;
+
+export async function saveDumpSnapshot(companyId: string, kind: SnapshotKind, snapshot: DumpSnapshot) {
+  await replaceStoredRawFile(publicId(companyId, kind), gzipSync(JSON.stringify(snapshot)));
 }
 
-export async function loadDumpSnapshot(companyId: string): Promise<DumpSnapshot | null> {
-  const bytes = await readStoredRawFile(publicId(companyId));
+export async function loadDumpSnapshot(companyId: string, kind: SnapshotKind): Promise<DumpSnapshot | null> {
+  const bytes = await readStoredRawFile(publicId(companyId, kind));
   return bytes ? (JSON.parse(gunzipSync(bytes).toString("utf8")) as DumpSnapshot) : null;
 }
 
