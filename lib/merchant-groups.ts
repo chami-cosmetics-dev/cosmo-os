@@ -58,6 +58,39 @@ export function applyMerchantGroup(
   };
 }
 
+/**
+ * Resigning detaches the user (companyId = null) but keeps their coupon codes. Reports
+ * use these only for orders placed up to the resignation date; see buildResignedCouponMap.
+ */
+export function resignedMerchantUserWhere(companyId: string) {
+  return {
+    companyId: null,
+    couponCodes: { isEmpty: false },
+    employeeProfile: { is: { companyId, status: "resigned" as const } },
+  };
+}
+
+export type ResignedCouponOwner = { id: string | null; name: string; resignedAt: Date | null };
+
+/** coupon key -> resigned owners, earliest resignation first. */
+export function buildResignedCouponMap(
+  users: Array<MerchantUser & { employeeProfile?: { resignedAt: Date | null } | null }>,
+) {
+  const map = new Map<string, ResignedCouponOwner[]>();
+  for (const user of users) {
+    const resignedAt = user.employeeProfile?.resignedAt ?? null;
+    for (const [key, hit] of buildCouponToMerchantMap([user])) {
+      const list = map.get(key) ?? [];
+      list.push({ ...hit, resignedAt });
+      map.set(key, list);
+    }
+  }
+  for (const list of map.values()) {
+    list.sort((a, b) => (a.resignedAt?.getTime() ?? Infinity) - (b.resignedAt?.getTime() ?? Infinity));
+  }
+  return map;
+}
+
 export function buildCouponToMerchantMap(
   users: MerchantUser[],
   userToGroup: Map<string, { id: string; name: string }> = new Map(),

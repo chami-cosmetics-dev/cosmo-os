@@ -5,6 +5,7 @@ import type { PriceInfo } from "@/lib/vault-osf/types";
 const PAGE = 500;
 const MAX_PAGES = 80;
 export const STANDARD_SELLING = "Standard Selling";
+export const WHOLESALE = "Wholesale";
 
 export type PricingRuleRow = {
   name?: string;
@@ -77,7 +78,7 @@ export type ItemPriceRow = {
   customer?: string | null;
 };
 
-/** A Standard Selling price row that is in force on the as-of date. */
+/** A selling price row that is in force on the as-of date. */
 export type PriceCandidate = {
   rate: number;
   validFrom: string | null;
@@ -147,6 +148,7 @@ export function mergePriceCandidates(
 export async function fetchStandardSellingCandidates(
   cfg: OsfErpCredentials,
   asOfDate: string,
+  priceList = STANDARD_SELLING,
 ): Promise<Map<string, PriceCandidate>> {
   const rows: ItemPriceRow[] = [];
   const fields = JSON.stringify([
@@ -158,7 +160,7 @@ export async function fetchStandardSellingCandidates(
     "customer",
   ]);
   const filters = JSON.stringify([
-    ["price_list", "=", STANDARD_SELLING],
+    ["price_list", "=", priceList],
     ["selling", "=", 1],
   ]);
   for (let page = 0; page < MAX_PAGES; page += 1) {
@@ -220,12 +222,15 @@ export async function fetchVaultPrices(
   const perInstance = await Promise.all(
     cfgs.map(async (cfg) => ({
       prices: await fetchStandardSellingCandidates(cfg, asOfDate),
+      wholesale: await fetchStandardSellingCandidates(cfg, asOfDate, WHOLESALE),
       rules: await fetchItemCodePricingRules(cfg),
     })),
   );
   const mrpMap = new Map<string, PriceCandidate>();
+  const wholesaleMap = new Map<string, PriceCandidate>();
   const rules: PricingRuleRow[] = [];
   for (const part of perInstance) {
+    mergePriceCandidates(wholesaleMap, part.wholesale);
     mergePriceCandidates(mrpMap, part.prices);
     rules.push(...part.rules);
   }
@@ -233,7 +238,7 @@ export async function fetchVaultPrices(
   for (const sku of skus) {
     const mrp = mrpMap.get(sku)?.rate ?? null;
     const pct = resolveDiscountPercent(rules, sku, asOfDate);
-    out.set(sku, applyDiscount(mrp, pct));
+    out.set(sku, { ...applyDiscount(mrp, pct), wholesale: wholesaleMap.get(sku)?.rate ?? null });
   }
   return out;
 }

@@ -254,6 +254,7 @@ export type HandoverCollectableOrder = {
   companyName: string;
   cashAmount: string;
   deliveredAt: string | null;
+  paymentLabel?: string;
 };
 
 export function listHandoverCollectableOrders(
@@ -265,6 +266,7 @@ export function listHandoverCollectableOrders(
     deliveredAt: Date | null;
     invoiceCompleteAt: Date | null;
     fulfillmentStage: string;
+    paymentLabel?: string | null;
   }>,
 ): HandoverCollectableOrder[] {
   return deliveries.flatMap((delivery) => {
@@ -275,6 +277,7 @@ export function listHandoverCollectableOrders(
         companyName: handoverCompanyName(delivery.erpnextCompany, delivery.locationName),
         cashAmount: delivery.cashAmount,
         deliveredAt: delivery.deliveredAt?.toISOString() ?? null,
+        ...(delivery.paymentLabel ? { paymentLabel: delivery.paymentLabel } : {}),
       },
     ];
   });

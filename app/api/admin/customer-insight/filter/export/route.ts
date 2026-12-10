@@ -149,6 +149,7 @@ export async function GET(request: NextRequest) {
     "lifetime_total",
     "loyalty_tier",
     "loyalty_code",
+    "loyalty_eligible",
     "loyalty_stage",
     "last_purchased_date",
     "first_purchased_date",
@@ -171,6 +172,11 @@ export async function GET(request: NextRequest) {
     lifetime_total: row.lifetimeTotal.toFixed(2),
     loyalty_tier: row.loyalty.label,
     loyalty_code: row.loyalty.code ?? "",
+    loyalty_eligible: row.loyaltyEligibility
+      ? `${row.loyaltyEligibility.suggestedTier}${
+          row.loyaltyEligibility.kind === "upgrade" ? "_upgrade" : ""
+        }`
+      : "",
     loyalty_stage: row.loyaltyStage ?? "",
     last_purchased_date: row.lastPurchaseAt
       ? formatIsoDate(new Date(row.lastPurchaseAt))

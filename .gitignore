@@ -56,3 +56,7 @@ certificates
 
 .claude/*
 !.claude/skills/
+# Local database dumps and data exports (never commit)
+*.dump
+/OSF-vault-*.xlsx
+/tmp-vault-overlay.json

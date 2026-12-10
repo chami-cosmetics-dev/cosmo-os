@@ -127,7 +127,7 @@ function approvalLocationScopeSql(financeLocationIds: string[] | null): Prisma.S
   `;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   const context = await getCurrentUserContext();
   const userId = context?.user?.id;
   const companyId = context?.user?.companyId;
@@ -141,13 +141,17 @@ export async function GET() {
     (context.roleNames as string[]) ?? []
   );
 
-  await reconcilePendingApprovalsForVoidedOrders(companyId);
-  await reconcilePendingApprovalsForErpResolvedOrders(companyId);
-  await reconcileOrphanPendingPaymentApprovalsForPaidOrders(companyId);
-  await dismissStaleApprovalNotifications(companyId, userId);
-  await dismissDeliveryPaymentApprovalNotifications(companyId, userId);
-  if (financeLocationIds !== null) {
-    await dismissOutOfScopeFinanceApprovalNotifications(companyId, userId, financeLocationIds);
+  // Badge polls every 30s — skip reconcile/dismiss writes unless ?full=1 (dropdown open).
+  const full = request.nextUrl.searchParams.get("full") === "1";
+  if (full) {
+    await reconcilePendingApprovalsForVoidedOrders(companyId);
+    await reconcilePendingApprovalsForErpResolvedOrders(companyId);
+    await reconcileOrphanPendingPaymentApprovalsForPaidOrders(companyId);
+    await dismissStaleApprovalNotifications(companyId, userId);
+    await dismissDeliveryPaymentApprovalNotifications(companyId, userId);
+    if (financeLocationIds !== null) {
+      await dismissOutOfScopeFinanceApprovalNotifications(companyId, userId, financeLocationIds);
+    }
   }
 
   const hideDeliveryPaymentNotifications = !DELIVERY_PAYMENT_FINANCE_UI_ENABLED;

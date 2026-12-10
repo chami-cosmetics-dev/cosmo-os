@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { writeAuditLog } from "@/lib/audit-log";
 import { resolveOsfColumns } from "@/lib/osf/column-config";
 import { applyRopImport } from "@/lib/osf/rop-import";
 import { getCurrentUserContext, requirePermission } from "@/lib/rbac";
@@ -33,6 +34,27 @@ export async function POST(request: NextRequest) {
       filename,
       ropColumns: columns,
     });
+
+    if (result.updatedCells > 0 || result.updatedTargetRates > 0) {
+      await writeAuditLog({
+        companyId,
+        actorUserId: context?.user?.id ?? null,
+        module: "purchasing",
+        action: "rop_imported",
+        entityType: "ProductOsfRop",
+        entityId: filename,
+        summary: `Imported ROP file ${filename}: ${result.updatedCells} cells, ${result.updatedTargetRates} target rates, ${result.rowsProcessed} rows`,
+        metadata: {
+          filename,
+          updatedCells: result.updatedCells,
+          updatedTargetRates: result.updatedTargetRates,
+          skippedBlank: result.skippedBlank,
+          rowsProcessed: result.rowsProcessed,
+          errorCount: result.errors.length,
+        },
+      });
+    }
+
     return NextResponse.json(result);
   } catch (err) {
     return NextResponse.json(

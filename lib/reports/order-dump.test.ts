@@ -3,8 +3,15 @@ import { describe, expect, it } from "vitest";
 import {
   countCsvDataRows,
   createCsvRowCounter,
+  compareDumpKeys,
+  dumpFinalizeHref,
+  dumpInvoiceKeyPages,
+  dumpInvoicePlanHref,
   dumpPageIncludesHeader,
+  dumpWindowPageHref,
+  isInDumpKeyWindow,
   nextDumpPageHref,
+  readDumpKeyWindow,
   dumpExposeHeaders,
   dumpProgressPercent,
   parseContentDispositionFilename,
@@ -123,6 +130,19 @@ describe("resolveDumpMerchantName", () => {
       }),
     ).toBe("sandali");
   });
+
+  it("reused code: old orders show the resigned owner, newer orders the current owner", () => {
+    const resignedCoupons = new Map([
+      ["mer91", [{ id: "old", name: "Old Owner", resignedAt: new Date("2026-06-30") }]],
+    ]);
+    const base = { merchantCouponCode: "MER91", couponToMerchant, resignedCoupons, userToGroup };
+    expect(resolveDumpMerchantName({ ...base, orderDate: new Date("2026-05-01") })).toBe("Old Owner");
+    expect(resolveDumpMerchantName({ ...base, orderDate: new Date("2026-08-01") })).toBe("sandali");
+    // No active owner: resigned name still shown, whatever the date.
+    expect(
+      resolveDumpMerchantName({ ...base, couponToMerchant: new Map(), orderDate: new Date("2026-08-01") }),
+    ).toBe("Old Owner");
+  });
 });
 
 describe("resolveDumpPaymentGateway", () => {
@@ -153,6 +173,16 @@ describe("resolveDumpPaymentGateway", () => {
         rawPaymentContext: { cash: 1000, card: 0 },
       }),
     ).toBe("Cash");
+  });
+
+  it("falls back to Paid when financialStatus is paid and no mode exists", () => {
+    expect(
+      resolveDumpPaymentGateway({
+        paymentGatewayPrimary: null,
+        paymentGatewayNames: [],
+        financialStatus: "paid",
+      }),
+    ).toBe("Paid");
   });
 });
 
@@ -342,6 +372,10 @@ describe("dump cancel_reason column", () => {
     const item = getOrderInvoiceItemCsvHeaders();
     expect(invoice.at(-1)).toBe("cancel_reason");
     expect(item.at(-1)).toBe("cancel_reason");
+    expect(invoice).toContain("last_purchase_date");
+    expect(invoice).toContain("allocated_merchant");
+    expect(item).toContain("last_purchase_date");
+    expect(item).toContain("allocated_merchant");
   });
 });
 
@@ -475,5 +509,42 @@ describe("dump page headers", () => {
     expect(next).toContain("after=ord_123");
     expect(next).toContain("header=0");
     expect(dumpPageIncludesHeader(next)).toBe(false);
+  });
+
+  it("plans live invoice dumps and leaves item dumps sequential", () => {
+    const invoice = "/api/admin/reports/orders?report=invoice&range=last-90&omit_customer_phone=1";
+    const plan = dumpInvoicePlanHref(invoice);
+    expect(plan).toContain("plan=cursors");
+    expect(plan).toContain("omit_customer_phone=1");
+    expect(plan).not.toContain("header=");
+    expect(dumpInvoicePlanHref("/api/admin/reports/orders?report=invoice-item&range=last-90")).toBeNull();
+    expect(dumpInvoicePlanHref("/api/admin/reports/orders?report=invoice&range=historical-year&year=2024")).toBeNull();
+  });
+
+  it("splits invoice keys into windows that cover every row once", () => {
+    const rows = [
+      { id: "c", createdAt: "2026-12-03T00:00:00.000Z" },
+      { id: "b", createdAt: "2026-12-02T00:00:00.000Z" },
+      { id: "a", createdAt: "2026-12-02T00:00:00.000Z" },
+      { id: "d", createdAt: "2026-12-01T00:00:00.000Z" },
+    ];
+    expect(compareDumpKeys(rows[1]!, rows[2]!)).toBeLessThan(0);
+    const pages = dumpInvoiceKeyPages(rows, 2);
+    expect(pages).toHaveLength(2);
+    const hits = rows.map((row) => pages.filter((page) => isInDumpKeyWindow(row, page)).length);
+    expect(hits).toEqual([1, 1, 1, 1]);
+    const href = "/api/admin/reports/orders?report=invoice&range=last-90&omit_customer_phone=1";
+    const first = dumpWindowPageHref(href, pages[0]!, true);
+    const last = dumpFinalizeHref(dumpWindowPageHref(href, pages[1]!, false));
+    expect(first).toContain("header=1");
+    expect(first).toContain("omit_customer_phone=1");
+    expect(first).not.toContain("plan=");
+    expect(dumpPageIncludesHeader(last)).toBe(false);
+    expect(last).toContain("finalize=1");
+    const parsed = readDumpKeyWindow(new URL(last, "https://dump.local").searchParams);
+    expect("window" in parsed ? parsed.window : null).toEqual(pages[1]);
+    expect(readDumpKeyWindow(new URLSearchParams("newestId=only"))).toEqual({
+      error: "Dump page window is incomplete.",
+    });
   });
 });

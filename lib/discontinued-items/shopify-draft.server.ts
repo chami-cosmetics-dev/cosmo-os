@@ -4,6 +4,7 @@ import type { DiscontinuedSearchConsoleReport, Prisma } from "@prisma/client";
 import * as XLSX from "xlsx-js-style";
 
 import { completeAlreadyDraftedItemsSafely } from "@/lib/discontinued-items/already-drafted.server";
+import { OPEN_CYCLE } from "@/lib/discontinued-items/cycles";
 import { closeExcludedDraftItemsSafely } from "@/lib/discontinued-items/excluded-close.server";
 import {
   clearTestDataIfLive,
@@ -31,7 +32,7 @@ import { excludedEntryForVariantSku, skuKey } from "@/lib/stock-health/calc";
 import { loadExcludedSkus } from "@/lib/stock-health/weekly-summary";
 
 /** Shopify Draft list: approved for drafting (ERP 1 only / both — the SHOPIFY_DRAFT status), not done. */
-const SHOPIFY_DRAFT_WHERE: Prisma.DiscontinuedItemWhereInput = { stage: "SHOPIFY_DRAFT" };
+const SHOPIFY_DRAFT_WHERE: Prisma.DiscontinuedItemWhereInput = { ...OPEN_CYCLE, stage: "SHOPIFY_DRAFT" };
 
 /** Figures saved on items not drafted yet are cleared with the report; drafted items keep theirs. */
 const clearUndraftedFigures = () =>
@@ -241,7 +242,8 @@ export async function removeSearchConsoleReport(companyId: string): Promise<Shop
 }
 
 async function openShopifyDraftItem(sku: string) {
-  const item = await prisma.discontinuedItem.findUnique({ where: { sku } });
+  // The SKU's latest cycle (older cycles are history only).
+  const item = await prisma.discontinuedItem.findFirst({ where: { sku, ...OPEN_CYCLE } });
   if (!item || item.stage !== "SHOPIFY_DRAFT") {
     throw new PurchasingApprovalError("This item is not waiting for a Shopify draft. Reload the list.", 404);
   }

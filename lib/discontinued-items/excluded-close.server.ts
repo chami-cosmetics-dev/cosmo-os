@@ -1,5 +1,6 @@
 import "server-only";
 
+import { OPEN_CYCLE } from "@/lib/discontinued-items/cycles";
 import { EXCLUDED_SKU_CLOSED_BY } from "@/lib/discontinued-items/excluded-close";
 import { prisma } from "@/lib/prisma";
 import { excludedEntryForVariantSku } from "@/lib/stock-health/calc";
@@ -26,7 +27,7 @@ export async function closeExcludedDraftItems(
   options: { companyId?: string | null; now?: Date } = {},
 ): Promise<number> {
   const items = await prisma.discontinuedItem.findMany({
-    where: { stage: "SHOPIFY_DRAFT" },
+    where: { ...OPEN_CYCLE, stage: "SHOPIFY_DRAFT" },
     select: { id: true, sku: true },
   });
   if (items.length === 0) return 0;

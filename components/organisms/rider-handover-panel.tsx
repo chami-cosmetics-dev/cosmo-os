@@ -36,6 +36,7 @@ type CollectableOrder = {
   companyName: string;
   cashAmount: string;
   deliveredAt: string | null;
+  paymentLabel?: string;
 };
 
 type SummaryResponse = {
@@ -574,7 +575,10 @@ export function RiderHandoverPanel({
                   <tbody>
                     {(slip.collectableOrders ?? []).map((line) => (
                       <tr key={`${line.orderNumber}-${line.companyName}`} className="border-b">
-                        <td className="py-1 whitespace-nowrap">{line.orderNumber}</td>
+                        <td className="py-1">
+                          <div className="whitespace-nowrap">{line.orderNumber}</div>
+                          {line.paymentLabel ? <div className="text-xs font-medium">{line.paymentLabel}</div> : null}
+                        </td>
                         <td className="py-1">{line.companyName}</td>
                         <td className="py-1 text-right tabular-nums">{line.cashAmount}</td>
                         <td className="py-1 whitespace-nowrap">

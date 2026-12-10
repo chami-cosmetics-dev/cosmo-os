@@ -6,8 +6,10 @@ import {
 import { addFilterMatchSpend } from "@/lib/customer-insight/filter-match-spend";
 import {
   isAdaptAmountExcludedFromSaleTotal,
+  isOrderIncludedInCustomerLifetimeTotal,
   isOrderReversed,
 } from "@/lib/customer-insight/lifetime-total";
+import { laterDate } from "@/lib/customer-insight/first-purchase";
 import {
   chunkArray,
   forEachIdPage,
@@ -24,6 +26,11 @@ export type BrandPurchaseRank = {
   contactId: string;
   /** Spend on this brand only (verified via contact purchase lookup). */
   brandSpend: number;
+  /**
+   * Newest completed sale of this brand (Cosmo createdAt / Adapt invoiceDate).
+   * Null when the contact only matches via voided/reversed brand lines.
+   */
+  lastPurchaseAt: Date | null;
 };
 
 /** Limit Adapt/Cosmo brand scan to these allocated contacts (merchant / view-as). */
@@ -38,7 +45,18 @@ type AdaptBrandRow = {
   contactId: string;
   lineItems: unknown;
   financialStatus: string | null;
+  invoiceDate: Date;
 };
+
+function rememberLaterPurchase(
+  map: Map<string, Date>,
+  contactId: string,
+  at: Date | null | undefined
+) {
+  if (!contactId || !at) return;
+  const next = laterDate(map.get(contactId), at);
+  if (next) map.set(contactId, next);
+}
 
 /**
  * Postgres has no lower(jsonb). Prisma `string_contains` + `mode: insensitive`
@@ -63,7 +81,7 @@ async function fetchAdaptBrandPage(input: {
     : Prisma.empty;
 
   return prisma.$queryRaw<AdaptBrandRow[]>`
-    SELECT id, "contactId", "lineItems", "financialStatus"
+    SELECT id, "contactId", "lineItems", "financialStatus", "invoiceDate"
     FROM "AdaptPurchaseHistory"
     WHERE "companyId" = ${input.companyId}
       AND position(lower(${needle}) in lower("lineItems"::text)) > 0
@@ -189,6 +207,7 @@ export async function findContactsByPurchasedBrandRanked(
   const allowedIds = scopedIds ? new Set(scopedIds) : null;
 
   const spendByContact = new Map<string, number>();
+  const lastPurchaseByContact = new Map<string, Date>();
 
   const applyAdaptPage = (adaptRows: AdaptBrandRow[]) => {
     for (const row of adaptRows) {
@@ -208,7 +227,15 @@ export async function findContactsByPurchasedBrandRanked(
           String(obj.unitPrice ?? obj.price ?? "0")
         );
       }
-      if (matched) addFilterMatchSpend(spendByContact, row.contactId, spend);
+      if (!matched) continue;
+      addFilterMatchSpend(spendByContact, row.contactId, spend);
+      if (countSpend) {
+        rememberLaterPurchase(
+          lastPurchaseByContact,
+          row.contactId,
+          row.invoiceDate
+        );
+      }
     }
   };
 
@@ -244,6 +271,8 @@ export async function findContactsByPurchasedBrandRanked(
     phoneVariants: string[];
     email: string | null;
     spend: number;
+    /** Completed Cosmo createdAt only; null for in-progress / reversed. */
+    purchasedAt: Date | null;
   };
   const scoredOrders: BrandOrder[] = [];
   const allPhoneVariants = new Set<string>();
@@ -280,6 +309,7 @@ export async function findContactsByPurchasedBrandRanked(
           cancelledAt: true,
           financialStatus: true,
           fulfillmentStage: true,
+          createdAt: true,
           lineItems: {
             select: {
               quantity: true,
@@ -306,12 +336,15 @@ export async function findContactsByPurchasedBrandRanked(
         if (!matched) continue;
         // Voided/cancelled/returned match the contact but add 0 to brand spend.
         const spend = isOrderReversed(order) ? 0 : matchedSpend;
+        const purchasedAt = isOrderIncludedInCustomerLifetimeTotal(order)
+          ? order.createdAt
+          : null;
         const phone = order.customerPhone?.trim();
         const variants = phone ? buildPhoneLookupVariants(phone) : [];
         const email = order.customerEmail?.trim().toLowerCase() || null;
         for (const v of variants) allPhoneVariants.add(v);
         if (email) allEmails.add(email);
-        scoredOrders.push({ phoneVariants: variants, email, spend });
+        scoredOrders.push({ phoneVariants: variants, email, spend, purchasedAt });
       }
     }
   );
@@ -321,6 +354,7 @@ export async function findContactsByPurchasedBrandRanked(
       .map(([contactId, brandSpend]) => ({
         contactId,
         brandSpend: Math.round(brandSpend * 100) / 100,
+        lastPurchaseAt: lastPurchaseByContact.get(contactId) ?? null,
       }))
       .sort((a, b) => b.brandSpend - a.brandSpend);
 
@@ -366,6 +400,11 @@ export async function findContactsByPurchasedBrandRanked(
     if (!contactId) continue;
     if (allowedIds && !allowedIds.has(contactId)) continue;
     addFilterMatchSpend(spendByContact, contactId, order.spend);
+    rememberLaterPurchase(
+      lastPurchaseByContact,
+      contactId,
+      order.purchasedAt
+    );
   }
 
   return finalize();

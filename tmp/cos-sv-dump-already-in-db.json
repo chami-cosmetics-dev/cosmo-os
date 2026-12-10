@@ -1,12 +1,647 @@
 {
   "companyId": "cmp5k145c006irlhemjfidlb5",
   "companyName": "SupplementVault.lk",
-  "fileInvoiceCount": 1465,
-  "fileItemLines": 2309,
-  "alreadyInDbCount": 0,
-  "alreadyInDb": [],
+  "fileInvoiceCount": 469,
+  "fileItemLines": 820,
+  "alreadyInDbCount": 55,
+  "alreadyInDb": [
+    {
+      "invoiceNo": "102117",
+      "adapt": {
+        "salesInvoiceNo": "102117",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|102117",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "103623",
+      "adapt": {
+        "salesInvoiceNo": "103623",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|103623",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "108139",
+      "adapt": {
+        "salesInvoiceNo": "108139",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|108139",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "125450",
+      "adapt": {
+        "salesInvoiceNo": "125450",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|125450",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "130219",
+      "adapt": {
+        "salesInvoiceNo": "130219",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|130219",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "140052",
+      "adapt": {
+        "salesInvoiceNo": "140052",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|140052",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "142373",
+      "adapt": {
+        "salesInvoiceNo": "142373",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|142373",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "152660",
+      "adapt": {
+        "salesInvoiceNo": "152660",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|152660",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "156088",
+      "adapt": {
+        "salesInvoiceNo": "156088",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|156088",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "172193",
+      "adapt": {
+        "salesInvoiceNo": "172193",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|172193",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "174131",
+      "adapt": {
+        "salesInvoiceNo": "174131",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|174131",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "179265",
+      "adapt": {
+        "salesInvoiceNo": "179265",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|179265",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "187069",
+      "adapt": {
+        "salesInvoiceNo": "187069",
+        "adaptInvoiceKey": "vsupp:mid:87992|187069",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "187164",
+      "adapt": {
+        "salesInvoiceNo": "187164",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|187164",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "192203",
+      "adapt": {
+        "salesInvoiceNo": "192203",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|192203",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "193282",
+      "adapt": {
+        "salesInvoiceNo": "193282",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|193282",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "194456",
+      "adapt": {
+        "salesInvoiceNo": "194456",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|194456",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "197446",
+      "adapt": {
+        "salesInvoiceNo": "197446",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|197446",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "225784",
+      "adapt": {
+        "salesInvoiceNo": "225784",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|225784",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "228881",
+      "adapt": {
+        "salesInvoiceNo": "228881",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|228881",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "3002735",
+      "adapt": {
+        "salesInvoiceNo": "3002735",
+        "adaptInvoiceKey": "vsupp:mid:128115|3002735",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "55640",
+      "adapt": {
+        "salesInvoiceNo": "55640",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|55640",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60011891",
+      "adapt": {
+        "salesInvoiceNo": "60011891",
+        "adaptInvoiceKey": "vsupp:mid:221297|60011891",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60011931",
+      "adapt": {
+        "salesInvoiceNo": "60011931",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|60011931",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60011955",
+      "adapt": {
+        "salesInvoiceNo": "60011955",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|60011955",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60012003",
+      "adapt": {
+        "salesInvoiceNo": "60012003",
+        "adaptInvoiceKey": "vsupp:mid:221974|60012003",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60012068",
+      "adapt": {
+        "salesInvoiceNo": "60012068",
+        "adaptInvoiceKey": "vsupp:mid:222420|60012068",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60012089",
+      "adapt": {
+        "salesInvoiceNo": "60012089",
+        "adaptInvoiceKey": "vsupp:mid:222539|60012089",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60012102",
+      "adapt": {
+        "salesInvoiceNo": "60012102",
+        "adaptInvoiceKey": "vsupp:mid:222581|60012102",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60012180",
+      "adapt": {
+        "salesInvoiceNo": "60012180",
+        "adaptInvoiceKey": "vsupp:mid:223073|60012180",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60012187",
+      "adapt": {
+        "salesInvoiceNo": "60012187",
+        "adaptInvoiceKey": "vsupp:mid:223112|60012187",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60012200",
+      "adapt": {
+        "salesInvoiceNo": "60012200",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|60012200",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60012356",
+      "adapt": {
+        "salesInvoiceNo": "60012356",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|60012356",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60012380",
+      "adapt": {
+        "salesInvoiceNo": "60012380",
+        "adaptInvoiceKey": "vsupp:mid:224266|60012380",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60012484",
+      "adapt": {
+        "salesInvoiceNo": "60012484",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|60012484",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60012485",
+      "adapt": {
+        "salesInvoiceNo": "60012485",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|60012485",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60012596",
+      "adapt": {
+        "salesInvoiceNo": "60012596",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|60012596",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60012961",
+      "adapt": {
+        "salesInvoiceNo": "60012961",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|60012961",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60013094",
+      "adapt": {
+        "salesInvoiceNo": "60013094",
+        "adaptInvoiceKey": "vsupp:mid:226820|60013094",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60013101",
+      "adapt": {
+        "salesInvoiceNo": "60013101",
+        "adaptInvoiceKey": "vsupp:mid:226835|60013101",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60013294",
+      "adapt": {
+        "salesInvoiceNo": "60013294",
+        "adaptInvoiceKey": "vsupp:mid:227390|60013294",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60013574",
+      "adapt": {
+        "salesInvoiceNo": "60013574",
+        "adaptInvoiceKey": "vsupp:mid:228104|60013574",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60013734",
+      "adapt": {
+        "salesInvoiceNo": "60013734",
+        "adaptInvoiceKey": "vsupp:mid:228529|60013734",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60013796",
+      "adapt": {
+        "salesInvoiceNo": "60013796",
+        "adaptInvoiceKey": "vsupp:mid:228695|60013796",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60014092",
+      "adapt": {
+        "salesInvoiceNo": "60014092",
+        "adaptInvoiceKey": "vsupp:mid:229446|60014092",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60014240",
+      "adapt": {
+        "salesInvoiceNo": "60014240",
+        "adaptInvoiceKey": "vsupp:mid:229832|60014240",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60014251",
+      "adapt": {
+        "salesInvoiceNo": "60014251",
+        "adaptInvoiceKey": "vsupp:mid:229863|60014251",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60014376",
+      "adapt": {
+        "salesInvoiceNo": "60014376",
+        "adaptInvoiceKey": "vsupp:mid:230196|60014376",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "6001442",
+      "adapt": {
+        "salesInvoiceNo": "6001442",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|6001442",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60014464",
+      "adapt": {
+        "salesInvoiceNo": "60014464",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|60014464",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60014479",
+      "adapt": {
+        "salesInvoiceNo": "60014479",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|60014479",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "6002721",
+      "adapt": {
+        "salesInvoiceNo": "6002721",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|6002721",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "6009086",
+      "adapt": {
+        "salesInvoiceNo": "6009086",
+        "adaptInvoiceKey": "vsupp:mid:203204|6009086",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "6009826",
+      "adapt": {
+        "salesInvoiceNo": "6009826",
+        "adaptInvoiceKey": "vsupp:mid:208191|6009826",
+        "origin": "vault_supplement_import",
+        "importBatchId": "vsupp-direct-1791798491682"
+      },
+      "order": null
+    },
+    {
+      "invoiceNo": "60594",
+      "adapt": {
+        "salesInvoiceNo": "60594",
+        "adaptInvoiceKey": "vsupp:cos-sv-dump|60594",
+        "origin": "vault_file_import",
+        "importBatchId": "vsupp-1795856956685"
+      },
+      "order": null
+    }
+  ],
+  "skippedStatusCount": 353,
+  "skippedStatusSample": [
+    {
+      "invoice": "59037",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "59598",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "62202",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "74593",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "78392",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "78495",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "80422",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "81191",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "82094",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "83760",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "85861",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "86302",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "87723",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "88154",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "88547",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "89507",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "90063",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "90871",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "94962",
+      "status": "Cancelled"
+    },
+    {
+      "invoice": "99304",
+      "status": "Cancelled"
+    }
+  ],
   "skippedNoItems": [],
   "skippedNoPhone": [],
-  "toImportInvoiceCount": 1465,
-  "toImportLineCount": 2309
+  "toImportInvoiceCount": 414,
+  "toImportLineCount": 414,
+  "forceUpdate": false
 }

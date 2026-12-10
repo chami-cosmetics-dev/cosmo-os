@@ -2,6 +2,14 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "crons": [
     {
+      "path": "/api/cron/report-snapshot",
+      "schedule": "30 22 * * *"
+    },
+    {
+      "path": "/api/cron/report-snapshot?kind=invoice-90",
+      "schedule": "0 23 * * *"
+    },
+    {
       "path": "/api/cron/inventory-ageing-email",
       "schedule": "30 18 * * *"
     },
@@ -106,6 +114,10 @@
       "schedule": "0 */6 * * *"
     },
     {
+      "path": "/api/cron/citypak-overdue-mail",
+      "schedule": "0 11 * * *"
+    },
+    {
       "path": "/api/cron/contact-purchase-summary-refresh",
       "schedule": "0 22 * * *"
     },
@@ -132,6 +144,14 @@
     {
       "path": "/api/cron/discontinued-items-active-again",
       "schedule": "5,35 * * * *"
+    },
+    {
+      "path": "/api/cron/discontinued-items-stock-check",
+      "schedule": "30 19 * * *"
+    },
+    {
+      "path": "/api/cron/discontinued-items-stock-check-catch-up",
+      "schedule": "*/10 * * * *"
     },
     {
       "path": "/api/cron/sales-budget-auto-save",

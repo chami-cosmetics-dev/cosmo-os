@@ -465,17 +465,20 @@ export function Donut({
   id,
   segments,
   centreLabel,
+  centreValue,
   onSegmentClick,
 }: {
   id: string;
   segments: Segment[];
   centreLabel: string;
+  /** Optional centre number when segments overlap (default: the sum of the segments). */
+  centreValue?: number;
   /** Optional: a segment click (Item Drafting dashboard opens its tab). */
   onSegmentClick?: (key: string) => void;
 }) {
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
   const chartData = segments.filter((s) => s.value > 0);
-  const total = segments.reduce((sum, s) => sum + s.value, 0);
+  const total = centreValue ?? segments.reduce((sum, s) => sum + s.value, 0);
   const chartConfig = segments.reduce<ChartConfig>((config, s) => {
     config[s.key] = { label: s.label, color: s.fill };
     return config;

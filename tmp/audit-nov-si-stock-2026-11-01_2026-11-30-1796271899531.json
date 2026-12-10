@@ -1,0 +1,324 @@
+{
+  "generatedAt": "2026-12-03T04:24:59.531Z",
+  "from": "2026-11-01",
+  "to": "2026-11-30",
+  "results": [
+    {
+      "label": "Cosmetics.lk/ERP_2 - Main (https://cosmetics-lk-02.m.frappe.cloud)",
+      "baseUrl": "https://cosmetics-lk-02.m.frappe.cloud",
+      "from": "2026-11-01",
+      "to": "2026-11-30",
+      "submittedInvoices": 4021,
+      "sleRows": 5888,
+      "distinctSleVouchers": 4021,
+      "updateStockOff": 0,
+      "withSle": 4021,
+      "noSleButNonStockOnly": 0,
+      "missingSleStockItems": 0,
+      "qtySuspects": 3,
+      "qtyMismatch": 3,
+      "orphanSleVouchers": 0,
+      "shopifyMissingSle": 0,
+      "shopifyQtyMismatch": 0,
+      "posMissingSle": 0,
+      "posQtyMismatch": 0,
+      "sampleMissingSle": [],
+      "sampleQtyMismatch": [
+        {
+          "name": "900-002120",
+          "posting_date": "2026-11-19",
+          "po_no": "",
+          "is_pos": 0,
+          "is_return": 0,
+          "customer": "0764669820",
+          "grand_total": 11705,
+          "total_qty": 1,
+          "sleIssued": 2,
+          "stockExpected": 0,
+          "diffs": [
+            {
+              "item_code": "OGX13_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            },
+            {
+              "item_code": "OGX12_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            }
+          ]
+        },
+        {
+          "name": "900-001980",
+          "posting_date": "2026-11-12",
+          "po_no": "",
+          "is_pos": 0,
+          "is_return": 0,
+          "customer": "0718904090",
+          "grand_total": 11750,
+          "total_qty": 1,
+          "sleIssued": 2,
+          "stockExpected": 0,
+          "diffs": [
+            {
+              "item_code": "OGX04_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            },
+            {
+              "item_code": "OGX07_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            }
+          ]
+        },
+        {
+          "name": "900-001967",
+          "posting_date": "2026-11-12",
+          "po_no": "",
+          "is_pos": 0,
+          "is_return": 0,
+          "customer": "0703057357",
+          "grand_total": 11250,
+          "total_qty": 1,
+          "sleIssued": 2,
+          "stockExpected": 0,
+          "diffs": [
+            {
+              "item_code": "OGX04_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            },
+            {
+              "item_code": "OGX07_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            }
+          ]
+        }
+      ],
+      "sampleNoStockOnly": [],
+      "sampleOrphanSle": [],
+      "allMissingSle": [],
+      "allQtyMismatch": [
+        {
+          "name": "900-002120",
+          "posting_date": "2026-11-19",
+          "po_no": "",
+          "is_pos": 0,
+          "is_return": 0,
+          "customer": "0764669820",
+          "grand_total": 11705,
+          "total_qty": 1,
+          "sleIssued": 2,
+          "stockExpected": 0,
+          "diffs": [
+            {
+              "item_code": "OGX13_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            },
+            {
+              "item_code": "OGX12_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            }
+          ]
+        },
+        {
+          "name": "900-001980",
+          "posting_date": "2026-11-12",
+          "po_no": "",
+          "is_pos": 0,
+          "is_return": 0,
+          "customer": "0718904090",
+          "grand_total": 11750,
+          "total_qty": 1,
+          "sleIssued": 2,
+          "stockExpected": 0,
+          "diffs": [
+            {
+              "item_code": "OGX04_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            },
+            {
+              "item_code": "OGX07_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            }
+          ]
+        },
+        {
+          "name": "900-001967",
+          "posting_date": "2026-11-12",
+          "po_no": "",
+          "is_pos": 0,
+          "is_return": 0,
+          "customer": "0703057357",
+          "grand_total": 11250,
+          "total_qty": 1,
+          "sleIssued": 2,
+          "stockExpected": 0,
+          "diffs": [
+            {
+              "item_code": "OGX04_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            },
+            {
+              "item_code": "OGX07_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Cosmetics.lk/ERP_1 - Main (https://cosmetics-lk-01.m.frappe.cloud)",
+      "baseUrl": "https://cosmetics-lk-01.m.frappe.cloud",
+      "from": "2026-11-01",
+      "to": "2026-11-30",
+      "submittedInvoices": 1489,
+      "sleRows": 2139,
+      "distinctSleVouchers": 1489,
+      "updateStockOff": 0,
+      "withSle": 1489,
+      "noSleButNonStockOnly": 0,
+      "missingSleStockItems": 0,
+      "qtySuspects": 2,
+      "qtyMismatch": 2,
+      "orphanSleVouchers": 0,
+      "shopifyMissingSle": 0,
+      "shopifyQtyMismatch": 0,
+      "posMissingSle": 0,
+      "posQtyMismatch": 0,
+      "sampleMissingSle": [],
+      "sampleQtyMismatch": [
+        {
+          "name": "600-007892",
+          "posting_date": "2026-11-13",
+          "po_no": "",
+          "is_pos": 0,
+          "is_return": 0,
+          "customer": "0767911501",
+          "grand_total": 13050,
+          "total_qty": 1,
+          "sleIssued": 2,
+          "stockExpected": 0,
+          "diffs": [
+            {
+              "item_code": "WEL014_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            },
+            {
+              "item_code": "WEL013_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            }
+          ]
+        },
+        {
+          "name": "600-008446",
+          "posting_date": "2026-11-21",
+          "po_no": "",
+          "is_pos": 0,
+          "is_return": 0,
+          "customer": "0711111828",
+          "grand_total": 11010,
+          "total_qty": 1,
+          "sleIssued": 2,
+          "stockExpected": 0,
+          "diffs": [
+            {
+              "item_code": "KEU13_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            },
+            {
+              "item_code": "KEU01_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            }
+          ]
+        }
+      ],
+      "sampleNoStockOnly": [],
+      "sampleOrphanSle": [],
+      "allMissingSle": [],
+      "allQtyMismatch": [
+        {
+          "name": "600-007892",
+          "posting_date": "2026-11-13",
+          "po_no": "",
+          "is_pos": 0,
+          "is_return": 0,
+          "customer": "0767911501",
+          "grand_total": 13050,
+          "total_qty": 1,
+          "sleIssued": 2,
+          "stockExpected": 0,
+          "diffs": [
+            {
+              "item_code": "WEL014_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            },
+            {
+              "item_code": "WEL013_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            }
+          ]
+        },
+        {
+          "name": "600-008446",
+          "posting_date": "2026-11-21",
+          "po_no": "",
+          "is_pos": 0,
+          "is_return": 0,
+          "customer": "0711111828",
+          "grand_total": 11010,
+          "total_qty": 1,
+          "sleIssued": 2,
+          "stockExpected": 0,
+          "diffs": [
+            {
+              "item_code": "KEU13_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            },
+            {
+              "item_code": "KEU01_1",
+              "invoiceQty": 0,
+              "sleIssuedQty": 1,
+              "delta": 1
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "shopifyOrders": null
+}

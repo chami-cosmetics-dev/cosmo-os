@@ -173,7 +173,9 @@ export function resolveRiderOpsPaymentDisplay(input: {
     };
   }
 
-  if (isPrepaidSettledOrder(input.order)) {
+  // A cash split can read "paid" under the prepaid gateway; the rider's cash must still show.
+  const hasSplitCash = splitLabel != null && splitLines.some((line) => line.paymentMethod === "cash");
+  if (!hasSplitCash && isPrepaidSettledOrder(input.order)) {
     return alreadyPaidDisplay(orderTotal);
   }
 

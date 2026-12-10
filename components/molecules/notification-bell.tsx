@@ -36,6 +36,9 @@ function notificationHref(item: NotificationItem) {
       ? "/dashboard/email-logs?tab=call-follow-up"
       : "/dashboard/settings/email-templates";
   }
+  if (item.type === "discontinued_stock_check_failed" || item.type === "discontinued_stock_check_dry_run") {
+    return "/dashboard/discontinued-items/item-drafting";
+  }
   if (item.type === "discontinued_active_again_mail_failed") {
     return "/dashboard/settings/email-templates";
   }
@@ -63,8 +66,9 @@ export function NotificationBell() {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
 
-  async function loadNotifications() {
-    const response = await fetch("/api/admin/notifications", { cache: "no-store" });
+  async function loadNotifications(opts?: { full?: boolean }) {
+    const qs = opts?.full ? "?full=1" : "";
+    const response = await fetch(`/api/admin/notifications${qs}`, { cache: "no-store" });
     if (!response.ok) return;
     const data = (await response.json()) as {
       unreadCount?: number;
@@ -88,6 +92,7 @@ export function NotificationBell() {
   }
 
   useEffect(() => {
+    // Light badge poll only — no approval reconcile writes on the timer.
     const initial = window.setTimeout(() => void loadNotifications(), 0);
     const interval = window.setInterval(() => void loadNotifications(), 30000);
     return () => {
@@ -97,7 +102,7 @@ export function NotificationBell() {
   }, []);
 
   return (
-    <DropdownMenu onOpenChange={(open) => open && loadNotifications()}>
+    <DropdownMenu onOpenChange={(open) => open && void loadNotifications({ full: true })}>
       <DropdownMenuTrigger asChild>
         <Button variant="ghost" size="icon" className="relative size-10 rounded-xl">
           <Bell className="size-4" aria-hidden />

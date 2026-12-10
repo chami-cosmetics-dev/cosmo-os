@@ -24,6 +24,9 @@ export type StockHealthItem = {
   /** The SKU is on ERP 1's / ERP 2's Item list (Discontinued Items' "Present in"). */
   inErp1?: boolean;
   inErp2?: boolean;
+  /** "Disabled" ticked on the item in ERP 1 / ERP 2 (only when it is in that ERP). */
+  erp1Disabled?: boolean;
+  erp2Disabled?: boolean;
   /** ERPNext Item "Created On" (YYYY-MM-DD); the earlier one when in both ERPs. */
   createdOn?: string | null;
   /** ERPNext Item "Created By" of that same Created On: an ERP user, or "Guest". */

@@ -80,6 +80,7 @@ type DispatchOrder = {
   totalPrice: string;
   currency: string;
   paymentType: string | null;
+  cashToCollect: string;
   locationName: string;
 };
 
@@ -388,6 +389,7 @@ export function DispatchSummaryPage() {
                           <th className="px-4 py-2 font-medium whitespace-nowrap">Merchant</th>
                           <th className="px-4 py-2 font-medium whitespace-nowrap">Dispatched</th>
                           <th className="px-4 py-2 font-medium whitespace-nowrap">Phone</th>
+                          <th className="px-4 py-2 font-medium whitespace-nowrap">Cash to collect</th>
                           <th className="px-4 py-2 font-medium whitespace-nowrap">Status</th>
                         </tr>
                       </thead>
@@ -428,6 +430,7 @@ export function DispatchSummaryPage() {
                                 </span>
                               </td>
                               <td className="px-4 py-2 text-muted-foreground whitespace-nowrap">{order.customerPhone ?? "—"}</td>
+                              <td className="px-4 py-2 font-medium whitespace-nowrap">{formatAmount(order.cashToCollect, order.currency)}</td>
                               <td className="px-4 py-2 whitespace-nowrap">
                                 <span className={`inline-flex rounded border px-2 py-0.5 text-xs font-medium ${statusBadge.cls}`}>
                                   {statusBadge.label}

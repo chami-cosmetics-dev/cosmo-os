@@ -4,6 +4,7 @@ import {
   BUILTIN_SMS_TEMPLATES,
   discountPercentForTier,
   isValidSmsTemplateKey,
+  loyaltySmsBrandName,
   purposeForLoyaltyTier,
 } from "@/lib/sms-templates/catalog";
 import { mergeSmsTemplates } from "@/lib/sms-templates/merge";
@@ -13,6 +14,13 @@ describe("sms template catalog", () => {
     expect(BUILTIN_SMS_TEMPLATES).toHaveLength(4);
     expect(BUILTIN_SMS_TEMPLATES.filter((t) => t.purpose === "gold_wish")).toHaveLength(2);
     expect(BUILTIN_SMS_TEMPLATES.filter((t) => t.purpose === "platinum_wish")).toHaveLength(2);
+    expect(BUILTIN_SMS_TEMPLATES.every((t) => t.body.includes("{{brandName}}"))).toBe(true);
+    expect(BUILTIN_SMS_TEMPLATES.every((t) => !t.body.includes("cosmetics.lk"))).toBe(true);
+  });
+
+  it("picks brand mask by deployment", () => {
+    expect(loyaltySmsBrandName(true)).toBe("SupplementVault.lk");
+    expect(loyaltySmsBrandName(false)).toBe("cosmetics.lk");
   });
 
   it("validates keys", () => {

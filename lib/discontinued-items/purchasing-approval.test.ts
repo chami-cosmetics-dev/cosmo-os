@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   applicableErps,
   matchesPurchasingApprovalFilter,
+  purchasingStatusLabel,
   presenceOf,
   stageAfterClicks,
 } from "@/lib/discontinued-items/purchasing-approval";
@@ -54,10 +55,28 @@ describe("stageAfterClicks", () => {
 
 describe("matchesPurchasingApprovalFilter", () => {
   it("open = not yet approved (pending included)", () => {
-    expect(matchesPurchasingApprovalFilter("AWAITING_APPROVAL", "open")).toBe(true);
-    expect(matchesPurchasingApprovalFilter("PENDING", "open")).toBe(true);
-    expect(matchesPurchasingApprovalFilter("SHOPIFY_DRAFT", "open")).toBe(false);
-    expect(matchesPurchasingApprovalFilter("DONE", "approved")).toBe(true);
-    expect(matchesPurchasingApprovalFilter("AWAITING_APPROVAL", "pending")).toBe(false);
+    const open = (stage: "AWAITING_APPROVAL" | "PENDING" | "SHOPIFY_DRAFT" | "DONE") => ({ stage, closedReason: null });
+    expect(matchesPurchasingApprovalFilter(open("AWAITING_APPROVAL"), "open")).toBe(true);
+    expect(matchesPurchasingApprovalFilter(open("PENDING"), "open")).toBe(true);
+    expect(matchesPurchasingApprovalFilter(open("SHOPIFY_DRAFT"), "open")).toBe(false);
+    expect(matchesPurchasingApprovalFilter(open("DONE"), "approved")).toBe(true);
+    expect(matchesPurchasingApprovalFilter(open("AWAITING_APPROVAL"), "pending")).toBe(false);
+    expect(matchesPurchasingApprovalFilter(open("PENDING"), "closed")).toBe(false);
+  });
+
+  it("a closed cycle is only under Closed / All: not to approve, not Approved", () => {
+    const closed = { stage: "PENDING" as const, closedReason: "Enabled again in ERP" };
+    expect(matchesPurchasingApprovalFilter(closed, "open")).toBe(false);
+    expect(matchesPurchasingApprovalFilter(closed, "pending")).toBe(false);
+    expect(matchesPurchasingApprovalFilter({ ...closed, stage: "DONE" }, "approved")).toBe(false);
+    expect(matchesPurchasingApprovalFilter(closed, "closed")).toBe(true);
+    expect(matchesPurchasingApprovalFilter(closed, "all")).toBe(true);
+  });
+
+  it("status label of a closed cycle", () => {
+    const row = { stage: "SHOPIFY_DRAFT" as const, closedReason: "Enabled again in ERP", stockArrivedDate: null };
+    expect(purchasingStatusLabel(row)).toBe("Closed · enabled again in ERP");
+    expect(purchasingStatusLabel({ ...row, stockArrivedDate: "2026-12-01T00:00:00.000Z" })).toBe("Closed · stock arrived");
+    expect(purchasingStatusLabel({ ...row, closedReason: null })).toBe("Approved · Shopify draft");
   });
 });
