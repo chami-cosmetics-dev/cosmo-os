@@ -9,6 +9,8 @@ import {
 } from "@/lib/order-payment-entries";
 import { prisma } from "@/lib/prisma";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
+import { isGrnReadyForDownstream } from "@/lib/grn-stage-readiness";
+import { isIntercompanyPurchaseSupplier } from "@/lib/osf/erp-purchases";
 import { erpnextPaymentEntryWebhookSchema } from "@/lib/validation/erpnext-payment-entry";
 
 export const dynamic = "force-dynamic";
@@ -95,6 +97,8 @@ async function recordCosmoGrnPayments(data: { name: string; company: string; pay
   if (!location) return;
   const invoiceNames = [...new Set(data.references.filter((ref) => ref.reference_doctype === "Purchase Invoice" && Number(ref.allocated_amount) > 0).map((ref) => ref.reference_name))];
   if (!invoiceNames.length) return;
+  const supplierPrefixes = (await prisma.companyLocation.findMany({ where: { companyId: location.companyId }, select: { supplierPrefix: true } }))
+    .map((row) => row.supplierPrefix?.trim()).filter((prefix): prefix is string => Boolean(prefix));
   const [live, backfill] = await Promise.all([
     prisma.grnPurchaseInvoice.findMany({ where: { companyId: location.companyId, name: { in: invoiceNames }, deletedAt: null, docstatus: 1, isReturn: { not: 1 }, purchaseReceiptName: { not: null } }, select: { purchaseReceiptName: true } }),
     prisma.grnBackfillPurchaseInvoice.findMany({ where: { companyId: location.companyId, name: { in: invoiceNames }, deletedAt: null, docstatus: 1, isReturn: { not: 1 }, purchaseReceiptName: { not: null } }, select: { purchaseReceiptName: true } }),
@@ -103,9 +107,9 @@ async function recordCosmoGrnPayments(data: { name: string; company: string; pay
   for (const receiptName of receiptNames) {
     for (const isBackfill of [false, true]) {
       const receipt = isBackfill
-        ? await prisma.grnBackfillPurchaseReceipt.findFirst({ where: { companyId: location.companyId, name: receiptName, deletedAt: null, docstatus: { not: 2 }, receivedAt: { not: null } }, select: { name: true } })
-        : await prisma.grnPurchaseReceipt.findFirst({ where: { companyId: location.companyId, name: receiptName, deletedAt: null, docstatus: { not: 2 }, receivedAt: { not: null } }, select: { name: true } });
-      if (!receipt) continue;
+        ? await prisma.grnBackfillPurchaseReceipt.findFirst({ where: { companyId: location.companyId, name: receiptName, deletedAt: null, docstatus: { not: 2 } }, select: { name: true, supplier: true, supplierName: true, handoverAt: true, valuedAt: true, valuationConfirmedAt: true, requiresValuationConfirmation: true, receivedAt: true } })
+        : await prisma.grnPurchaseReceipt.findFirst({ where: { companyId: location.companyId, name: receiptName, deletedAt: null, docstatus: { not: 2 } }, select: { name: true, supplier: true, supplierName: true, handoverAt: true, valuedAt: true, valuationConfirmedAt: true, requiresValuationConfirmation: true, receivedAt: true } });
+      if (!receipt || !isGrnReadyForDownstream(receipt, isIntercompanyPurchaseSupplier(receipt.supplier, receipt.supplierName, supplierPrefixes))) continue;
       const [liveInvoices, backfillInvoices] = await Promise.all([
         prisma.grnPurchaseInvoice.findMany({ where: { companyId: location.companyId, purchaseReceiptName: receiptName, deletedAt: null, docstatus: 1, isReturn: { not: 1 } }, select: { name: true } }),
         prisma.grnBackfillPurchaseInvoice.findMany({ where: { companyId: location.companyId, purchaseReceiptName: receiptName, deletedAt: null, docstatus: 1, isReturn: { not: 1 } }, select: { name: true } }),

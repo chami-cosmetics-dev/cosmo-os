@@ -44,6 +44,8 @@ export async function loadInventoryAgeing(companyId: string, reportDate: string,
     prisma.productItem.findMany({ where: { companyId, sku: { not: null }, barcode: { not: null } }, select: { sku: true, barcode: true }, orderBy: { updatedAt: 'desc' } }),
   ]);
   if (!instances.length) throw new Error('No ERP connection configured');
+  // Supplier prefixes identify the source company, which may be on another ERP.
+  const intercompanyPrefixes = [...new Set(locations.map((location) => str(location.supplierPrefix)).filter(Boolean))];
   const barcodes = new Map(catalogue.map((row) => [str(row.sku).toUpperCase(), str(row.barcode)]));
   const balances: StockBalance[] = [], receipts: PurchaseSource[] = [];
   const metadata = new Map<string, Pick<AgeingItem, 'stockUom' | 'barcode' | 'description' | 'brand' | 'sellingRate' | 'currency'>>();
@@ -54,7 +56,6 @@ export async function loadInventoryAgeing(companyId: string, reportDate: string,
     if (!companies.length) continue;
     scoped += companies.length;
     progress({ percent: 5 + Math.floor(index / instances.length * 70), status: `Loading stock and purchase sources from ${instance.label}` });
-    const prefixes = [...new Set(locations.filter((location) => !location.erpnextInstanceId || location.erpnextInstanceId === instance.id).map((location) => str(location.supplierPrefix)).filter(Boolean))];
     const warehouses = await list(instance.cfg, 'Warehouse', ['name', 'company', 'is_group'], [['company', 'in', companies], ['is_group', '=', 0]]);
     const warehouseCompany = new Map(warehouses.map((row) => [str(row.name), str(row.company)]));
     const companiesByName = new Map((await named(instance.cfg, 'Company', ['name', 'default_currency'], companies)).map((row) => [str(row.name), str(row.default_currency)]));
@@ -81,7 +82,7 @@ export async function loadInventoryAgeing(companyId: string, reportDate: string,
         '`tabPurchase Receipt Item`.name as pr_item_name', '`tabPurchase Receipt Item`.item_code', '`tabPurchase Receipt Item`.stock_qty', '`tabPurchase Receipt Item`.stock_uom', '`tabPurchase Receipt Item`.warehouse', '`tabPurchase Receipt Item`.purchase_receipt_item',
       ], [['company', '=', company], ['posting_date', '<=', reportDate], ['docstatus', '=', 1], ['Purchase Receipt Item', 'item_code', 'in', batch]]));
     }
-    const originals = prRows.filter((row) => num(row.docstatus) === 1 && !num(row.is_return) && !isIntercompanyPurchaseSupplier(str(row.supplier), str(row.supplier_name), prefixes));
+    const originals = prRows.filter((row) => num(row.docstatus) === 1 && !num(row.is_return) && !isIntercompanyPurchaseSupplier(str(row.supplier), str(row.supplier_name), intercompanyPrefixes));
     const originalNames = [...new Set(originals.map((row) => str(row.name)))];
     const piRows: Row[] = [];
     for (const company of companies) for (const batch of batches(originalNames)) piRows.push(...await list(instance.cfg, 'Purchase Invoice', [

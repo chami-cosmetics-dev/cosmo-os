@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 
 import { prisma } from "@/lib/prisma";
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
+import { isGrnReadyForDownstream } from "@/lib/grn-stage-readiness";
+import { isIntercompanyPurchaseSupplier } from "@/lib/osf/erp-purchases";
 import { getCurrentUserContext, hasPermission, requirePermission } from "@/lib/rbac";
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -50,9 +53,22 @@ function formatDate(value: Date | null) {
 function grnWorkflowStatus(row: {
   handoverAt: Date | null;
   valuedAt: Date | null;
+  valuationConfirmedAt: Date | null;
+  requiresValuationConfirmation: boolean;
   receivedAt: Date | null;
-}) {
-  if (row.receivedAt) return "GRN Received";
+  supplier: string;
+  supplierName: string | null;
+}, supplierPrefixes: string[]) {
+  if (isVaultOsDeployment()) {
+    if (row.receivedAt) return "GRN Received";
+    if (row.valuedAt) return "Valued";
+    if (row.handoverAt) return "Handover";
+    return "Pending";
+  }
+  const intercompanySupplier = isIntercompanyPurchaseSupplier(row.supplier, row.supplierName, supplierPrefixes);
+  if (isGrnReadyForDownstream(row, intercompanySupplier)) return "Valued";
+  if (!row.handoverAt) return "Pending";
+  if (row.valuedAt && row.requiresValuationConfirmation && !row.valuationConfirmedAt && !intercompanySupplier) return "Pricing Review pending";
   if (row.valuedAt) return "Valued";
   if (row.handoverAt) return "Handover";
   return "Pending";
@@ -75,6 +91,7 @@ function prCompanyName(rawPayload: unknown, fallback: string | null | undefined)
 
 function exportRows(
   rows: Awaited<ReturnType<typeof loadRows>>,
+  supplierPrefixes: string[],
 ) {
   return rows.map((row) => {
     const companyName = prCompanyName(row.rawPayload, row.companyLocation?.name);
@@ -89,8 +106,8 @@ function exportRows(
     "Supplier Name": row.supplierName ?? "",
     "Handover Date": formatDate(row.handoverAt),
     Valued: formatDate(row.valuedAt),
-    "GRN Received": formatDate(row.receivedAt),
-    Status: row.docstatus === 2 ? "Cancelled" : grnWorkflowStatus(row),
+    ...(isVaultOsDeployment() ? { "GRN Received": formatDate(row.receivedAt) } : {}),
+    Status: row.docstatus === 2 ? "Cancelled" : grnWorkflowStatus(row, supplierPrefixes),
     };
   });
 }
@@ -301,7 +318,7 @@ async function buildPdf(rows: ReturnType<typeof exportRows>, title: string) {
     "Supplier",
     "Handover Date",
     "Valued",
-    "GRN Received",
+    ...(isVaultOsDeployment() ? ["GRN Received"] : []),
   ];
   const rowsByCompany = new Map<string, typeof rows>();
   for (const row of rows) {
@@ -330,7 +347,7 @@ async function buildPdf(rows: ReturnType<typeof exportRows>, title: string) {
               {
                 table: {
                   headerRows: 1,
-                  widths: ["auto", "auto", "auto", "auto", "*", "auto", "auto", "auto"],
+                  widths: ["auto", "auto", "auto", "auto", "*", "auto", "auto", ...(isVaultOsDeployment() ? ["auto"] : [])],
                   body: [
                     headers.map((header) => ({ text: header, bold: true, fontSize: 7 })),
                     ...companyRows.map((row) => headers.map((header) => ({
@@ -378,11 +395,12 @@ export async function GET(request: NextRequest) {
   const to = parseDateParam(request.nextUrl.searchParams.get("to"), true);
   const format = request.nextUrl.searchParams.get("format") === "pdf" ? "pdf" : "xlsx";
   const scopedCompanyId = shouldScopeToUserCompany ? companyId : undefined;
-  const [activeRows, history] = await Promise.all([
+  const [activeRows, history, supplierPrefixLocations] = await Promise.all([
     loadRows(from, to, scopedCompanyId),
     loadHistoryRows(from, to, scopedCompanyId),
+    prisma.companyLocation.findMany({ where: { supplierPrefix: { not: null } }, select: { supplierPrefix: true } }),
   ]);
-  const rows = exportRows(activeRows);
+  const rows = exportRows(activeRows, supplierPrefixLocations.map((location) => location.supplierPrefix?.trim()).filter((prefix): prefix is string => Boolean(prefix)));
   const stamp = `${request.nextUrl.searchParams.get("from") ?? filenameDate(new Date())}-to-${
     request.nextUrl.searchParams.get("to") ?? filenameDate(new Date())
   }`;
