@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   companyLocationFindFirst: vi.fn(),
+  companyLocationFindMany: vi.fn(),
   orderFindFirst: vi.fn(),
   orderUpdate: vi.fn(),
   paymentUpsert: vi.fn(),
@@ -19,7 +20,7 @@ vi.mock("@/lib/falcon-waybill-brand", () => ({ isVaultOsDeployment: mocks.vaultD
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    companyLocation: { findFirst: mocks.companyLocationFindFirst },
+    companyLocation: { findFirst: mocks.companyLocationFindFirst, findMany: mocks.companyLocationFindMany },
     order: {
       findFirst: mocks.orderFindFirst,
       update: mocks.orderUpdate,
@@ -108,6 +109,7 @@ describe("ERPNext Payment Entry webhook", () => {
       companyId: "company-1",
       erpnextInstance: credentials,
     });
+    mocks.companyLocationFindMany.mockResolvedValue([]);
     mocks.grnBackfillInvoiceFindMany.mockResolvedValue([]);
     mocks.grnBackfillReceiptFindFirst.mockResolvedValue(null);
     mocks.orderFindFirst.mockResolvedValue({
@@ -166,7 +168,11 @@ describe("ERPNext Payment Entry webhook", () => {
     mocks.grnInvoiceFindMany.mockImplementation(async ({ where }) =>
       where.name ? [{ purchaseReceiptName: "PR-1" }] : [{ name: "PI-1" }, { name: "PI-2" }],
     );
-    mocks.grnReceiptFindFirst.mockResolvedValue({ name: "PR-1" });
+    mocks.grnReceiptFindFirst.mockResolvedValue({
+      name: "PR-1", supplier: "OUT001", supplierName: "External supplier",
+      handoverAt: new Date(), valuedAt: new Date(), valuationConfirmedAt: new Date(),
+      requiresValuationConfirmation: true, receivedAt: null,
+    });
     const originalFetch = fetch;
     const balances = [0, 100, 0, 0];
     vi.stubGlobal("fetch", vi.fn(async (input: string | URL | Request) => {

@@ -84,7 +84,7 @@ export function InventoryAgeingPanel() {
       };
       const ageHeaders = labels.flatMap((label) => [`${label} Qty`, `${label} Cost`]);
       append("Ageing Summary", [
-        ["Item Code", "Barcode", "Description", "Brand", "Selling Rate", "Total Remaining Stock", "Total Cost", "Pending Cost Qty", "Unallocated Qty", ...labels.flatMap((label) => [label, null]), "Cost Status"],
+        ["Item Code", "Barcode", "Description", "Brand", "Selling Rate", "Eligible PR Stock", "Total Cost", "Pending Cost Qty", "Unallocated Qty", ...labels.flatMap((label) => [label, null]), "Cost Status"],
         [null, null, null, null, null, null, null, null, null, ...labels.flatMap(() => ["Qty", "Cost"]), null],
         ...report.items.map((row) => [row.itemCode, row.barcode, row.description, row.brand, row.sellingRate, row.totalStockLeft, row.totalCost, row.unpricedQty, row.unallocatedQty, ...bucketValues(row.buckets), row.costStatus]),
       ], true);
@@ -103,7 +103,7 @@ export function InventoryAgeingPanel() {
       const exceptions = report.items.filter((row) => row.unallocatedQty > 0 || row.unpricedQty > 0);
       if (exceptions.length) append("Exceptions", [
         ["Item Code", "Description", "Brand", "Actual Remaining Stock", "Allocated Qty", "Unallocated Qty", "Confirmed Cost", "Pending Cost Qty", "Source PR IDs", "Reason"],
-        ...exceptions.map((row) => [row.itemCode, row.description, row.brand, row.totalStockLeft, row.totalStockLeft - row.unallocatedQty, row.unallocatedQty, row.totalCost, row.unpricedQty, [...new Set(row.layers.map((layer) => layer.prName))].join(", "), [row.unallocatedQty > 0 ? "Insufficient external PR history" : "", row.unpricedQty > 0 ? "Missing or partial submitted PI" : ""].filter(Boolean).join("; ")]),
+        ...exceptions.map((row) => [row.itemCode, row.description, row.brand, row.totalStockLeft + row.unallocatedQty, row.totalStockLeft, row.unallocatedQty, row.totalCost, row.unpricedQty, [...new Set(row.layers.map((layer) => layer.prName))].join(", "), [row.unallocatedQty > 0 ? "No eligible external PR layer; origin may be reconciliation or another movement" : "", row.unpricedQty > 0 ? "Missing or partial submitted PI" : ""].filter(Boolean).join("; ")]),
       ]);
       const bytes = XLSX.write(book, { bookType: "xlsx", type: "array", cellStyles: true }) as ArrayBuffer | Uint8Array;
       const copy = new Uint8Array(bytes.byteLength);
@@ -128,16 +128,16 @@ export function InventoryAgeingPanel() {
     </div>
     {report && <>
       <div className="grid gap-2 text-sm sm:grid-cols-4">
-        <div className="rounded border p-2">Actual remaining stock: <strong>{fmt(report.reconciliation.actualStockQty)}</strong></div>
+        <div className="rounded border p-2">ERP stock (reconciliation): <strong>{fmt(report.reconciliation.actualStockQty)}</strong></div>
         <div className="rounded border p-2">Allocated stock: <strong>{fmt(report.reconciliation.eligibleStockQty)}</strong></div>
         <div className="rounded border p-2">Unallocated stock: <strong>{fmt(report.reconciliation.unallocatedStockQty)}</strong></div>
         <div className="rounded border p-2">Unpriced eligible stock: <strong>{fmt(report.reconciliation.unpricedEligibleQty)}</strong></div>
       </div>
-      <p className="text-sm text-muted-foreground">Actual ERP stock is allocated from the newest submitted external supplier Purchase Receipts. Age uses the PR posting date; confirmed costs use exact linked Purchase Invoice items. Stock without sufficient PR history is shown as unallocated.</p>
+      <p className="text-sm text-muted-foreground">Only quantities assigned to submitted external supplier Purchase Receipts contribute to stock, ageing, and cost totals. ERP Bin stock without an eligible PR layer stays in unallocated exceptions and the ERP reconciliation figure; it may include stock reconciliation balances. Age uses the PR posting date; confirmed costs use linked Purchase Invoice items.</p>
       {report.dataWarnings.map((warning) => <p key={warning} className="text-sm text-amber-600">{warning}</p>)}
       {date < formatAppIsoDate(new Date()) && <p className="text-sm text-amber-600">Historical snapshot: {report.historicalState}</p>}
       <div className="overflow-auto rounded border"><table className="min-w-max w-full table-auto text-sm"><thead className="bg-muted"><tr>
-        {['Item Code', 'Barcode', 'Description', 'Brand', 'Selling Rate', 'Total Remaining Stock', 'Total Cost', 'Pending Cost Qty', 'Unallocated Qty'].map((label, index) => <th key={label} rowSpan={2} scope="col" className={`whitespace-nowrap border-b px-3 py-2 align-middle ${index >= 4 ? 'text-right' : 'text-left'}`}>{label}</th>)}
+        {['Item Code', 'Barcode', 'Description', 'Brand', 'Selling Rate', 'Eligible PR Stock', 'Total Cost', 'Pending Cost Qty', 'Unallocated Qty'].map((label, index) => <th key={label} rowSpan={2} scope="col" className={`whitespace-nowrap border-b px-3 py-2 align-middle ${index >= 4 ? 'text-right' : 'text-left'}`}>{label}</th>)}
         {labels.map((label) => <th key={label} colSpan={2} scope="colgroup" className="border-b px-3 py-2 text-center whitespace-nowrap">{label}</th>)}
         <th rowSpan={2} scope="col" className="whitespace-nowrap border-b px-3 py-2 text-left align-middle">Cost Status</th>
       </tr><tr>{labels.flatMap((label) => [<th key={`${label}-qty`} scope="col" className="min-w-16 whitespace-nowrap border-b px-3 py-2 text-right">Qty</th>, <th key={`${label}-cost`} scope="col" className="min-w-24 whitespace-nowrap border-b px-3 py-2 text-right">Cost</th>])}</tr></thead><tbody>{visible.map((row) => <tr key={`${row.itemCode}-${row.stockUom}-${row.currency}`} className="border-t align-top">

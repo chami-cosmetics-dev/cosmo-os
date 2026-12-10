@@ -27,7 +27,6 @@ export function allocateAgeing(input: { reportDate: string; balances: StockBalan
     const itemKey = JSON.stringify([identity.itemCode, meta.stockUom, meta.currency]);
     let row = itemsByKey.get(itemKey);
     if (!row) { row = { erp: identity.erp, company: identity.company, itemCode: identity.itemCode, ...meta, openingStock: 0, totalStockLeft: 0, totalCost: 0, unpricedQty: 0, unallocatedQty: 0, costStatus: 'Complete', buckets: buckets(), layers: [] }; itemsByKey.set(itemKey, row); }
-    row.totalStockLeft += rawQty;
     row.barcode ||= meta.barcode; row.description ||= meta.description; row.brand ||= meta.brand;
     if (row.sellingRate !== meta.sellingRate) row.sellingRate = null;
     let remaining = rawQty;
@@ -44,7 +43,10 @@ export function allocateAgeing(input: { reportDate: string; balances: StockBalan
       if (!priced) row.costStatus = 'Incomplete';
       eligibleStockQty += qty; unpricedEligibleQty += priced ? 0 : qty; remaining -= qty;
     }
-    if (remaining > EPS) { row.unallocatedQty += remaining; row.costStatus = 'Incomplete'; unallocatedStockQty += remaining; diagnostics.push({ ...identity, kind: 'insufficient_purchase_history', detail: `${remaining} units exceed eligible external PR history`, difference: remaining }); }
+    // Only stock backed by an eligible external PR contributes to ageing totals.
+    // ERP Bin balances may also contain reconciliation, opening, or transfer stock.
+    row.totalStockLeft += rawQty - remaining;
+    if (remaining > EPS) { row.unallocatedQty += remaining; row.costStatus = 'Incomplete'; unallocatedStockQty += remaining; diagnostics.push({ ...identity, company: 'All companies', warehouse: 'All warehouses', kind: 'insufficient_purchase_history', detail: `${remaining} pooled units have no eligible external PR layer; source cannot be identified from Bin balance`, difference: remaining }); }
   }
   const items = [...itemsByKey.values()].sort((a, b) => a.itemCode.localeCompare(b.itemCode));
   const brand = new Map<string, Summary>();

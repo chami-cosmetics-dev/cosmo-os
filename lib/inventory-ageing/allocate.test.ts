@@ -21,6 +21,7 @@ describe('newest external PR allocation', () => {
     const report = run(8, [source({ returnedQty: 3, invoicedQty: 0, invoiceAmount: 0 })]);
     expect(report.items[0]?.buckets['0_30'].qty).toBe(7);
     expect(report.items[0]?.unallocatedQty).toBe(1);
+    expect(report.items[0]?.totalStockLeft).toBe(7);
     expect(report.items[0]?.unpricedQty).toBe(7);
     expect(report.items[0]?.totalCost).toBe(0);
   });
@@ -39,6 +40,14 @@ describe('newest external PR allocation', () => {
     const negative = run(-2, [source()]);
     expect(negative.items).toHaveLength(0);
     expect(negative.reconciliation.discrepancies[0]?.kind).toBe('negative_stock');
+  });
+  it('keeps stock without an external PR out of item and brand stock totals', () => {
+    const report = run(5, []);
+    expect(report.items[0]?.totalStockLeft).toBe(0);
+    expect(report.items[0]?.unallocatedQty).toBe(5);
+    expect(report.brandSummary[0]?.totalStock).toBe(0);
+    expect(report.reconciliation.actualStockQty).toBe(5);
+    expect(report.reconciliation.unallocatedStockQty).toBe(5);
   });
   it('combines stock between companies without double counting intercompany purchases', () => {
     const report = allocateAgeing({ reportDate: '2026-11-29', balances: [{ erp: 'a', company: 'A', warehouse: 'WA', itemCode: 'SKU', stockUom: 'Nos', qty: 2 }, { erp: 'b', company: 'B', warehouse: 'WB', itemCode: 'SKU', stockUom: 'Nos', qty: 3 }], receipts: [source({ erp: 'a', company: 'A', receivedQty: 10 })], metadata: new Map() });

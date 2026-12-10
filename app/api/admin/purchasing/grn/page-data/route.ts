@@ -4,6 +4,7 @@ import { resolveViewerFinanceLocationIds } from "@/lib/approval-workflow";
 import { buildGrnCompanyResolver } from "@/lib/grn-company-resolver";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { autoMatchBackfillIntercompanyGrn, autoMatchIntercompanyGrn, bestGrnMatchForStockReturn, calculateGrnMatchPercentage, isWithinGrnMatchCreationWindow, tallyLinkedItems } from "@/lib/grn";
+import { isGrnReadyForDownstream } from "@/lib/grn-stage-readiness";
 import { isIntercompanyPurchaseSupplier } from "@/lib/osf/erp-purchases";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
@@ -151,7 +152,6 @@ export async function GET(request: NextRequest) {
     !canViewHandover &&
     !canViewValued &&
     !hasPermission(context, "purchasing.grn.match_ssr");
-  const requiresValuationConfirmationBeforeGrnReceived = !isVaultOsDeployment();
   const financeLocationIds = shouldScopeToUserCompany
     ? await resolveViewerFinanceLocationIds(user.id, userCompanyId, roleNames)
     : null;
@@ -164,14 +164,10 @@ export async function GET(request: NextRequest) {
       : {};
   const stageVisibilityScope =
     shouldShowOnlyValuedForReceived
-      ? requiresValuationConfirmationBeforeGrnReceived
+      ? !isVaultOsDeployment()
         ? {
             valuedAt: { not: null },
-            handoverReceivedAt: { not: null },
-            OR: [
-              { requiresValuationConfirmation: false },
-              { valuationConfirmedAt: { not: null } },
-            ],
+            handoverAt: { not: null },
           }
         : { valuedAt: { not: null } }
       : shouldShowOnlyHandoveredForValued
@@ -443,6 +439,8 @@ export async function GET(request: NextRequest) {
   ];
   const isIntercompanyPurchaseReceipt = (row: { supplier: string; supplierName: string | null }) =>
     isIntercompanyPurchaseSupplier(row.supplier, row.supplierName, intercompanySupplierPrefixes);
+  type ReadyReceipt = Parameters<typeof isGrnReadyForDownstream>[0] & { supplier: string; supplierName: string | null };
+  const isReady = (row: ReadyReceipt) => isGrnReadyForDownstream(row, isIntercompanyPurchaseReceipt(row));
   const marginApprovals = receiptNamesForMarginApproval.length === 0
     ? []
     : await prisma.grnMarginApproval.findMany({
@@ -481,10 +479,10 @@ export async function GET(request: NextRequest) {
     ]),
   );
   const marginApprovedAtForReceipt = (
-    row: { companyId: string; name: string; receivedAt: Date | null; items: Array<{ itemCode: string }> },
+    row: ReadyReceipt & { companyId: string; name: string; items: Array<{ itemCode: string }> },
     isBackfill: boolean,
   ) => {
-    if (!row.receivedAt) return null;
+    if (!isReady(row)) return null;
     const itemCodes = [...new Set(row.items.map((item) => item.itemCode))];
     if (itemCodes.length === 0) return null;
     const approvals = itemCodes.map((itemCode) =>
@@ -515,15 +513,15 @@ export async function GET(request: NextRequest) {
     ]),
   );
   const paymentApprovedAtForReceipt = (
-    row: { companyId: string; name: string; receivedAt: Date | null },
+    row: ReadyReceipt & { companyId: string; name: string },
     isBackfill: boolean,
-  ) => row.receivedAt
+  ) => isReady(row)
     ? paymentApprovalByReceipt.get(`${row.companyId}:${row.name}:${isBackfill}`) ?? null
     : null;
   const paymentPaidAtForReceipt = (
-    row: { companyId: string; name: string; receivedAt: Date | null },
+    row: ReadyReceipt & { companyId: string; name: string },
     isBackfill: boolean,
-  ) => row.receivedAt
+  ) => isReady(row)
     ? paymentPaidByReceipt.get(`${row.companyId}:${row.name}:${isBackfill}`) ?? null
     : null;
   const paymentEntryForReceipt = (row: { companyId: string; name: string }, isBackfill: boolean) =>

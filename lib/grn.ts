@@ -1056,8 +1056,8 @@ export async function ingestPurchaseInvoiceFromWebhook(
       await prisma.grnPurchaseReceipt.updateMany({
         where: {
           id: purchaseReceipt.id, deletedAt: null, docstatus: { not: 2 },
-          requiresValuationConfirmation: true, handoverReceivedAt: { not: null },
-          valuedAt: { not: null }, valuationConfirmedAt: null, receivedAt: null,
+          requiresValuationConfirmation: true,
+          valuedAt: { not: null }, valuationConfirmedAt: null,
         },
         data: { valuationConfirmedAt: new Date(), valuationConfirmedById: null, valuationConfirmRevertedAt: null, valuationConfirmRevertedById: null, piSubmitError: null, piSubmitErrorAt: null },
       });

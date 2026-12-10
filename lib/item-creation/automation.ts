@@ -487,7 +487,7 @@ export async function handleErp1ItemWebhook(companyIds: string[], payload: ErpIt
       sku: { equals: itemCode, mode: "insensitive" },
       overallStatus: "IN_PROGRESS",
     },
-    select: { id: true, companyId: true, creationSources: true, seoSetupStatus: true, taxStatus: true, countryClaimType: true },
+    select: { id: true, companyId: true, barcode: true, creationSources: true, seoSetupStatus: true, taxStatus: true, countryClaimType: true },
   });
   if (requests.length === 0) return { matched: 0, skipped: "no_active_request" };
 
@@ -500,6 +500,7 @@ export async function handleErp1ItemWebhook(companyIds: string[], payload: ErpIt
   let taxStatusUpdated = 0;
   let taxStatusFailed = 0;
   for (const request of requests) {
+    const requestBarcodes = barcodes.length ? barcodes : request.barcode ? [request.barcode] : [];
     await prisma.$transaction(async (tx) => {
       await tx.itemCreationRequest.update({
         where: { id: request.id },
@@ -507,7 +508,7 @@ export async function handleErp1ItemWebhook(companyIds: string[], payload: ErpIt
           erp1ItemCode: itemCode,
           erp1ItemName: itemName,
           erp1Brand: brand,
-          erp1Barcodes: barcodes,
+          erp1Barcodes: requestBarcodes,
           erp1ItemCreatedAt: now,
           erp2ItemCreationStatus: requestNeedsErp2(request.creationSources) ? "CREATING_ERP2" : "WAITING_ERP1",
           erp2ItemCreationError: null,
@@ -516,7 +517,7 @@ export async function handleErp1ItemWebhook(companyIds: string[], payload: ErpIt
       await activity(tx, request.id, "ERP1_ITEM_RECEIVED", "ERP_WEBHOOK", null, {
         itemCode,
         brand,
-        barcodes,
+        barcodes: requestBarcodes,
         modified: payload.modified ?? null,
       });
     });
@@ -618,7 +619,8 @@ export async function handleErp1ItemWebhook(companyIds: string[], payload: ErpIt
       const { erp1, erp2 } = await resolveErps(request.companyId);
       if (!erp1) throw new Error("ERP1 instance is not configured");
       if (!erp2) throw new Error("ERP2 instance is not configured");
-      const currentBarcodes = await getCurrentErp1Barcodes(erp1.cfg, itemCode);
+      const erp1Barcodes = await getCurrentErp1Barcodes(erp1.cfg, itemCode);
+      const currentBarcodes = erp1Barcodes.length ? erp1Barcodes : requestBarcodes;
       await prisma.itemCreationRequest.update({
         where: { id: request.id },
         data: { erp1Barcodes: currentBarcodes },

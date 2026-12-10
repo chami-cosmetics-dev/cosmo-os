@@ -18,6 +18,7 @@ import { FailedPurchaseReceipts } from "@/components/molecules/failed-purchase-r
 type ItemCreationItem = {
   id: string;
   sku: string;
+  barcode?: string | null;
   description: string;
   standardPrice: string | number;
   ogfPrice: string | number | null;
@@ -87,6 +88,7 @@ type DigitalMarketingAdminPage = "requests" | "allocations";
 type CreateRow = {
   key: number;
   sku: string;
+  barcode: string;
   description: string;
   standardPrice: string;
   ogfPrice: string;
@@ -329,6 +331,7 @@ function completedCountForView(items: ItemCreationItem[], view: TeamView, now: n
 const emptyCreateRow = (key: number): CreateRow => ({
   key,
   sku: "",
+  barcode: "",
   description: "",
   standardPrice: "",
   ogfPrice: "",
@@ -356,6 +359,7 @@ export function ItemCreationPanel({
 }: Props) {
   const [items, setItems] = useState(initialItems);
   const [message, setMessage] = useState("");
+  const [createError, setCreateError] = useState("");
   const [filters, setFilters] = useState<Record<string, string>>(initialFilters);
   const [activeView, setActiveView] = useState<TeamView>(defaultView(permissions));
   const [storesPage, setStoresPage] = useState<"requests" | "failed">("requests");
@@ -483,11 +487,13 @@ export function ItemCreationPanel({
   }
 
   function submitCreate() {
+    setCreateError("");
     startTransition(async () => {
       try {
         const items = createRows
           .map((row) => ({
             sku: row.sku.trim(),
+            barcode: row.barcode.trim(),
             description: row.description.trim(),
             standardPrice: row.standardPrice,
             ogfPrice: vaultOs ? undefined : row.ogfPrice,
@@ -498,17 +504,18 @@ export function ItemCreationPanel({
             taxStatus: row.taxStatus,
             creationSources: row.creationSources,
           }))
-          .filter((row) => row.sku || row.description || row.standardPrice || (!vaultOs && (row.ogfPrice || row.gccPrice)));
+          .filter((row) => row.sku || row.barcode || row.description || row.standardPrice || (!vaultOs && (row.ogfPrice || row.gccPrice)));
         await post("/api/item-creation", { items });
         setCreateRows([emptyCreateRow(Date.now())]);
         setSelectedCreateRows(new Set());
       } catch (error) {
-        setMessage(error instanceof Error ? error.message : "Create failed");
+        setCreateError(error instanceof Error ? error.message : "Create failed");
       }
     });
   }
 
   function updateCreateRow(key: number, field: keyof Omit<CreateRow, "key">, value: string | boolean) {
+    setCreateError("");
     setCreateRows((rows) =>
       rows.map((row) => (row.key === key ? { ...row, [field]: value } : row))
     );
@@ -999,7 +1006,7 @@ export function ItemCreationPanel({
                 {createRows.map((row, index) => (
                   <div
                     key={row.key}
-                    className={`grid min-w-0 gap-3 rounded-md border bg-background p-3 xl:items-center ${vaultOs ? "xl:grid-cols-[auto_150px_minmax(220px,1fr)_minmax(540px,2fr)_auto]" : "xl:grid-cols-[auto_150px_minmax(240px,1fr)_minmax(520px,2fr)_auto]"}`}
+                    className={`grid min-w-0 gap-3 rounded-md border bg-background p-3 xl:items-center ${vaultOs ? "xl:grid-cols-[auto_130px_150px_minmax(200px,1fr)_minmax(500px,2fr)_auto]" : "xl:grid-cols-[auto_130px_150px_minmax(200px,1fr)_minmax(500px,2fr)_auto]"}`}
                   >
                     <label className="flex h-10 items-center justify-center self-center rounded-md border bg-muted/20 px-3">
                       <input
@@ -1017,6 +1024,7 @@ export function ItemCreationPanel({
                       placeholder="SKU"
                       className={`${inputClass} min-w-0 self-center`}
                     />
+                    <input value={row.barcode} onChange={(event) => updateCreateRow(row.key, "barcode", event.target.value)} required placeholder="Barcode" aria-label={`Barcode for item ${index + 1}`} className={`${inputClass} min-w-0 self-center`} />
                     <textarea
                       value={row.description}
                       onChange={(event) => updateCreateRow(row.key, "description", event.target.value)}
@@ -1122,6 +1130,11 @@ export function ItemCreationPanel({
                   </div>
                 ))}
               </div>
+              {createError && (
+                <div role="alert" className="rounded-md border border-destructive bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                  {createError}
+                </div>
+              )}
               <div className="flex justify-end">
                 <button disabled={isPending} className={primaryButtonClass}>
                   Create {createRows.length === 1 ? "Item Request" : "Item Requests"}
@@ -2987,6 +3000,7 @@ function AdminTable({
   const [now, setNow] = useState<number | null>(null);
   const [editRow, setEditRow] = useState<Omit<CreateRow, "key">>({
     sku: "",
+    barcode: "",
     description: "",
     standardPrice: "",
     ogfPrice: "",
@@ -3011,6 +3025,7 @@ function AdminTable({
     setEditingId(item.id);
     setEditRow({
       sku: item.sku,
+      barcode: item.barcode ?? "",
       description: item.description,
       standardPrice: String(item.standardPrice),
       ogfPrice: item.ogfPrice === null ? "" : String(item.ogfPrice),
