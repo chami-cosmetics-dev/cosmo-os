@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { loadAssignedMerchantAliasMap } from "@/lib/customer-insight/allocation-summary";
 import { filterAllocatedContacts } from "@/lib/customer-insight/filters";
+import { latestCallUpdateRemark } from "@/lib/customer-insight/call-update-remark";
 import { readInsightFilterList } from "@/lib/customer-insight/filter-query-params";
 import {
   canFilterAllInsightContacts,
@@ -145,6 +146,8 @@ export async function GET(request: NextRequest) {
     "contact_id",
     "name",
     "phone_number",
+    "email",
+    "remarks",
     "assigned_merchant",
     "lifetime_total",
     "loyalty_tier",
@@ -161,10 +164,25 @@ export async function GET(request: NextRequest) {
 
   type FilterResult = Awaited<ReturnType<typeof filterAllocatedContacts>>;
   type AliasMap = Awaited<ReturnType<typeof loadAssignedMerchantAliasMap>>;
-  const csvRow = (row: FilterResult["items"][number], aliasToRoster: AliasMap): Record<string, CsvPrimitive> => ({
+  const contactDetails = async (items: FilterResult["items"]) => {
+    const ids = items.map((row) => row.contactId);
+    if (!ids.length) return new Map<string, { email: string; remark: string }>();
+    const [contacts, updates] = await Promise.all([
+      prisma.contactMaster.findMany({ where: { companyId, id: { in: ids } }, select: { id: true, email: true } }),
+      prisma.contactAllocationUpdate.findMany({ where: { companyId, contactId: { in: ids }, NOT: { category: "allocation" } }, select: { contactId: true, createdAt: true, remark: true, outcome: true }, orderBy: { createdAt: "asc" } }),
+    ]);
+    const details = new Map(contacts.map((contact) => [contact.id, { email: contact.email ?? "", remark: "" }]));
+    const byContact = new Map<string, typeof updates>();
+    for (const update of updates) { const rows = byContact.get(update.contactId) ?? []; rows.push(update); byContact.set(update.contactId, rows); }
+    for (const [id, rows] of byContact) { const detail = details.get(id); if (detail) detail.remark = latestCallUpdateRemark(rows) ?? ""; }
+    return details;
+  };
+  const csvRow = (row: FilterResult["items"][number], aliasToRoster: AliasMap, details: Map<string, { email: string; remark: string }>): Record<string, CsvPrimitive> => ({
     contact_id: row.contactId,
     name: row.name,
     phone_number: row.phoneNumber ?? "",
+    email: details.get(row.contactId)?.email ?? "",
+    remarks: details.get(row.contactId)?.remark ?? "",
     assigned_merchant: formatStoredAllocatedMerchant(
       row.assignedMerchant,
       aliasToRoster
@@ -221,8 +239,9 @@ export async function GET(request: NextRequest) {
           if (totalPages !== null && page > totalPages) return controller.close();
           aliasToRoster ??= await loadAssignedMerchantAliasMap(companyId);
           const result = await filterAllocatedContacts({ ...filterInput, page, pageSize, forExport: false, skipTotalCount: page > 1 });
+          const details = await contactDetails(result.items);
           if (page === 1) totalPages = Math.ceil(result.pagination.total / pageSize);
-          const chunk = result.items.map((row) => formatCsvDataLine(headers, csvRow(row, aliasToRoster!))).join("");
+          const chunk = result.items.map((row) => formatCsvDataLine(headers, csvRow(row, aliasToRoster!, details))).join("");
           if (chunk) controller.enqueue(encoder.encode(chunk));
           page++;
           if (page > totalPages!) controller.close();
@@ -244,7 +263,8 @@ export async function GET(request: NextRequest) {
     filterAllocatedContacts(filterInput),
     loadAssignedMerchantAliasMap(companyId),
   ]);
-  const csv = buildCsv(headers, result.items.map((row) => csvRow(row, aliasToRoster)));
+  const details = await contactDetails(result.items);
+  const csv = buildCsv(headers, result.items.map((row) => csvRow(row, aliasToRoster, details)));
 
   return new NextResponse(csv, {
     headers: {
