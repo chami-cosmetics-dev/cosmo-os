@@ -80,6 +80,7 @@ function mergeTemplates(
   }
 
   for (const row of byKey.values()) {
+    if (row.key === "inventory_ageing_summary_daily") continue;
     out.push({
       id: row.id,
       key: row.key,
