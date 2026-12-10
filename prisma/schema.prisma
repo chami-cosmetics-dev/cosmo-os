@@ -1891,6 +1891,8 @@ model EmployeeProfile {
   resignationReason         String?
   isRider                   Boolean                 @default(false)
   isShopMerchant            Boolean                 @default(false)
+  /// This merchant's intern (User.id): view access to this merchant's data. One head per intern.
+  internUserId              String?                 @unique
   company                   Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
   department                Department?             @relation(fields: [departmentId], references: [id])
   designation               Designation?            @relation(fields: [designationId], references: [id])

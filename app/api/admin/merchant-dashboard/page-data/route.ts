@@ -55,7 +55,7 @@ export async function GET(request: NextRequest) {
     viewerIsAdmin,
     canManageTargets:
       viewerIsAdmin || hasPermission(context, "dashboard.merchant_targets.manage"),
-    selectedMerchantId: viewerIsAdmin ? parsed.data.merchantUserId : context.user.id,
+    selectedMerchantId: parsed.data.merchantUserId,
     yearMonth: parsed.data.yearMonth,
     showCustomerLists: parsed.data.showCustomerLists,
     fromDate: parsed.data.fromDate,

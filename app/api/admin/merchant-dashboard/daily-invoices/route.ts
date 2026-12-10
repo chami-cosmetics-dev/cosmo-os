@@ -4,6 +4,7 @@ import {
   canAccessMerchantDashboard,
   hasMerchantDashboardAdminView,
 } from "@/lib/merchant-role";
+import { resolveOwnOrHeadMerchantId } from "@/lib/merchant-intern";
 import { fetchMerchantDailyInvoices } from "@/lib/page-data/merchant-dashboard-sales";
 import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
 import { merchantDashboardDailyInvoicesQuerySchema } from "@/lib/validation/merchant-dashboard";
@@ -48,7 +49,7 @@ export async function GET(request: NextRequest) {
   });
   const merchantUserId = viewerIsAdmin
     ? (parsed.data.merchantUserId ?? context.user.id)
-    : context.user.id;
+    : await resolveOwnOrHeadMerchantId(parsed.data.merchantUserId, context.user.id, companyId);
 
   const data = await fetchMerchantDailyInvoices(companyId, merchantUserId, {
     dayYmd: parsed.data.day,
