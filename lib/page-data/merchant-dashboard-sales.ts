@@ -90,6 +90,33 @@ function orderTrackingCoupons(order: {
 }
 
 /**
+ * Whether a non-wholesale order is this merchant's sale, by the same rule as the sales cards:
+ * a MER code on the order decides, over both assignedMerchantId and the contact's allocation.
+ */
+export function isMerchantAttributedOrder(
+  order: {
+    sourceName: string | null;
+    discountCodes: unknown;
+    rawPayload: unknown;
+    assignedMerchantId: string | null;
+  },
+  merchant: { id: string; couponCodes: string[] },
+): boolean {
+  const orderCoupons = orderTrackingCoupons(order);
+  if (orderIsWholesale(orderCoupons)) return false;
+  const sets = splitMerchantCouponSets(
+    merchant.couponCodes.filter((code) => !isWholesaleTrackingCode(code)),
+  );
+  return (
+    classifyMerchantSalesBucket({
+      orderCoupons,
+      ...sets,
+      assignedToViewer: order.assignedMerchantId === merchant.id,
+    }) !== null
+  );
+}
+
+/**
  * MTD (or range) sales for one merchant user.
  * Attribution: coupon match to this user, else assignedMerchantId === userId.
  * DM MER holders also receive orders with no MER code in the DM bucket.
@@ -478,7 +505,7 @@ export type MerchantTopCustomersSplit = {
  * Daily top = today's buyers ranked by today's spend.
  * Lifetime top = all-time buyers ranked by purchase value.
  * Groups by phone/email — never by order name (often an SI number).
- * Attribution matches sales cards: coupon code first, else assignedMerchantId.
+ * Attribution matches sales cards (isMerchantAttributedOrder).
  * Only includes customers allocated to this merchant on Contact Master.
  */
 export async function fetchMerchantTopCustomersBySales(
@@ -501,12 +528,7 @@ export async function fetchMerchantTopCustomersBySales(
     },
   });
 
-  const couponSet = new Set(
-    (merchant?.couponCodes ?? [])
-      .filter((c) => !isWholesaleTrackingCode(c))
-      .map((c) => c.trim().toLowerCase())
-      .filter(Boolean),
-  );
+  const viewer = { id: merchantUserId, couponCodes: merchant?.couponCodes ?? [] };
 
   const orderSelect = {
     id: true,
@@ -524,7 +546,6 @@ export async function fetchMerchantTopCustomersBySales(
     discountCodes: true,
     rawPayload: true,
     customer: { select: { firstName: true, lastName: true } },
-    assignedMerchant: { select: { couponCodes: true } },
   } as const;
 
   const [todayRaw, recentRaw, allocated] = await Promise.all([
@@ -550,33 +571,15 @@ export async function fetchMerchantTopCustomersBySales(
     loadAllocatedCustomerIdentitySets(companyId, merchant ?? {}),
   ]);
 
-  function isAttributed(order: (typeof recentRaw)[number]) {
-    const merchantCouponCode = getMerchantCouponCode({
-      sourceName: order.sourceName,
-      discountCodes: order.discountCodes,
-      rawPayload: order.rawPayload,
-      assignedMerchantCouponCodes: order.assignedMerchant?.couponCodes ?? null,
-      joinAllDiscountCodes: true,
-    });
-    const orderCoupons = (merchantCouponCode ?? "")
-      .split(",")
-      .map((c) => c.trim().toLowerCase())
-      .filter(Boolean);
-    if (orderIsWholesale(orderCoupons)) return false;
-    for (const code of orderCoupons) {
-      if (couponSet.has(code)) return true;
-    }
-    return order.assignedMerchantId === merchantUserId;
-  }
-
   const todayAttributed = todayRaw.filter(
     (order) =>
-      isAttributed(order) && orderMatchesAllocatedCustomer(order, allocated),
+      isMerchantAttributedOrder(order, viewer) &&
+      orderMatchesAllocatedCustomer(order, allocated),
   );
 
   const byId = new Map<string, (typeof recentRaw)[number]>();
   for (const order of recentRaw) {
-    if (!isAttributed(order)) continue;
+    if (!isMerchantAttributedOrder(order, viewer)) continue;
     if (!orderMatchesAllocatedCustomer(order, allocated)) continue;
     byId.set(order.id, order);
   }
@@ -622,7 +625,7 @@ const DAILY_INVOICES_CAP = 500;
 
 /**
  * Daily invoice list for one merchant.
- * Attribution: coupon match first, else assignedMerchantId (order-placed merchant).
+ * Attribution matches sales cards (isMerchantAttributedOrder).
  * Allocated merchant is display-only from Contact Master (phone/email join).
  */
 export async function fetchMerchantDailyInvoices(
@@ -654,13 +657,6 @@ export async function fetchMerchantDailyInvoices(
   if (!merchant) {
     return { dayYmd, total: 0, orderCount: 0, rows: [] };
   }
-
-  const couponSet = new Set(
-    merchant.couponCodes
-      .filter((c) => !isWholesaleTrackingCode(c))
-      .map((c) => c.trim().toLowerCase())
-      .filter(Boolean),
-  );
 
   const dateFilter = buildDashboardSalesDateFilter({
     fromDate,
@@ -710,27 +706,11 @@ export async function fetchMerchantDailyInvoices(
 
   const locationNameById = new Map(locations.map((loc) => [loc.id, loc.name]));
 
-  const attributed = orders.filter((order) => {
-    if (!isDashboardSalesOrderEligible(order, dateType)) return false;
-
-    const merchantCouponCode = getMerchantCouponCode({
-      sourceName: order.sourceName,
-      discountCodes: order.discountCodes,
-      rawPayload: order.rawPayload,
-      assignedMerchantCouponCodes: order.assignedMerchant?.couponCodes ?? null,
-      joinAllDiscountCodes: true,
-    });
-    const orderCoupons = (merchantCouponCode ?? "")
-      .split(",")
-      .map((c) => c.trim().toLowerCase())
-      .filter(Boolean);
-    if (orderIsWholesale(orderCoupons)) return false;
-
-    for (const code of orderCoupons) {
-      if (couponSet.has(code)) return true;
-    }
-    return order.assignedMerchantId === merchantUserId;
-  });
+  const attributed = orders.filter(
+    (order) =>
+      isDashboardSalesOrderEligible(order, dateType) &&
+      isMerchantAttributedOrder(order, merchant),
+  );
 
   const capped = attributed.slice(0, DAILY_INVOICES_CAP);
 
