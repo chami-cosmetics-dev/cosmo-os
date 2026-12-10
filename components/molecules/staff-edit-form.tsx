@@ -44,6 +44,7 @@ type StaffMember = {
   couponCodes?: string[];
   wholesaleCouponCodes?: string[];
   financeLocationIds?: string[];
+  internOptions?: Array<{ id: string; name: string }>;
   /** Assigned floor outlets (not company catalog). */
   assignedOutlets?: Outlet[];
   employeeProfile: {
@@ -63,6 +64,7 @@ type StaffMember = {
     resignedAt: string | null;
     isRider: boolean;
     isShopMerchant?: boolean;
+    internUserId?: string | null;
   } | null;
 };
 
@@ -152,6 +154,7 @@ export function StaffEditForm({
   const [isRider, setIsRider] = useState(false);
   const [isShopMerchant, setIsShopMerchant] = useState(false);
   const [financeLocationIds, setFinanceLocationIds] = useState<string[]>([]);
+  const [internUserId, setInternUserId] = useState("");
   const [busyKey, setBusyKey] = useState<string | null>(null);
 
   const isBusy = busyKey !== null;
@@ -250,6 +253,7 @@ export function StaffEditForm({
       setIsRider(initialData.employeeProfile?.isRider ?? false);
       setIsShopMerchant(initialData.employeeProfile?.isShopMerchant ?? false);
       setFinanceLocationIds(initialData.financeLocationIds ?? []);
+      setInternUserId(initialData.employeeProfile?.internUserId ?? "");
     }
   }, [initialData]);
 
@@ -298,6 +302,7 @@ export function StaffEditForm({
           isRider,
           isShopMerchant,
           financeLocationIds,
+          internUserId: internUserId || null,
         }),
       });
 
@@ -599,6 +604,36 @@ export function StaffEditForm({
           WH codes (WH-1, WH56). Wholesale orders count here only — separate from personal sales, with their own wholesale target. A WH code typed in Coupon codes is moved here on save.
         </p>
       </div>
+
+      {initialData.internOptions?.length ? (
+        <div className="space-y-2">
+          <label htmlFor="staff-intern" className="text-sm font-medium">
+            Intern
+          </label>
+          <Select
+            value={internUserId || NONE_VALUE}
+            onValueChange={(value) => setInternUserId(value === NONE_VALUE ? "" : value)}
+            disabled={!canEdit || isBusy}
+          >
+            <SelectTrigger id="staff-intern">
+              <SelectValue placeholder="No intern">
+                {initialData.internOptions.find((m) => m.id === internUserId)?.name ?? "No intern"}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NONE_VALUE}>No intern</SelectItem>
+              {initialData.internOptions.map((m) => (
+                <SelectItem key={m.id} value={m.id}>
+                  {m.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="text-muted-foreground text-xs">
+            The intern can see this merchant&apos;s orders and dashboard. MER codes, sales and targets stay separate.
+          </p>
+        </div>
+      ) : null}
 
       <div className="border-t pt-4">
         <p className="text-muted-foreground mb-3 text-sm font-medium">
