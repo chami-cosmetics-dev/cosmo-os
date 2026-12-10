@@ -7,7 +7,7 @@ import { computeTotalOrderQtyForSkus } from "@/lib/osf/supplier-orders-reorder";
 import { allocateByRopCoverage } from "@/lib/store-allocation/allocate";
 import { requireStoreAllocationAccess } from "@/lib/store-allocation/auth";
 import { filterStoreAllocationColumns } from "@/lib/store-allocation/osf-columns";
-import { cosmeticsRopReferences } from "@/lib/store-allocation/shop-rop";
+import { cosmeticsRopReferences, cosmeticsStockWarehouses } from "@/lib/store-allocation/shop-rop";
 import { salesByOsfColumnLast90d } from "@/lib/store-allocation/location-sales";
 import { prisma } from "@/lib/prisma";
 import { storeAllocationPlanQuerySchema } from "@/lib/validation/store-allocation";
@@ -63,6 +63,10 @@ export async function GET(request: NextRequest) {
 
   const ropByKey = new Map(ropRows.map((r) => [r.columnKey, r.ropQty]));
   const mainRopReferences = cosmeticsRopReferences(allColumns, ropByKey);
+  const cosmeticsColumn = columns.find((column) => column.key === "cosmetics_lk");
+  const cosmeticsWarehouses = cosmeticsColumn && mainRopReferences.length
+    ? cosmeticsStockWarehouses(allColumns, cosmeticsColumn.erpnextInstanceId)
+    : [];
 
   let erpAvailable = true;
   const binMap = new Map<string, number>();
@@ -72,6 +76,11 @@ export async function GET(request: NextRequest) {
     const set = warehousesByInstance.get(col.erpnextInstanceId) ?? new Set<string>();
     for (const wh of col.warehouses) set.add(wh);
     warehousesByInstance.set(col.erpnextInstanceId, set);
+  }
+  if (cosmeticsColumn?.erpnextInstanceId && cosmeticsWarehouses.length) {
+    const set = warehousesByInstance.get(cosmeticsColumn.erpnextInstanceId) ?? new Set<string>();
+    for (const warehouse of cosmeticsWarehouses) set.add(warehouse);
+    warehousesByInstance.set(cosmeticsColumn.erpnextInstanceId, set);
   }
 
   try {
@@ -99,7 +108,7 @@ export async function GET(request: NextRequest) {
     const ropReferences = col.key === "cosmetics_lk" ? mainRopReferences : [];
     const locationRop = ropReferences.length ? ropReferences.reduce((sum, ref) => sum + ref.rop, 0) : ropByKey.get(col.key);
     const rop = locationRop != null && Number.isFinite(locationRop) ? locationRop : 0;
-    const stockRaw = stockForColumn(binMap, col.warehouses, sku);
+    const stockRaw = stockForColumn(binMap, col.key === "cosmetics_lk" && cosmeticsWarehouses.length ? cosmeticsWarehouses : col.warehouses, sku);
     const stock = stockRaw != null && Number.isFinite(stockRaw) ? stockRaw : 0;
     const need = Math.max(0, Math.floor(rop) - Math.floor(stock));
     const sales90d = salesMap.get(col.key) ?? 0;

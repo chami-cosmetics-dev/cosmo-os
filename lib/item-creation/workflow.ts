@@ -170,6 +170,26 @@ function normalizeSkuForComparison(sku: string) {
   return sku.trim().toUpperCase();
 }
 
+async function assertBarcodesDoNotExistInErp(company: string, barcodes: string[]) {
+  const instances = await getAllOsfErpInstances(company);
+  if (instances.length === 0) throw new Error("No configured ERP instance is available to validate the barcode");
+  for (const instance of instances) {
+    for (const barcode of barcodes) {
+      const filters = encodeURIComponent(JSON.stringify([["Item Barcode", "barcode", "=", barcode]]));
+      const path = `/api/resource/Item?filters=${filters}&fields=${encodeURIComponent(JSON.stringify(["name", "item_code"]))}&limit_page_length=1`;
+      let response: Response;
+      try {
+        response = await fetch(`${instance.cfg.baseUrl}${path}`, { headers: { Authorization: `token ${instance.cfg.apiKey}:${instance.cfg.apiSecret}`, Accept: "application/json" }, cache: "no-store" });
+      } catch (error) {
+        throw new Error(`Could not validate barcode in ${instance.label ?? "ERP"}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+      if (!response.ok) throw new Error(`Could not validate barcode in ${instance.label ?? "ERP"} (${response.status})`);
+      const data = await response.json() as { data?: Array<{ name?: string; item_code?: string }> };
+      if (data.data?.length) throw new Error(`Barcode ${barcode} already exists in ${instance.label ?? "ERP"} on item ${data.data[0].item_code ?? data.data[0].name ?? "unknown"}`);
+    }
+  }
+}
+
 async function assertSkusDoNotExistInErp(company: string, skus: string[]) {
   const instances = await getAllOsfErpInstances(company);
   if (instances.length === 0) {
@@ -421,6 +441,7 @@ export async function createItemRequest(
   context: UserContext,
   input: {
     sku: string;
+    barcode?: string;
     description: string;
     standardPrice: unknown;
     ogfPrice?: unknown;
@@ -437,6 +458,7 @@ export async function createItemRequest(
 
 function validateCreateInput(input: {
   sku: string;
+  barcode?: string;
   description: string;
   standardPrice: unknown;
   ogfPrice?: unknown;
@@ -448,6 +470,7 @@ function validateCreateInput(input: {
   creationSources?: unknown;
 }) {
   const sku = trimSku(input.sku);
+  const barcode = input.barcode?.trim() || "";
   const standardPrice = toDecimal(input.standardPrice, "Standard Price");
   const vaultOs = isVaultOsDeployment();
   const ogfPrice = vaultOs ? null : toDecimal(input.ogfPrice, "OGF Price");
@@ -472,11 +495,12 @@ function validateCreateInput(input: {
   if (creationSources.length === 0) throw new Error("At least one creation source is required");
   const addErp1OgfPrice = requestedErp1OgfPrice || Boolean(ogfPrice && !creationSources.includes("ERP2"));
   if (addErp1OgfPrice && !ogfPrice) throw new Error("OGF Price is required when adding OGF to ERP1");
-  return { sku, standardPrice, ogfPrice, gccPrice, addErp1OgfPrice, description, country, countryClaimType: vaultOs ? input.countryClaimType?.trim() || null : null, taxStatus, creationSources };
+  return { sku, barcode, standardPrice, ogfPrice, gccPrice, addErp1OgfPrice, description, country, countryClaimType: vaultOs ? input.countryClaimType?.trim() || null : null, taxStatus, creationSources };
 }
 
 function validateDetailsInput(input: {
   sku: string;
+  barcode?: string;
   description: string;
   standardPrice: unknown;
   ogfPrice?: unknown;
@@ -494,6 +518,7 @@ export async function createItemRequests(
   context: UserContext,
   inputs: Array<{
     sku: string;
+    barcode?: string;
     description: string;
     standardPrice: unknown;
     ogfPrice?: unknown;
@@ -509,6 +534,7 @@ export async function createItemRequests(
   const company = companyId(context);
   const validated = inputs.map(validateCreateInput);
   if (validated.length === 0) throw new Error("At least one item is required");
+  for (const item of validated) if (!item.barcode) throw new Error(`Barcode is required for ${item.sku}`);
   const duplicateSkus = validated
     .map((item) => item.sku)
     .filter(
@@ -518,7 +544,16 @@ export async function createItemRequests(
   if (duplicateSkus.length > 0) {
     throw new Error(`Duplicate SKU in request: ${Array.from(new Set(duplicateSkus)).join(", ")}`);
   }
+  const duplicateBarcodes = validated.map((item) => item.barcode).filter((barcode, index, all) => all.indexOf(barcode) !== index);
+  if (duplicateBarcodes.length > 0) throw new Error(`Duplicate barcode in request: ${[...new Set(duplicateBarcodes)].join(", ")}`);
   await assertSkusDoNotExistInErp(company, validated.map((item) => item.sku));
+  await assertBarcodesDoNotExistInErp(company, validated.map((item) => item.barcode));
+
+  const activeBarcode = await prisma.itemCreationRequest.findFirst({
+    where: { companyId: company, overallStatus: "IN_PROGRESS", barcode: { in: validated.map((item) => item.barcode) } },
+    select: { barcode: true, sku: true },
+  });
+  if (activeBarcode) throw new Error(`Barcode ${activeBarcode.barcode} already has an active Item Creation request for ${activeBarcode.sku}`);
 
   return prisma.$transaction(async (tx) => {
     const brandAllocations = isVaultOsDeployment()
@@ -550,6 +585,7 @@ export async function createItemRequests(
         data: {
           companyId: company,
           sku: item.sku,
+          barcode: item.barcode,
           description: item.description,
           standardPrice: item.standardPrice,
           ogfPrice: item.ogfPrice,

@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
+import { isGrnReadyForDownstream } from "@/lib/grn-stage-readiness";
 import { z } from "zod";
 
 import { fetchStandardSellingPricesBySku } from "@/lib/sticker-lwk-erp-price";
@@ -79,7 +81,7 @@ export async function GET(request: NextRequest) {
   const receiptWhere = {
     deletedAt: null,
     docstatus: { not: 2 },
-    receivedAt: { not: null },
+    ...(isVaultOsDeployment() ? { receivedAt: { not: null } } : { handoverAt: { not: null }, valuedAt: { not: null } }),
     ...(dateFilter
       ? {
           OR: [
@@ -100,6 +102,7 @@ export async function GET(request: NextRequest) {
         name: true,
         supplier: true,
         supplierName: true,
+        handoverAt: true, valuedAt: true, valuationConfirmedAt: true, requiresValuationConfirmation: true, receivedAt: true,
         company: { select: { name: true } },
         companyLocation: {
           select: {
@@ -127,6 +130,7 @@ export async function GET(request: NextRequest) {
         name: true,
         supplier: true,
         supplierName: true,
+        handoverAt: true, valuedAt: true, valuationConfirmedAt: true, requiresValuationConfirmation: true, receivedAt: true,
         company: { select: { name: true } },
         companyLocation: {
           select: {
@@ -152,10 +156,10 @@ export async function GET(request: NextRequest) {
     ),
   ];
   const eligibleLiveReceipts = liveReceipts.filter(
-    (receipt) => !isIntercompanyGrnSupplier(receipt, intercompanySupplierPrefixes),
+    (receipt) => !isIntercompanyGrnSupplier(receipt, intercompanySupplierPrefixes) && isGrnReadyForDownstream(receipt),
   );
   const eligibleBackfillReceipts = backfillReceipts.filter(
-    (receipt) => !isIntercompanyGrnSupplier(receipt, intercompanySupplierPrefixes),
+    (receipt) => !isIntercompanyGrnSupplier(receipt, intercompanySupplierPrefixes) && isGrnReadyForDownstream(receipt),
   );
 
   const backfillReceiptNames = [...new Set(eligibleBackfillReceipts.map((receipt) => receipt.name))];
@@ -305,10 +309,10 @@ export async function POST(request: NextRequest) {
             name: item.purchaseReceiptName,
             deletedAt: null,
             docstatus: { not: 2 },
-            receivedAt: { not: null },
+            ...(isVaultOsDeployment() ? { receivedAt: { not: null } } : { handoverAt: { not: null }, valuedAt: { not: null } }),
             items: { some: { itemCode: item.itemCode } },
           },
-          select: { name: true, supplier: true, supplierName: true },
+          select: { name: true, supplier: true, supplierName: true, handoverAt: true, valuedAt: true, valuationConfirmedAt: true, requiresValuationConfirmation: true, receivedAt: true },
         })
       : await prisma.grnPurchaseReceipt.findFirst({
           where: {
@@ -316,12 +320,12 @@ export async function POST(request: NextRequest) {
             name: item.purchaseReceiptName,
             deletedAt: null,
             docstatus: { not: 2 },
-            receivedAt: { not: null },
+            ...(isVaultOsDeployment() ? { receivedAt: { not: null } } : { handoverAt: { not: null }, valuedAt: { not: null } }),
             items: { some: { itemCode: item.itemCode } },
           },
-          select: { name: true, supplier: true, supplierName: true },
+          select: { name: true, supplier: true, supplierName: true, handoverAt: true, valuedAt: true, valuationConfirmedAt: true, requiresValuationConfirmation: true, receivedAt: true },
         });
-    if (!receipt || isIntercompanyGrnSupplier(receipt, intercompanySupplierPrefixes)) return null;
+    if (!receipt || isIntercompanyGrnSupplier(receipt, intercompanySupplierPrefixes) || !isGrnReadyForDownstream(receipt)) return null;
     return item;
   }));
   if (validItems.some((item) => !item)) {
@@ -363,8 +367,7 @@ export async function POST(request: NextRequest) {
               data: {
                 valuedAt: null,
                 valuedById: null,
-                receivedAt: null,
-                receivedById: null,
+                ...(isVaultOsDeployment() ? { receivedAt: null, receivedById: null } : {}),
                 valuationRejectedAt: now,
                 valuationRejectedById: user.id,
               },
@@ -374,8 +377,7 @@ export async function POST(request: NextRequest) {
               data: {
                 valuedAt: null,
                 valuedById: null,
-                receivedAt: null,
-                receivedById: null,
+                ...(isVaultOsDeployment() ? { receivedAt: null, receivedById: null } : {}),
                 valuationRejectedAt: now,
                 valuationRejectedById: user.id,
               },

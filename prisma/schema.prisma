@@ -425,6 +425,7 @@ model ItemCreationRequest {
   id                          String                              @id @default(cuid())
   companyId                   String
   sku                         String
+  barcode                     String?
   description                 String
   standardPrice               Decimal                             @db.Decimal(12, 2)
   ogfPrice                    Decimal?                            @db.Decimal(12, 2)

@@ -25,7 +25,7 @@ export function buildInventoryAgeingWorkbook(report: Report): Buffer {
     XLSX.utils.book_append_sheet(book, sheet, title);
   };
   add('Ageing Summary', [
-    ['Item Code', 'Barcode', 'Description', 'Brand', 'Selling Rate', 'Total Remaining Stock', 'Total Cost', 'Pending Cost Qty', 'Unallocated Qty', ...labels.flatMap((label) => [label, null]), 'Cost Status'],
+    ['Item Code', 'Barcode', 'Description', 'Brand', 'Selling Rate', 'Eligible PR Stock', 'Total Cost', 'Pending Cost Qty', 'Unallocated Qty', ...labels.flatMap((label) => [label, null]), 'Cost Status'],
     [null, null, null, null, null, null, null, null, null, ...labels.flatMap(() => ['Qty', 'Cost']), null],
     ...report.items.map((row) => [row.itemCode, row.barcode, row.description, row.brand, row.sellingRate, row.totalStockLeft, row.totalCost, row.unpricedQty, row.unallocatedQty, ...bucketValues(row.buckets), row.costStatus]),
   ], true);
@@ -44,7 +44,7 @@ export function buildInventoryAgeingWorkbook(report: Report): Buffer {
   const exceptions = report.items.filter((row) => row.unallocatedQty > 0 || row.unpricedQty > 0);
   if (exceptions.length) add('Exceptions', [
     ['Item Code', 'Description', 'Brand', 'Actual Remaining Stock', 'Allocated Qty', 'Unallocated Qty', 'Confirmed Cost', 'Pending Cost Qty', 'Source PR IDs', 'Reason'],
-    ...exceptions.map((row) => [row.itemCode, row.description, row.brand, row.totalStockLeft, row.totalStockLeft - row.unallocatedQty, row.unallocatedQty, row.totalCost, row.unpricedQty, [...new Set(row.layers.map((layer) => layer.prName))].join(', '), [row.unallocatedQty > 0 ? 'Insufficient external PR history' : '', row.unpricedQty > 0 ? 'Missing or partial submitted PI' : ''].filter(Boolean).join('; ')]),
+    ...exceptions.map((row) => [row.itemCode, row.description, row.brand, row.totalStockLeft + row.unallocatedQty, row.totalStockLeft, row.unallocatedQty, row.totalCost, row.unpricedQty, [...new Set(row.layers.map((layer) => layer.prName))].join(', '), [row.unallocatedQty > 0 ? 'No eligible external PR layer; origin may be reconciliation or another movement' : '', row.unpricedQty > 0 ? 'Missing or partial submitted PI' : ''].filter(Boolean).join('; ')]),
   ]);
   const bytes = XLSX.write(book, { bookType: 'xlsx', type: 'buffer', cellStyles: true }) as Buffer;
   return Buffer.from(bytes);
