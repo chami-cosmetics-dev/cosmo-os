@@ -4,6 +4,7 @@ import { z } from "zod";
 import { autoMatchIntercompanyGrn, tallyPurchaseInvoicePrices } from "@/lib/grn";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { isIntercompanyPurchaseSupplier } from "@/lib/osf/erp-purchases";
+import { erpDocumentOwner } from "@/lib/erp-payment-entry-owner";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserContext, requirePermission } from "@/lib/rbac";
 
@@ -330,6 +331,8 @@ export async function POST(
     if (!instance || !row.companyLocation?.erpnextCompany) {
       return NextResponse.json({ error: "ERP connection is missing for this GRN" }, { status: 409 });
     }
+    const erpOwner = erpDocumentOwner(user);
+    if (!erpOwner) return NextResponse.json({ error: "Your ERP username is not set" }, { status: 409 });
     const authHeader = { Authorization: `token ${instance.apiKey}:${instance.apiSecret}`, "Content-Type": "application/json" };
     const recordSubmitError = async (message: string, status = 502) => {
       await prisma.grnPurchaseReceipt.update({
@@ -411,8 +414,17 @@ export async function POST(
       if (latest.docstatus === 0) {
         let submitError: string | null = null;
         try {
-          const submitted = await fetch(`${erpBaseUrl}/api/method/frappe.client.submit`, {
-            method: "POST", headers: authHeader, body: JSON.stringify({ doc: { ...latest, doctype: "Purchase Invoice" } }), signal: AbortSignal.timeout(30000),
+          const submitted = await fetch(`${erpBaseUrl}/api/method/cosmo_save_doc`, {
+            method: "POST", headers: authHeader, body: JSON.stringify({
+              owner: erpOwner,
+              action: "submit",
+              doc: {
+                doctype: "Purchase Invoice",
+                name: invoiceName,
+                company: row.companyLocation.erpnextCompany,
+                purchase_receipt: row.name,
+              },
+            }), signal: AbortSignal.timeout(30000),
           });
           if (!submitted.ok) submitError = `ERP rejected ${invoiceName}: ${(await submitted.text()).slice(0, 700)}`;
         } catch (error) {
