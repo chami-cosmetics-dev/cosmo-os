@@ -20,12 +20,14 @@ type DumpReportsPanelProps = {
   historicalYears: number[];
   permissionKeys: string[];
   recentLogs?: ReportDownloadLogRecord[];
-  /** Report storage is set up, so the saved-copy download can be offered. */
+  /** Report storage is set up, so downloads try the saved copy first. */
   savedReports?: boolean;
 };
 
 type ReportAction = {
   href: string;
+  /** Saved copy of the same report, tried before `href`. */
+  savedHref?: string;
   label: string;
   permission: string;
   tone?: "emerald" | "sky" | "amber";
@@ -69,6 +71,7 @@ function ReportRow({ title, subtitle, actions }: { title: string; subtitle: stri
           <DumpDownloadButton
             key={action.href}
             href={action.href}
+            savedHref={action.savedHref}
             label={action.label}
             className={toneClass(action.tone)}
             disabled={busyHref !== null && busyHref !== action.href}
@@ -193,10 +196,7 @@ export function DumpReportsPanel({ historicalYears, permissionKeys, recentLogs =
               title="Web-site Invoice Detail (Invoice Wise) [Last 90 Days]"
               subtitle="Invoice-wise website and manual order export for the last 90 days."
               actions={allowedActions([
-                ...(savedReports
-                  ? [{ href: "/api/admin/reports/orders?report=invoice&range=last-90&source=saved", label: "Fast download", permission: REPORT_DUMP_PERMISSIONS.invoice90, tone: "emerald" as const }]
-                  : []),
-                { href: "/api/admin/reports/orders?report=invoice&range=last-90", label: savedReports ? "Full live download" : "Dump 2", permission: REPORT_DUMP_PERMISSIONS.invoice90, tone: "sky" },
+                { href: "/api/admin/reports/orders?report=invoice&range=last-90", savedHref: savedReports ? "/api/admin/reports/orders?report=invoice&range=last-90&source=saved" : undefined, label: "Dump 2", permission: REPORT_DUMP_PERMISSIONS.invoice90, tone: "sky" },
               ])}
             />
             <ReportRow
@@ -245,10 +245,7 @@ export function DumpReportsPanel({ historicalYears, permissionKeys, recentLogs =
                 title="Web-site Invoice Item Detail (Invoice Wise) [Processed Up to Last Day]"
                 subtitle="Invoice item warehouse export for the last 360 days ending yesterday."
                 actions={allowedActions([
-                  ...(savedReports
-                    ? [{ href: "/api/admin/reports/orders?report=invoice-item&range=warehouse-360&source=saved", label: "Fast download", permission: REPORT_DUMP_PERMISSIONS.warehouseInvoiceItem, tone: "emerald" as const }]
-                    : []),
-                  { href: "/api/admin/reports/orders?report=invoice-item&range=warehouse-360", label: savedReports ? "Full live download" : "Dump 3", permission: REPORT_DUMP_PERMISSIONS.warehouseInvoiceItem, tone: "sky" },
+                  { href: "/api/admin/reports/orders?report=invoice-item&range=warehouse-360", savedHref: savedReports ? "/api/admin/reports/orders?report=invoice-item&range=warehouse-360&source=saved" : undefined, label: "Dump 3", permission: REPORT_DUMP_PERMISSIONS.warehouseInvoiceItem, tone: "sky" },
                 ])}
               />
             </CardContent>

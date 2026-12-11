@@ -198,6 +198,16 @@ export function dumpWindowPageHref(href: string, page: DumpKeyWindow, includeHea
   return `${url.pathname}${url.search}`
 }
 
+/** The saved copy of a report, or null when the live download should run instead. */
+export async function fetchSavedDump(href: string) {
+  try {
+    const res = await fetch(href, { credentials: "same-origin" })
+    return res.ok ? res : null
+  } catch {
+    return null
+  }
+}
+
 export function dumpFinalizeHref(href: string) {
   const url = new URL(href, "https://dump.local")
   url.searchParams.set("finalize", "1")

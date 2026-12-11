@@ -138,17 +138,17 @@ describe.each([
     expect((await savedCsv()).csv).toContain("New Merchant");
   });
 
-  it("builds and saves the copy on the first download instead of waiting for the night job", async () => {
+  it("does not build during a download when there is no copy", async () => {
+    const res = await download("&source=saved" + buildExtra);
+    expect(res.status).toBe(409);
     expect(store.saved).toBeNull();
-    const { csv } = await savedCsv();
-    expect(csv).toBe(await liveCsv());
-    expect(store.saved).not.toBeNull();
   });
 
-  it("rebuilds an old copy on download", async () => {
+  it("leaves an old copy for the night job", async () => {
     await download("&source=build" + buildExtra);
     (store.saved as DumpSnapshot).builtAt = "2020-01-01T00:00:00Z";
-    expect((await savedCsv()).csv).toBe(await liveCsv());
-    expect(new Date((store.saved as DumpSnapshot).builtAt).getFullYear()).toBeGreaterThan(2020);
+    const res = await download("&source=saved" + buildExtra);
+    expect(res.status).toBe(409);
+    expect((store.saved as DumpSnapshot).builtAt).toBe("2020-01-01T00:00:00Z");
   });
 });
