@@ -13,7 +13,11 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import type { ItemDraftingDashboardData } from "@/lib/discontinued-items/dashboard";
-import type { ItemDraftingSummary, ShopifyDraftGroup } from "@/lib/discontinued-items/dashboard-summary";
+import type {
+  ItemDraftingSummary,
+  LostSearchTraffic,
+  ShopifyDraftGroup,
+} from "@/lib/discontinued-items/dashboard-summary";
 import { formatAppIsoDate } from "@/lib/format-datetime";
 import { cn } from "@/lib/utils";
 
@@ -44,6 +48,82 @@ const CARD_HEAD_CLASS =
   "space-y-1 border-b border-border/50 bg-[linear-gradient(180deg,color-mix(in_srgb,var(--background)_90%,white),color-mix(in_srgb,var(--secondary)_10%,transparent))] pt-3 pb-3 text-center [.border-b]:pb-3";
 const CARD_BODY_CLASS =
   "bg-[linear-gradient(180deg,transparent,color-mix(in_srgb,var(--secondary)_6%,transparent))] pt-3 pb-3";
+
+/**
+ * "Lost Search Traffic": the Google Search Console numbers the still-drafted items had, as four
+ * headline tiles and one meter (clicks out of impressions = CTR). Text stays in text inks.
+ */
+function LostTrafficCard({ lost }: { lost: LostSearchTraffic }) {
+  const tiles = [
+    { label: "Impressions", value: formatNumber(lost.impressions), hint: "Times shown in Google search" },
+    { label: "Clicks", value: formatNumber(lost.clicks), hint: "Visits from Google search" },
+    {
+      label: "CTR",
+      value: lost.ctr != null ? `${(lost.ctr * 100).toFixed(2)}%` : "-",
+      hint: "Clicks ÷ impressions",
+    },
+    {
+      label: "Avg position",
+      value: lost.avgPosition != null ? lost.avgPosition.toFixed(1) : "-",
+      hint: "Weighted by impressions (lower is better)",
+    },
+  ];
+  // The meter: a hairline-thin share is still visible (min 2px) when CTR is tiny but not zero.
+  const ctrPct = lost.ctr != null ? Math.min(100, lost.ctr * 100) : 0;
+  return (
+    <Card className={CARD_CLASS} aria-labelledby="item-drafting-lost-traffic-title">
+      <CardHeader className={CARD_HEAD_CLASS}>
+        <h3 id="item-drafting-lost-traffic-title" className="text-base font-semibold">
+          Lost Search Traffic 😵😵
+        </h3>
+        <p className="text-xs text-muted-foreground">
+          Google Search Console totals of the {formatNumber(lost.items)} items drafted in Shopify by the
+          team (Draft button), as saved at the Draft click. Items drafted by the system are left out.
+        </p>
+      </CardHeader>
+      <CardContent className={cn(CARD_BODY_CLASS, "space-y-4")}>
+        <dl className="grid grid-cols-2 gap-3 md:grid-cols-4">
+          {tiles.map((tile) => (
+            <div key={tile.label} className="rounded-xl border border-border/60 bg-background/60 px-4 py-3">
+              <dt className="text-xs font-medium text-muted-foreground">{tile.label}</dt>
+              <dd className="mt-1 text-2xl font-semibold tabular-nums">{tile.value}</dd>
+              <dd className="mt-0.5 text-[11px] text-muted-foreground">{tile.hint}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="space-y-1.5">
+          <div className="flex items-baseline justify-between gap-2 text-xs">
+            <span className="text-muted-foreground">Clicks out of impressions</span>
+            <span className="tabular-nums">
+              {formatNumber(lost.clicks)} of {formatNumber(lost.impressions)}
+            </span>
+          </div>
+          <div
+            className="h-2 overflow-hidden rounded-full bg-muted"
+            role="meter"
+            aria-label="Click-through rate"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={Number(ctrPct.toFixed(2))}
+            title={lost.ctr != null ? `CTR ${(lost.ctr * 100).toFixed(2)}%` : "No impressions"}
+          >
+            <div
+              className="h-full rounded-full"
+              style={{ width: ctrPct > 0 ? `max(2px, ${ctrPct}%)` : 0, backgroundColor: COLORS.red }}
+            />
+          </div>
+          <p className="text-[11px] text-muted-foreground">
+            {lost.items === 0
+              ? "No items drafted with the Draft button yet."
+              : lost.withData === lost.items
+              ? "Every drafted item has Search Console data."
+              : `${formatNumber(lost.withData)} of ${formatNumber(lost.items)} items have Search Console data; the rest were not in the report.`}
+          </p>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
 
 function DoughnutCard({
   id,
@@ -354,6 +434,7 @@ export function ItemDraftingDashboardCharts({
           </div>
         </DialogContent>
       </Dialog>
+      <LostTrafficCard lost={summary.lostTraffic} />
       <div className="grid gap-4 md:grid-cols-3">
         <DoughnutCard
           id="item-drafting-donut-purchasing"
