@@ -19,6 +19,7 @@ import {
   dumpPageIncludesHeader,
   dumpProgressPercent,
   dumpWindowPageHref,
+  fetchSavedDump,
   nextDumpPageHref,
   parseContentDispositionFilename,
   parseDumpCountHeader,
@@ -30,6 +31,8 @@ import { cn } from "@/lib/utils";
 
 type DumpDownloadButtonProps = {
   href: string;
+  /** Tried first; any failure falls back to `href`. */
+  savedHref?: string;
   label: string;
   className?: string;
   disabled?: boolean;
@@ -89,6 +92,7 @@ function triggerBlobDownload(blob: Blob, fileName: string) {
 
 export function DumpDownloadButton({
   href,
+  savedHref,
   label,
   className,
   disabled,
@@ -181,7 +185,8 @@ export function DumpDownloadButton({
         return true;
       }
 
-      if (await downloadParallelInvoiceDump()) return;
+      let savedRes = savedHref ? await fetchSavedDump(savedHref) : null;
+      if (!savedRes && (await downloadParallelInvoiceDump())) return;
 
       const chunks: BlobPart[] = [];
       let pageHref = href;
@@ -194,7 +199,8 @@ export function DumpDownloadButton({
       const maxPages = 5000;
 
       for (let page = 0; page < maxPages; page += 1) {
-        const res = await fetch(pageHref, { credentials: "same-origin" });
+        const res = savedRes ?? (await fetch(pageHref, { credentials: "same-origin" }));
+        savedRes = null;
         if (!res.ok) throw new Error(await readDumpError(res));
 
         contentType = res.headers.get("Content-Type") ?? contentType;

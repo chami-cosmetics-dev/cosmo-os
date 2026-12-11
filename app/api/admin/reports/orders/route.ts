@@ -1066,6 +1066,7 @@ async function buildAndSaveSnapshot(companyId: string, kind: SnapshotKind, from:
   // Saved only when every page succeeded; a failure leaves the previous copy.
   const snapshot: DumpSnapshot = { builtAt, headers, orders: await buildSnapshotOrders(companyId, ids, headers, kind) };
   await saveDumpSnapshot(companyId, kind, snapshot);
+  console.log(`[report-snapshot] ${kind} built: ${snapshot.orders.length} orders in ${Date.now() - Date.parse(builtAt)}ms`);
   return snapshot;
 }
 
@@ -1090,19 +1091,21 @@ async function buildSavedItemDumps(request: NextRequest) {
 }
 
 /** The saved report, brought up to date with what changed since it was built. */
-async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, to: Date, headers: string[], justBuilt = false): Promise<NextResponse | { csv: string; total: number; builtAt: Date }> {
-  const unavailable = (reason: string) =>
-    NextResponse.json({ error: `${reason} Use the full live download.` }, { status: 409 });
+async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, to: Date, headers: string[]): Promise<NextResponse | { csv: string; total: number; builtAt: Date }> {
+  const startedAt = Date.now();
+  const unavailable = (reason: string) => {
+    console.warn(`[report-snapshot] ${kind} not used: ${reason}`);
+    return NextResponse.json({ error: `${reason} Use the full live download.` }, { status: 409 });
+  };
   if (!isSnapshotStorageConfigured()) return unavailable("Saved reports are not set up.");
-  // No usable copy (first download, old, or new columns): build and save it now instead of waiting for the night job.
-  let snapshot = justBuilt ? null : await loadDumpSnapshot(companyId, kind);
+  // Never built here: that takes minutes, while the button can start the live download at once.
+  const snapshot = await loadDumpSnapshot(companyId, kind);
   if (
     !snapshot ||
     Date.now() - new Date(snapshot.builtAt).getTime() > SNAPSHOT_MAX_AGE_MS ||
     snapshot.headers.join() !== headers.join()
   ) {
-    if (justBuilt) return unavailable("The saved report could not be built.");
-    snapshot = await buildAndSaveSnapshot(companyId, kind, from, to, headers);
+    return unavailable("No up-to-date saved report yet.");
   }
   const builtAt = new Date(snapshot.builtAt);
 
@@ -1113,11 +1116,7 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
   ]);
   const saved = new Map(snapshot.orders.map((entry) => [entry[0], entry]));
   const stale = ids.filter((id) => !saved.has(id) || changes.orderIds.has(id));
-  if (stale.length > SNAPSHOT_MAX_CHANGED_ORDERS) {
-    if (justBuilt) return unavailable("Too much has changed since the saved report.");
-    await buildAndSaveSnapshot(companyId, kind, from, to, headers);
-    return savedItemDump(companyId, kind, from, to, headers, true);
-  }
+  if (stale.length > SNAPSHOT_MAX_CHANGED_ORDERS) return unavailable("Too much has changed since the saved report.");
   const rebuilt = new Map((await buildSnapshotOrders(companyId, stale, headers, kind)).map((entry) => [entry[0], entry]));
 
   // Unchanged orders can still carry a customer who bought again or was re-allocated.
@@ -1127,11 +1126,7 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
     const phone = rebuilt.has(id) ? "" : saved.get(id)?.[1];
     if (phone && dumpPhoneKeys(phone).some((key) => changes.phoneKeys.has(key))) phones.add(phone);
   }
-  if (phones.size > SNAPSHOT_MAX_CHANGED_PHONES) {
-    if (justBuilt) return unavailable("Too many customers changed since the saved report.");
-    await buildAndSaveSnapshot(companyId, kind, from, to, headers);
-    return savedItemDump(companyId, kind, from, to, headers, true);
-  }
+  if (phones.size > SNAPSHOT_MAX_CHANGED_PHONES) return unavailable("Too many customers changed since the saved report.");
   const [contactByPhone, merchants] = await Promise.all([
     loadDumpContactFieldsByPhones(companyId, [...phones], refs.aliasToRoster),
     loadDumpAllocatedMerchants(companyId, refs.aliasToRoster),
@@ -1158,6 +1153,7 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
       total += 1;
     }
   }
+  console.log(`[report-snapshot] ${kind} served in ${Date.now() - startedAt}ms: ${stale.length} orders rebuilt, ${phones.size} customers refreshed, copy built ${snapshot.builtAt}`);
   return { csv: lines.join(""), total, builtAt };
 }
 
@@ -1258,7 +1254,7 @@ export async function GET(request: NextRequest) {
     try {
       const result = await savedItemDump(companyId, savedKind, from, to, csvHeaders);
       if (result instanceof NextResponse) return result;
-      const savedName = `order-invoice-item-${label}-saved-${result.builtAt.toISOString().slice(0, 10)}.csv`;
+      const savedName = `order-invoice-${savedKind === "item-360" ? "item-" : ""}${label}-saved-${result.builtAt.toISOString().slice(0, 10)}.csv`;
       await logReportDownload({
         companyId,
         userId: auth.context?.user?.id,
