@@ -89,6 +89,7 @@ import { resolveCustomerPhone, resolveShippingPhone } from "@/lib/order-sms-reso
 import { getOrderDumpPermission, getUtilityOrderDumpPermission } from "@/lib/report-permissions";
 import { requirePermission } from "@/lib/rbac";
 import { parseAppCalendarDayEnd, parseAppCalendarDayStart } from "@/lib/format-datetime";
+import { timedReport } from "@/lib/reports/time-report";
 
 type ReportKind = "invoice" | "invoice-item";
 type RangeKind = "last-90" | "warehouse-360" | "historical-year" | "custom";
@@ -1167,7 +1168,7 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const source = request.nextUrl.searchParams.get("source");
   if (source === "build") return buildSavedItemDumps(request);
   const report = parseReportKind(request.nextUrl.searchParams.get("report"));
@@ -1868,6 +1869,4 @@ export async function GET(request: NextRequest) {
   });
 }
 
-
-
-
+export const GET = timedReport("orders", handleGet);
