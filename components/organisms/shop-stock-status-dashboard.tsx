@@ -72,7 +72,9 @@ export function ShopStockStatusDashboard({
   data,
   loading,
   onOpenLocation,
+  companyOnly = false,
 }: {
+  companyOnly?: boolean;
   data: ShopStockStatus | null;
   loading: boolean;
   /** Card click: open that view (shops / online) filtered to that location. */
@@ -132,8 +134,13 @@ export function ShopStockStatusDashboard({
           hover the doughnut for the number of Common SKUs.
         </span>
       </div>
-      <CardSection title="Shops" cards={shops} onOpen={onOpenLocation} />
-      <CardSection title="Online" cards={online} onOpen={onOpenLocation} />
+      {companyOnly ? null : <CardSection title="Shops" cards={shops} onOpen={onOpenLocation} />}
+      <CardSection
+        title={companyOnly ? "Companies" : "Online"}
+        cards={online}
+        onOpen={onOpenLocation}
+        openTitle={companyOnly ? "COMPANIES" : undefined}
+      />
     </div>
   );
 }
@@ -142,8 +149,11 @@ function CardSection({
   title,
   cards,
   onOpen,
+  openTitle,
 }: {
   title: string;
+  /** The table tab's name in the card tooltip, when it is not SHOPS / ONLINE. */
+  openTitle?: string;
   cards: DashboardCard[];
   onOpen: (tab: ShopStockTab, columnKey: string) => void;
 }) {
@@ -158,6 +168,7 @@ function CardSection({
             key={`${card.tab}-${card.key}`}
             card={card}
             onOpen={() => onOpen(card.tab, card.key)}
+            openTitle={openTitle}
           />
         ))}
       </div>
@@ -168,7 +179,9 @@ function CardSection({
 function LocationCard({
   card,
   onOpen,
+  openTitle,
 }: {
+  openTitle?: string;
   card: DashboardCard;
   onOpen: () => void;
 }) {
@@ -185,7 +198,7 @@ function LocationCard({
           onOpen();
         }
       }}
-      title={`Open ${card.tab === "shops" ? "SHOPS" : "ONLINE"} filtered to ${card.label}`}
+      title={`Open ${openTitle ?? (card.tab === "shops" ? "SHOPS" : "ONLINE")} filtered to ${card.label}`}
       className="relative cursor-pointer gap-0 overflow-visible py-0 rounded-2xl border border-border/70 bg-card shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md focus-visible:ring-2 focus-visible:ring-primary focus-visible:outline-none"
     >
       {band ? (

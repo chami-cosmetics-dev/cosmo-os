@@ -10,35 +10,48 @@ import {
   type ShopStockLocationCounts,
 } from "@/lib/shop-stock-status/calc";
 import { shopStockLocationColumns, type ShopStockStatus } from "@/lib/shop-stock-status/config";
-import type { StockHealthStatus } from "@/lib/stock-health/config";
+import {
+  isOptionalStockHealthStatus,
+  STOCK_HEALTH_STATUSES,
+  type StockHealthStatus,
+} from "@/lib/stock-health/config";
 
 export type CompanyWiseLocation = {
-  type: "Shop" | "Online";
+  type: "Shop" | "Online" | "Company";
   label: string;
   /** Counts per priority at that location (no ROP + no stock there = not counted). */
   byPriority: Partial<Record<StockHealthStatus, ShopStockLocationCounts>>;
 };
 
 /** The active locations' rows, from the Shop Stock Status data (same as the dashboard cards). */
-export function buildCompanyWiseLocations(shopStock: Pick<ShopStockStatus, "tabs" | "columns">): CompanyWiseLocation[] {
+export function buildCompanyWiseLocations(
+  shopStock: Pick<ShopStockStatus, "tabs" | "columns" | "companyOnly">,
+): CompanyWiseLocation[] {
+  const shops = shopStock.companyOnly ? [] : shopStockLocationColumns(shopStock.columns, "shops");
   return [
-    ...shopStockLocationColumns(shopStock.columns, "shops").map((c) => ({
+    ...shops.map((c) => ({
       type: "Shop" as const,
       label: c.label,
       byPriority: summarizeShopStockLocationByPriority(shopStock.tabs.shops, c.key),
     })),
     ...shopStockLocationColumns(shopStock.columns, "online").map((c) => ({
-      type: "Online" as const,
+      type: shopStock.companyOnly ? ("Company" as const) : ("Online" as const),
       label: c.label,
       byPriority: summarizeShopStockLocationByPriority(shopStock.tabs.online, c.key),
     })),
   ];
 }
 
-/** Priorities shown: Top, Low, Newly Added, Discontinue (+ Blank only when it has items). */
+/** The Type column (Shop / Online); left out where every row is a company (Vault OS). */
+export function companyWiseShowsType(locations: CompanyWiseLocation[]): boolean {
+  return locations.some((l) => l.type !== "Company");
+}
+
+/** Priorities shown: Top, Low, Newly Added, Discontinue (+ the optional ones only when they have items). */
 export function companyWisePriorities(locations: CompanyWiseLocation[]): StockHealthStatus[] {
-  const base: StockHealthStatus[] = ["Top", "Low", "Newly Added", "Discontinue"];
-  return locations.some((l) => (l.byPriority.Blank?.total ?? 0) > 0) ? [...base, "Blank"] : base;
+  return STOCK_HEALTH_STATUSES.filter(
+    (status) => !isOptionalStockHealthStatus(status) || locations.some((l) => (l.byPriority[status]?.total ?? 0) > 0),
+  );
 }
 
 export const EMPTY_COMPANY_WISE_COUNTS: ShopStockLocationCounts = {
@@ -76,7 +89,7 @@ export const COMPANY_WISE_GROUPS: CompanyWiseGroup[] = [
   { label: "No ROP - With Stock", band: "noRopWithStock", count: (c) => c.noRopWithStock },
   { label: "No ROP - With Stock %", band: "noRopWithStock", count: (c) => c.noRopWithStock, pct: true },
   // Top only (counted in Top's Grand Total); other priorities leave these items out.
-  { label: "No ROP - No Stock", band: "noRopNoStock", count: (c) => c.noRopNoStock, only: ["Top"] },
+  { label: "No ROP - No Stock", band: "noRopNoStock", count: (c) => c.noRopNoStock, only: ["Top", "Top Priority / WS"] },
   { label: "Grand Total", band: "total", count: (c) => c.total },
 ];
 
@@ -90,6 +103,7 @@ export const COMPANY_WISE_OUT_OF_STOCK_GROUPS: CompanyWiseGroup[] = [
 /** Short sub-column labels (key under the table). */
 export const COMPANY_WISE_PRIORITY_SHORT: Record<StockHealthStatus, string> = {
   Top: "Top",
+  "Top Priority / WS": "Top/WS",
   Low: "Low",
   "Newly Added": "New",
   Discontinue: "Disc.",

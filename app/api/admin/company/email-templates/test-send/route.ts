@@ -164,7 +164,7 @@ export async function POST(request: NextRequest) {
       placeholders = { ...SAMPLE_PLACEHOLDERS, ...stockHealth.placeholders };
       attachments = stockHealth.attachments;
     }
-    // Newly Added Priority Review: this month's real review in the template + its Excel.
+    // Newly Added Priority Review / its follow-up: this month's real review in the template + its Excel.
     const newlyAdded = await loadNewlyAddedReviewTestPlaceholders(user.companyId, parsed.data.key);
     if (newlyAdded) {
       placeholders = { ...SAMPLE_PLACEHOLDERS, ...newlyAdded.placeholders };

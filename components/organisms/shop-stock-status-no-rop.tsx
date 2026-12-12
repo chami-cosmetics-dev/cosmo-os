@@ -32,6 +32,7 @@ import {
   DEFAULT_NO_ROP_FILTERS,
   NO_ROP_CHANNEL_LABELS,
   NO_ROP_CHANNELS,
+  NO_ROP_COMPANIES_LABEL,
   NO_ROP_SORT_LABELS,
   noRopChannelColumns,
   noRopFiltersActive,
@@ -41,7 +42,7 @@ import {
   type NoRopRow,
   type NoRopSort,
 } from "@/lib/shop-stock-status/no-rop";
-import { STOCK_HEALTH_STATUSES, type StockHealthStatus } from "@/lib/stock-health/config";
+import { STOCK_HEALTH_STATUSES, type StockHealthStatus, isOptionalStockHealthStatus } from "@/lib/stock-health/config";
 import { cn } from "@/lib/utils";
 
 const STOCK_OPS = Object.keys(SHOP_STOCK_PERCENT_OP_LABELS) as ShopStockPercentOp[];
@@ -62,7 +63,10 @@ export function ShopStockNoRopTable({
   columns: tabColumns,
   loading,
   onViewChange,
+  companyOnly = false,
 }: {
+  /** Vault OS: only the companies view, so no view switch. */
+  companyOnly?: boolean;
   /** The Shops + Online tab's rows. */
   shopsRows: ShopStockRow[] | null;
   /** The Online tab's rows. */
@@ -73,7 +77,7 @@ export function ShopStockNoRopTable({
   /** Reports the rows shown + filters (must be a stable callback). */
   onViewChange: (view: NoRopView) => void;
 }) {
-  const [channel, setChannel] = useState<NoRopChannel>("shops");
+  const [channel, setChannel] = useState<NoRopChannel>(companyOnly ? "online" : "shops");
   const [filters, setFilters] = useState<NoRopFilters>(DEFAULT_NO_ROP_FILTERS);
   const set = (patch: Partial<NoRopFilters>) => setFilters((prev) => ({ ...prev, ...patch }));
   const columns = useMemo(
@@ -95,8 +99,11 @@ export function ShopStockNoRopTable({
   );
   const shown = useMemo(() => applyNoRopFilters(rows ?? [], filters), [rows, filters]);
   const filterText = useMemo(
-    () => noRopFilterText(filters, channel, columns),
-    [filters, channel, columns],
+    () => {
+      const text = noRopFilterText(filters, channel, columns);
+      return companyOnly ? text.replace(NO_ROP_CHANNEL_LABELS.online, NO_ROP_COMPANIES_LABEL) : text;
+    },
+    [filters, channel, columns, companyOnly],
   );
 
   useEffect(() => {
@@ -106,7 +113,7 @@ export function ShopStockNoRopTable({
   const priorities = useMemo(
     () =>
       STOCK_HEALTH_STATUSES.filter(
-        (status) => status !== "Blank" || (rows ?? []).some((row) => row.priority === "Blank"),
+        (status) => !isOptionalStockHealthStatus(status) || (rows ?? []).some((row) => row.priority === status),
       ),
     [rows],
   );
@@ -116,7 +123,10 @@ export function ShopStockNoRopTable({
       <div
         role="group"
         aria-label="NO ROP view"
-        className="inline-flex h-9 items-center rounded-md bg-muted p-1 text-muted-foreground"
+        className={cn(
+          "inline-flex h-9 items-center rounded-md bg-muted p-1 text-muted-foreground",
+          companyOnly && "hidden",
+        )}
       >
         {NO_ROP_CHANNELS.map((c) => (
           <button

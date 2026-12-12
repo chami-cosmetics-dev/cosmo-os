@@ -2,7 +2,7 @@ import "server-only";
 
 import { inferDistrictFromAddressText, resolveOrderDistrict } from "@/lib/address-district";
 import { osfCompletedSalesOrderWhere } from "@/lib/osf/assist-sales";
-import { matchesPriorityFilter } from "@/lib/osf/assist-window";
+import { matchesItemTrendsPriority } from "@/lib/item-trends/priority";
 import { prisma } from "@/lib/prisma";
 
 import {
@@ -137,7 +137,7 @@ async function fetchParsedLines(
     const sku = line.productItem.sku?.trim();
     if (!sku) continue;
     if (
-      !matchesPriorityFilter(
+      !matchesItemTrendsPriority(
         line.productItem.erp1ProductPriority,
         line.productItem.erp2ProductPriority,
         priority,

@@ -1,3 +1,4 @@
+import { isOptionalStockHealthStatus } from "@/lib/stock-health/config";
 /**
  * Stock Health weekly summary mails: inline-styled HTML (no CSS classes, no images) so it
  * renders the same in every mail app. Light style; the column colours and priority labels
@@ -15,6 +16,7 @@ import {
   COMPANY_WISE_PRIORITY_SHORT,
   COMPANY_WISE_ZERO_STOCK_NOTE,
   companyWisePriorities,
+  companyWiseShowsType,
   companyWiseTotal,
   EMPTY_COMPANY_WISE_COUNTS,
   type CompanyWiseGroup,
@@ -193,7 +195,9 @@ function shownStatuses(data: StockHealthSummaryMailData): StockHealthStatus[] {
     .map((r) => r.status)
     .filter(
       (status) =>
-        status !== "Blank" || countOf(data.current, status) > 0 || countOf(data.previous?.rows, status) > 0,
+        !isOptionalStockHealthStatus(status) ||
+        countOf(data.current, status) > 0 ||
+        countOf(data.previous?.rows, status) > 0,
     );
 }
 
@@ -370,13 +374,14 @@ const OUT_OF_STOCK_GROUPS: LocationGroup[] = COMPANY_WISE_OUT_OF_STOCK_GROUPS.ma
 
 const COMPACT = { padding: "4px 5px", "font-size": "12px" };
 
-/** Type (merged per group) | Location | each group split into Top / Low / Newly Added / Discontinue. */
+/** Type (merged per group; not for companies) | Location | each group split into Top / Low / Newly Added / Discontinue. */
 function locationTableHtml(
   locations: NonNullable<StockHealthSummaryMailData["locations"]>,
   groups: LocationGroup[],
   options: { companyTotal?: boolean } = {},
 ): string {
   const all = locationPriorities(locations);
+  const showType = companyWiseShowsType(locations);
   const subs = (g: LocationGroup) => (g.only ? all.filter((p) => g.only!.includes(p)) : all);
   const t = BANDS.total;
 
@@ -434,7 +439,7 @@ function locationTableHtml(
     .map((loc, i) => {
       const first = i === 0 || locations[i - 1].type !== loc.type;
       const span = locations.filter((l) => l.type === loc.type).length;
-      const typeCell = first
+      const typeCell = first && showType
         ? `<td rowspan="${span}" style="${style({
             color: TEXT,
             border: `1px solid ${BORDER}`,
@@ -478,7 +483,7 @@ function locationTableHtml(
     .join("");
 
   return `${TABLE_OPEN}
-<tr>${th("Type", {}, ' rowspan="2"')}${th("Location", {}, ' rowspan="2"')}${groupHeads}</tr>
+<tr>${showType ? th("Type", {}, ' rowspan="2"') : ""}${th("Location", {}, ' rowspan="2"')}${groupHeads}</tr>
 <tr>${priorityHeads}</tr>
 ${rows}
 </table>`;
@@ -502,6 +507,7 @@ function discontinueLines(d: NonNullable<StockHealthSummaryMailData["discontinue
   const m = d.movement;
   const lines: Array<{ remark: string; status: "reduction" | "addition"; items: MovementItem[]; error?: boolean }> = [
     { remark: "Discontinue to Top", status: "reduction", items: m.movedOut.Top },
+    { remark: "Discontinue to Top Priority / WS", status: "reduction", items: m.movedOut["Top Priority / WS"] },
     { remark: "Discontinue to Low", status: "reduction", items: m.movedOut.Low },
     { remark: "Discontinue to Newly Added", status: "reduction", items: m.movedOut["Newly Added"] },
     { remark: "Discontinue to Blank", status: "reduction", items: m.movedOut.Blank },
@@ -512,6 +518,7 @@ function discontinueLines(d: NonNullable<StockHealthSummaryMailData["discontinue
       items: m.noLongerCounted.filter((i) => i.reason === reason),
     })),
     { remark: "Top to Discontinue", status: "addition", items: m.movedIn.Top },
+    { remark: "Top Priority / WS to Discontinue", status: "addition", items: m.movedIn["Top Priority / WS"] },
     { remark: "Low to Discontinue", status: "addition", items: m.movedIn.Low },
     { remark: "Newly Added to Discontinue", status: "addition", items: m.movedIn["Newly Added"] },
     { remark: "System Error", status: "addition", items: m.systemErrors, error: true },
@@ -726,7 +733,7 @@ function buildPlain(data: StockHealthSummaryMailData, subject: string, part: Sto
         for (const p of priorities) {
           const c = loc.byPriority[p] ?? EMPTY_LOCATION_COUNTS;
           lines.push(
-            `${loc.type} · ${loc.label} · ${p}: Pass ${c.pass} (${formatMailPercent(c.pass, c.total)}), Fail ${c.fail} (${formatMailPercent(c.fail, c.total)}), No ROP - With Stock ${c.noRopWithStock} (${formatMailPercent(c.noRopWithStock, c.total)})${p === "Top" ? `, No ROP - No Stock ${c.noRopNoStock}` : ""}, Grand Total ${c.total}`,
+            `${loc.type} · ${loc.label} · ${p}: Pass ${c.pass} (${formatMailPercent(c.pass, c.total)}), Fail ${c.fail} (${formatMailPercent(c.fail, c.total)}), No ROP - With Stock ${c.noRopWithStock} (${formatMailPercent(c.noRopWithStock, c.total)})${p === "Top" || p === "Top Priority / WS" ? `, No ROP - No Stock ${c.noRopNoStock}` : ""}, Grand Total ${c.total}`,
           );
         }
         lines.push(`${loc.type} · ${loc.label} · Company Total: ${formatMailNumber(locationCompanyTotal(loc, priorities))}`);

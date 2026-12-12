@@ -14,7 +14,7 @@ import {
   STOCK_HEALTH_WEEKLY_SUMMARY_TEMPLATE,
 } from "@/lib/stock-health/mail-templates";
 import { ACTIVE_AGAIN_MAIL_TEMPLATE } from "@/lib/discontinued-items/active-again-mail-template";
-import { NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE } from "@/lib/newly-added-review/mail-templates";
+import { NEWLY_ADDED_PRIORITY_FOLLOW_UP_TEMPLATE, NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE } from "@/lib/newly-added-review/mail-templates";
 import {
   CALL_FOLLOW_UP_FIXED_MAIL_TEMPLATE,
   CALL_FOLLOW_UP_MAIL_TEMPLATE,
@@ -305,12 +305,12 @@ export const BUILTIN_EMAIL_TEMPLATES: EmailTemplateDefinition[] = [
   })),
   // Stock Health weekly mails: Monday (Stock Availability Status) and Tuesday (Weekly Summary).
   // The tables fill the {{…Html}} placeholders; no recipients until someone adds them.
-  // Newly Added Priority Review: first Tuesday of each month (generated parts fill {{…Html}}).
+  // Newly Added Priority Review: first Tuesday of each month; its follow-up on the 15th, weekend → Monday (generated parts fill {{…Html}}).
   // Discontinued Items: weekly "active again" mail (day / time set on Item Drafting).
   // Call Follow-up Mail: subject / body here; To / CC per merchant come from its own card.
   // Call Follow-up Summary: subject / body / To / CC all here (no card fields).
   // Follow-ups: merchant / fixed use the run's To / CC; the summary follow-up uses its own To / CC here.
-  ...[STOCK_AVAILABILITY_STATUS_WEEKLY_TEMPLATE, STOCK_HEALTH_WEEKLY_SUMMARY_TEMPLATE, NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE, ACTIVE_AGAIN_MAIL_TEMPLATE, CALL_FOLLOW_UP_MAIL_TEMPLATE, CALL_FOLLOW_UP_FIXED_MAIL_TEMPLATE, CALL_FOLLOW_UP_SUMMARY_MAIL_TEMPLATE, CALL_FOLLOW_UP_FOLLOWUP_MAIL_TEMPLATE, CALL_FOLLOW_UP_FIXED_FOLLOWUP_MAIL_TEMPLATE, CALL_FOLLOW_UP_SUMMARY_FOLLOWUP_MAIL_TEMPLATE].map((t) => ({
+  ...[STOCK_AVAILABILITY_STATUS_WEEKLY_TEMPLATE, STOCK_HEALTH_WEEKLY_SUMMARY_TEMPLATE, NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE, NEWLY_ADDED_PRIORITY_FOLLOW_UP_TEMPLATE, ACTIVE_AGAIN_MAIL_TEMPLATE, CALL_FOLLOW_UP_MAIL_TEMPLATE, CALL_FOLLOW_UP_FIXED_MAIL_TEMPLATE, CALL_FOLLOW_UP_SUMMARY_MAIL_TEMPLATE, CALL_FOLLOW_UP_FOLLOWUP_MAIL_TEMPLATE, CALL_FOLLOW_UP_FIXED_FOLLOWUP_MAIL_TEMPLATE, CALL_FOLLOW_UP_SUMMARY_FOLLOWUP_MAIL_TEMPLATE].map((t) => ({
     ...t,
     recipients: "",
     ccRecipients: "",

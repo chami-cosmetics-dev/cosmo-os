@@ -1,5 +1,6 @@
 import "server-only";
 
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { buildShopStockRows } from "@/lib/shop-stock-status/calc";
 import type { ShopStockStatus, ShopStockTab } from "@/lib/shop-stock-status/config";
 import { loadShopStockUnmapped } from "@/lib/shop-stock-status/location-admin";
@@ -30,6 +31,7 @@ export async function loadShopStockStatus(
     tabs: { shops: rowsFor("shops"), online: rowsFor("online") },
     columns,
     fetchedAt: live.fetchedAt.toISOString(),
+    companyOnly: isVaultOsDeployment(),
   };
   if (options.withUnmapped) {
     status.unmapped = await loadShopStockUnmapped(companyId, live, ropBySkuColumn, { refresh: options.refresh });

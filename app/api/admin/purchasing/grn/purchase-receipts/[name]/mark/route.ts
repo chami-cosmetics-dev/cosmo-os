@@ -77,7 +77,7 @@ export async function POST(
   const requiresVerificationBeforeValuation = isVaultOsDeployment();
   const requiresValuationConfirmationBeforeGrnReceived = !isVaultOsDeployment();
   if (!requiresVerificationBeforeValuation &&
-      (parsed.data.action === "not_received" || parsed.data.action === "handover_received" || parsed.data.field === "receivedAt")) {
+      (parsed.data.action === "not_received" || parsed.data.action === "handover_received")) {
     return NextResponse.json({ error: "This GRN stage is not used in Cosmo OS" }, { status: 409 });
   }
   const intercompanySupplierPrefixes = requiresVerificationBeforeValuation
@@ -180,10 +180,10 @@ export async function POST(
       return NextResponse.json({ ok: true });
     }
     if (parsed.data.field === "valuedAt" && (!row.handoverAt || (requiresVerificationBeforeValuation && !row.handoverReceivedAt))) {
-      return NextResponse.json({ error: "Mark handover received before marking valued" }, { status: 409 });
+      return NextResponse.json({ error: requiresVerificationBeforeValuation ? "Mark handover received before marking valued" : "Mark handover before marking valued" }, { status: 409 });
     }
-    if (parsed.data.field === "receivedAt" && (!row.handoverAt || !row.valuedAt || !row.handoverReceivedAt || (requiresPricingReview(row) && !row.valuationConfirmedAt))) {
-      return NextResponse.json({ error: requiresPricingReview(row) ? "Mark handover received, valued, and confirmed before marking GRN received" : "Mark handover received and valued before marking GRN received" }, { status: 409 });
+    if (parsed.data.field === "receivedAt" && (!row.handoverAt || !row.valuedAt || (requiresVerificationBeforeValuation && !row.handoverReceivedAt) || (requiresPricingReview(row) && !row.valuationConfirmedAt))) {
+      return NextResponse.json({ error: requiresPricingReview(row) ? "Mark handover, valued, and pricing review before marking GRN received" : requiresVerificationBeforeValuation ? "Mark handover received and valued before marking GRN received" : "Mark handover and valued before marking GRN received" }, { status: 409 });
     }
     await update({
       [parsed.data.field]: now,
@@ -524,10 +524,10 @@ export async function POST(
     return NextResponse.json({ ok: true });
   }
   if (parsed.data.field === "valuedAt" && (!row.handoverAt || (requiresVerificationBeforeValuation && !row.handoverReceivedAt))) {
-    return NextResponse.json({ error: "Mark handover received before marking valued" }, { status: 409 });
+    return NextResponse.json({ error: requiresVerificationBeforeValuation ? "Mark handover received before marking valued" : "Mark handover before marking valued" }, { status: 409 });
   }
-  if (parsed.data.field === "receivedAt" && (!row.handoverAt || !row.valuedAt || !row.handoverReceivedAt || (requiresPricingReview(row) && !row.valuationConfirmedAt))) {
-    return NextResponse.json({ error: requiresPricingReview(row) ? "Mark handover received, valued, and confirmed before marking GRN received" : "Mark handover received and valued before marking GRN received" }, { status: 409 });
+  if (parsed.data.field === "receivedAt" && (!row.handoverAt || !row.valuedAt || (requiresVerificationBeforeValuation && !row.handoverReceivedAt) || (requiresPricingReview(row) && !row.valuationConfirmedAt))) {
+    return NextResponse.json({ error: requiresPricingReview(row) ? "Mark handover, valued, and pricing review before marking GRN received" : requiresVerificationBeforeValuation ? "Mark handover received and valued before marking GRN received" : "Mark handover and valued before marking GRN received" }, { status: 409 });
   }
 
   await prisma.$transaction(async (tx) => {

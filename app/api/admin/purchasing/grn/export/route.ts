@@ -66,7 +66,7 @@ function grnWorkflowStatus(row: {
     return "Pending";
   }
   const intercompanySupplier = isIntercompanyPurchaseSupplier(row.supplier, row.supplierName, supplierPrefixes);
-  if (isGrnReadyForDownstream(row, intercompanySupplier)) return "Valued";
+  if (isGrnReadyForDownstream(row, intercompanySupplier)) return "GRN Received";
   if (!row.handoverAt) return "Pending";
   if (row.valuedAt && row.requiresValuationConfirmation && !row.valuationConfirmedAt && !intercompanySupplier) return "Pricing Review pending";
   if (row.valuedAt) return "Valued";
@@ -106,7 +106,7 @@ function exportRows(
     "Supplier Name": row.supplierName ?? "",
     "Handover Date": formatDate(row.handoverAt),
     Valued: formatDate(row.valuedAt),
-    ...(isVaultOsDeployment() ? { "GRN Received": formatDate(row.receivedAt) } : {}),
+    "GRN Received": formatDate(row.receivedAt),
     Status: row.docstatus === 2 ? "Cancelled" : grnWorkflowStatus(row, supplierPrefixes),
     };
   });
@@ -318,7 +318,7 @@ async function buildPdf(rows: ReturnType<typeof exportRows>, title: string) {
     "Supplier",
     "Handover Date",
     "Valued",
-    ...(isVaultOsDeployment() ? ["GRN Received"] : []),
+    "GRN Received",
   ];
   const rowsByCompany = new Map<string, typeof rows>();
   for (const row of rows) {
@@ -347,7 +347,7 @@ async function buildPdf(rows: ReturnType<typeof exportRows>, title: string) {
               {
                 table: {
                   headerRows: 1,
-                  widths: ["auto", "auto", "auto", "auto", "*", "auto", "auto", ...(isVaultOsDeployment() ? ["auto"] : [])],
+                  widths: ["auto", "auto", "auto", "auto", "*", "auto", "auto", "auto"],
                   body: [
                     headers.map((header) => ({ text: header, bold: true, fontSize: 7 })),
                     ...companyRows.map((row) => headers.map((header) => ({
