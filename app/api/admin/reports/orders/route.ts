@@ -1129,15 +1129,17 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
   lap("changed orders rebuilt");
   // Unchanged orders can still carry a customer who bought again or was re-allocated.
   const refs = await loadDumpReferenceData(companyId);
+  lap("reference data loaded");
   const phones = new Set<string>();
   for (const id of ids) {
     const phone = rebuilt.has(id) ? "" : saved.get(id)?.[1];
     if (phone && dumpPhoneKeys(phone).some((key) => changes.phoneKeys.has(key))) phones.add(phone);
   }
+  lap(`${phones.size} changed customers found`);
   if (phones.size > SNAPSHOT_MAX_CHANGED_PHONES) return unavailable("Too many customers changed since the saved report.");
   const [contactByPhone, merchants] = await Promise.all([
-    loadDumpContactFieldsByPhones(companyId, [...phones], refs.aliasToRoster),
-    loadDumpAllocatedMerchants(companyId, refs.aliasToRoster),
+    loadDumpContactFieldsByPhones(companyId, [...phones], refs.aliasToRoster).then((v) => (lap("customer fields loaded"), v)),
+    loadDumpAllocatedMerchants(companyId, refs.aliasToRoster).then((v) => (lap(`${v.size} merchants loaded`), v)),
   ]);
   const lastPurchaseColumn = headers.indexOf("last_purchase_date");
   const merchantColumn = headers.indexOf("allocated_merchant");
@@ -1161,6 +1163,7 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
       total += 1;
     }
   }
+  lap("csv built");
   console.log(`[report-snapshot] ${kind} served in ${Date.now() - startedAt}ms: ${stale.length} orders rebuilt, ${phones.size} customers refreshed, copy built ${snapshot.builtAt}`);
   return { csv: lines.join(""), total, builtAt };
 }
