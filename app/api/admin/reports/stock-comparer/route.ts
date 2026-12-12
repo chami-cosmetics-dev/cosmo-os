@@ -23,6 +23,7 @@ import { fetchBinActualQty, getAllOsfErpInstances, OsfErpError } from "@/lib/osf
 import { vatStatusLabel } from "@/lib/osf/vat-membership";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/rbac";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -48,7 +49,7 @@ function erpSourceFromLabel(label: string | null, index: number): "ERP1" | "ERP2
   return index === 1 ? "ERP2" : "ERP1";
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const auth = await requirePermission("reports.stock_comparer");
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -266,3 +267,5 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ error: "Failed to load live stock" }, { status: 500 });
   }
 }
+
+export const GET = timedReport("stock-comparer", handleGet);
