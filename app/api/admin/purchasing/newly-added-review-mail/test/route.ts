@@ -16,6 +16,7 @@ export const maxDuration = 300;
  * - no `to` — sends it (with the Excel) to you, the signed-in user.
  * - `?to=a@x.lk,b@y.lk` — sends to those addresses.
  * - `?to=list` — sends to the Email Template's To + CC (Settings → Email Templates).
+ * - `&followup=1` — the mid-month follow-up instead of the review (any of the above).
  * - `&month=2026-12` — as the mail for that month would be (default: this month).
  */
 export async function GET(request: NextRequest) {
@@ -34,13 +35,14 @@ export async function GET(request: NextRequest) {
   if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
     return NextResponse.json({ error: "month must be YYYY-MM, e.g. 2026-12" }, { status: 400 });
   }
+  const kind = params.get("followup") === "1" ? ("follow_up" as const) : ("review" as const);
   const preview = params.get("preview") === "1";
   const toParam = params.get("to")?.trim();
   const to = toParam === "list" ? ("template" as const) : parseReviewRecipients(toParam || auth.user.email || "");
 
   try {
     if (params.get("excel") === "1") {
-      const { fileName, buffer } = await buildNewlyAddedReviewExcel(companyId, month);
+      const { fileName, buffer } = await buildNewlyAddedReviewExcel(companyId, month, kind);
       return new NextResponse(new Uint8Array(buffer), {
         headers: {
           "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -48,7 +50,7 @@ export async function GET(request: NextRequest) {
         },
       });
     }
-    const result = await sendTestNewlyAddedReviewMail(companyId, to, { preview, mailMonth: month });
+    const result = await sendTestNewlyAddedReviewMail(companyId, to, { preview, mailMonth: month, kind });
     if (preview) {
       return new NextResponse(result.html ?? "", { headers: { "Content-Type": "text/html; charset=utf-8" } });
     }

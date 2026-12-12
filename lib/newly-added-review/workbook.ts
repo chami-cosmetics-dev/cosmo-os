@@ -6,9 +6,10 @@ import {
   type NewlyAddedReview,
   type NewlyAddedReviewRow,
 } from "@/lib/newly-added-review/calc";
+import { changedToLabel, dayLabel, type NewlyAddedChanges } from "@/lib/newly-added-review/changes";
 
 const NAVY = "FF17365D";
-export const NEWLY_ADDED_SHEETS = { needsCheck: "Needs Priority Check", all: "All Newly Added" } as const;
+export const NEWLY_ADDED_SHEETS = { needsCheck: "Needs Priority Check", all: "All Newly Added", changes: "Changes Since First Mail" } as const;
 export const NEWLY_ADDED_COLUMNS = [
   "SKU",
   "Product title",
@@ -67,10 +68,46 @@ function addSheet(
   });
 }
 
-/** The mail's attachment: Sheet 1 Needs Priority Check, Sheet 2 All Newly Added. */
+/** The follow-up's Sheet 3: the first mail's items that are no longer Newly Added. */
+function addChangesSheet(wb: ExcelJS.Workbook, changes: NewlyAddedChanges | null) {
+  const ws = wb.addWorksheet(NEWLY_ADDED_SHEETS.changes, {
+    views: [{ state: "frozen", xSplit: 1, ySplit: NEWLY_ADDED_HEADER_ROW }],
+  });
+  ws.columns = [{ width: 18 }, { width: 56 }, { width: 18 }, { width: 18 }];
+  ws.getCell(1, 1).value = NEWLY_ADDED_SHEETS.changes;
+  ws.getCell(1, 1).font = { bold: true, size: 14 };
+  const since = changes ? `since the first mail (${dayLabel(changes.firstMailDate)})` : "";
+  ws.getCell(2, 1).value = !changes
+    ? "Not available: there is no record of the items in a Newly Added Priority Review sent this month."
+    : changes.items.length === 0
+      ? `No changes were made ${since}.`
+      : `${changes.items.length} items changed ${since}.`;
+  ws.getCell(2, 1).font = { italic: true };
+  ["SKU", "Product title", "Priority then", "Priority now"].forEach((label, i) => {
+    const cell = ws.getCell(NEWLY_ADDED_HEADER_ROW, i + 1);
+    cell.value = label;
+    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NAVY } };
+    cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
+    cell.alignment = { horizontal: "center", vertical: "middle" };
+  });
+  changes?.items.forEach((item, i) => {
+    ws.getRow(NEWLY_ADDED_HEADER_ROW + 1 + i).values = [
+      item.sku,
+      item.productTitle ?? "",
+      "Newly Added",
+      changedToLabel(item.now),
+    ];
+  });
+}
+
+/**
+ * The mail's attachment: Sheet 1 Needs Priority Check, Sheet 2 All Newly Added; the follow-up
+ * (`changes` given, null = not available) also has Sheet 3 Changes Since First Mail.
+ */
 export async function buildNewlyAddedReviewWorkbook(
   review: NewlyAddedReview,
   stockAsOf: string,
+  changes?: NewlyAddedChanges | null,
 ): Promise<{ fileName: string; buffer: Buffer }> {
   const wb = new ExcelJS.Workbook();
   const month = monthLabel(review.mailMonth);
@@ -86,6 +123,7 @@ export async function buildNewlyAddedReviewWorkbook(
     `${month} review · all ${review.all.length} items currently Newly Added. Stock as of ${stockAsOf}. Max Sale Qty = most units sold in one month, from the created month to the month before this mail (all channels); "Under 1 month" = created this month, so no full month of sales yet.`,
     review.all,
   );
+  if (changes !== undefined) addChangesSheet(wb, changes);
   return {
     fileName: `newly-added-priority-review-${review.mailMonth}.xlsx`,
     buffer: Buffer.from(await wb.xlsx.writeBuffer()),
