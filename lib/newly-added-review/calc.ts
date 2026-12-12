@@ -225,3 +225,17 @@ export function firstTuesdayOf(monthKey: string): string {
 export function newlyAddedReviewSendDate(monthKey: string): string {
   return NEWLY_ADDED_REVIEW_SEND_DATE_OVERRIDES[monthKey] ?? firstTuesdayOf(monthKey);
 }
+
+/** review = the mail at the start of the month; follow_up = the reminder halfway through it. */
+export const NEWLY_ADDED_MAIL_KINDS = ["review", "follow_up"] as const;
+export type NewlyAddedMailKind = (typeof NEWLY_ADDED_MAIL_KINDS)[number];
+
+/**
+ * The day (Asia/Colombo) the follow-up for `monthKey` goes, 9:00 AM: the 15th, or the Monday
+ * after when that is a Saturday / Sunday — so always the 15th–17th, the only days its cron runs
+ * (vercel.json). Public holidays are not taken into account.
+ */
+export function newlyAddedFollowUpSendDate(monthKey: string): string {
+  const weekday = weekdayOf(`${monthKey}-15`);
+  return `${monthKey}-${weekday === 6 ? 17 : weekday === 0 ? 16 : 15}`;
+}

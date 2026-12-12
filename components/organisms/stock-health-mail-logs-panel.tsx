@@ -28,6 +28,7 @@ const PART_TONE: Record<PurchasingMailPart, string> = {
   rop: "bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900/40 dark:text-fuchsia-200",
   weekly: "bg-violet-100 text-violet-800 dark:bg-violet-900/40 dark:text-violet-200",
   newly_added_review: "bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200",
+  newly_added_follow_up: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-200",
   active_again: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
 };
 
@@ -36,6 +37,7 @@ const PART_SCHEDULE: Record<PurchasingMailPart, string> = {
   rop: "Mondays 9:00 AM",
   weekly: "Tuesdays 9:00 AM",
   newly_added_review: "Monthly, first Tuesday 9:00 AM",
+  newly_added_follow_up: "Monthly, 15th 9:00 AM (weekend → Monday)",
   active_again: "Item Drafting schedule",
 };
 
@@ -46,7 +48,7 @@ const MONTHS = [
 
 /** What the row is for: a mail date, a month, or when the batch was first tried. */
 function mailDateLabel(log: StockHealthMailLogDto): string {
-  if (log.part === "newly_added_review") {
+  if (log.part === "newly_added_review" || log.part === "newly_added_follow_up") {
     const [year, month] = log.mailDate.split("-");
     return `Month ${MONTHS[Number(month) - 1] ?? month} ${year}`;
   }
@@ -106,7 +108,7 @@ function MailSummary({
   const shown = selected === "all" ? summary : summary.filter((s) => s.part === selected);
   if (shown.length === 0) return null;
   return (
-    <div className={cn("grid gap-3", selected === "all" ? "sm:grid-cols-2 xl:grid-cols-4" : "sm:max-w-sm")}>
+    <div className={cn("grid gap-3", selected === "all" ? "sm:grid-cols-2 xl:grid-cols-5" : "sm:max-w-sm")}>
       {shown.map((s) => (
         <button
           key={s.part}
@@ -150,7 +152,7 @@ type Props = {
 
 /**
  * Email Logs → Stock Mails: one row per mail — Stock Availability Status, Stock Health
- * Weekly Summary, Newly Added Priority Review, Drafted items active again. Sent → read-only;
+ * Weekly Summary, Newly Added Priority Review (+ follow-up), Drafted items active again. Sent → read-only;
  * failed → reason + Resend on the same row. Filter by mail; a summary per mail on top.
  */
 export function StockHealthMailLogsPanel({ initialLogs, initialPagination, initialSummary }: Props) {
@@ -218,7 +220,7 @@ export function StockHealthMailLogsPanel({ initialLogs, initialPagination, initi
               Stock Mails
             </CardTitle>
             <CardDescription>
-              Stock Availability Status, Stock Health Weekly Summary, Newly Added Priority Review and Drafted items
+              Stock Availability Status, Stock Health Weekly Summary, Newly Added Priority Review, its follow-up and Drafted items
               active again. A sent mail is read-only. A failed one shows why and can be resent: Resend builds it
               again with today&apos;s data, to the To / CC currently on its Email Template.
             </CardDescription>
