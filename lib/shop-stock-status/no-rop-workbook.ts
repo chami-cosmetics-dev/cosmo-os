@@ -8,6 +8,7 @@ import {
   DEFAULT_NO_ROP_FILTERS,
   NO_ROP_CHANNEL_LABELS,
   NO_ROP_CHANNELS,
+  NO_ROP_COMPANIES_LABEL,
   noRopChannelColumns,
   type NoRopChannel,
   type NoRopRow,
@@ -32,13 +33,14 @@ function addNoRopSheet(
   columns: ShopStockColumn[],
   filters: string,
   times: { downloadedAt: string; stockAsOf: string },
+  channelLabel: string = NO_ROP_CHANNEL_LABELS[channel],
 ) {
   const ws = wb.addWorksheet(sheetName, {
     views: [{ state: "frozen", xSplit: 1, ySplit: NO_ROP_HEADER_ROW }],
   });
   ws.columns = [{ width: 16 }, { width: 44 }, { width: 13 }, ...columns.map(() => ({ width: 12 })), { width: 10 }];
 
-  ws.getCell(1, 1).value = `Shop Stock Status — NO ROP (No ROP - With Stock) — ${NO_ROP_CHANNEL_LABELS[channel]}`;
+  ws.getCell(1, 1).value = `Shop Stock Status — NO ROP (No ROP - With Stock) — ${channelLabel}`;
   ws.getCell(1, 1).font = { bold: true, size: 14 };
   ws.getCell(2, 1).value = `Downloaded: ${times.downloadedAt}`;
   ws.getCell(3, 1).value = `Live ERP stock as of: ${times.stockAsOf} (stock changes — figures are as of this time)`;
@@ -93,12 +95,15 @@ export async function buildNoRopWorkbook(
   /** The view's columns (`noRopChannelColumns`). */
   columns: ShopStockColumn[],
   downloadedAtDate = new Date(),
+  companyOnly = false,
 ): Promise<{ fileName: string; buffer: Buffer }> {
   const times = timesOf(fetchedAt, downloadedAtDate);
   const wb = new ExcelJS.Workbook();
-  addNoRopSheet(wb, "NO ROP", rows, channel, columns, filters, times);
+  const label = companyOnly ? NO_ROP_COMPANIES_LABEL : NO_ROP_CHANNEL_LABELS[channel];
+  addNoRopSheet(wb, "NO ROP", rows, channel, columns, filters, times, label);
+  const view = companyOnly ? "companies" : channel === "online" ? "online-channels" : "shops";
   return {
-    fileName: `shop-stock-status-no-rop-${channel === "online" ? "online-channels" : "shops"}-filtered-${stampOf(times.downloadedAt)}.xlsx`,
+    fileName: `shop-stock-status-no-rop-${view}-filtered-${stampOf(times.downloadedAt)}.xlsx`,
     buffer: Buffer.from(await wb.xlsx.writeBuffer()),
   };
 }
@@ -109,13 +114,23 @@ export async function buildNoRopWorkbook(
  */
 export function addNoRopSheets(
   wb: ExcelJS.Workbook,
-  status: Pick<ShopStockStatus, "tabs" | "columns">,
+  status: Pick<ShopStockStatus, "tabs" | "columns" | "companyOnly">,
   times: { downloadedAt: string; stockAsOf: string },
 ) {
   const sourceRows = { shops: status.tabs.shops, online: status.tabs.online };
-  for (const channel of NO_ROP_CHANNELS) {
+  const channels: NoRopChannel[] = status.companyOnly ? ["online"] : NO_ROP_CHANNELS;
+  for (const channel of channels) {
     const columns = noRopChannelColumns(status.columns, channel);
     const rows = applyNoRopFilters(buildNoRopRows(sourceRows[channel], columns), DEFAULT_NO_ROP_FILTERS);
-    addNoRopSheet(wb, NO_ROP_SHEET_NAMES[channel], rows, channel, columns, "None (all items)", times);
+    addNoRopSheet(
+      wb,
+      status.companyOnly ? "NO ROP" : NO_ROP_SHEET_NAMES[channel],
+      rows,
+      channel,
+      columns,
+      "None (all items)",
+      times,
+      status.companyOnly ? NO_ROP_COMPANIES_LABEL : NO_ROP_CHANNEL_LABELS[channel],
+    );
   }
 }

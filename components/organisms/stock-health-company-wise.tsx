@@ -17,6 +17,7 @@ import {
   COMPANY_WISE_PRIORITY_SHORT,
   COMPANY_WISE_ZERO_STOCK_NOTE,
   companyWisePriorities,
+  companyWiseShowsType,
   companyWiseTotal,
   EMPTY_COMPANY_WISE_COUNTS,
   type CompanyWiseBand,
@@ -84,6 +85,8 @@ const cellText = (g: CompanyWiseGroup, c = EMPTY_COMPANY_WISE_COUNTS) =>
 /** The combined table (no data loading — also rendered by the mail comparison test). */
 export function CompanyWiseTable({ locations }: { locations: CompanyWiseLocation[] }) {
   const priorities = useMemo(() => companyWisePriorities(locations), [locations]);
+  const showType = companyWiseShowsType(locations);
+  const stickyLocation = cn(STICKY_LOCATION, !showType && "left-0");
   const subs = (g: CompanyWiseGroup) => (g.only ? priorities.filter((p) => g.only!.includes(p)) : priorities);
 
   const groupHead = (g: CompanyWiseGroup) => (
@@ -118,10 +121,12 @@ export function CompanyWiseTable({ locations }: { locations: CompanyWiseLocation
     <Table className={cn(TABLE_CLASS, "w-max min-w-full")}>
       <TableHeader>
         <TableRow>
-          <TableHead rowSpan={2} className={cn(HEAD_CLASS, STICKY_TYPE, "z-30 bg-muted")}>
-            Type
-          </TableHead>
-          <TableHead rowSpan={2} className={cn(HEAD_CLASS, STICKY_LOCATION, "z-30 bg-muted")}>
+          {showType ? (
+            <TableHead rowSpan={2} className={cn(HEAD_CLASS, STICKY_TYPE, "z-30 bg-muted")}>
+              Type
+            </TableHead>
+          ) : null}
+          <TableHead rowSpan={2} className={cn(HEAD_CLASS, stickyLocation, "z-30 bg-muted")}>
             Location
           </TableHead>
           {BEFORE_COMPANY_TOTAL.map(groupHead)}
@@ -141,12 +146,12 @@ export function CompanyWiseTable({ locations }: { locations: CompanyWiseLocation
           const span = locations.filter((l) => l.type === loc.type).length;
           return (
             <TableRow key={`${loc.type}:${loc.label}`} className="hover:bg-transparent">
-              {first ? (
+              {first && showType ? (
                 <TableCell rowSpan={span} className={cn(STICKY_TYPE, "align-middle font-semibold")}>
                   {loc.type}
                 </TableCell>
               ) : null}
-              <TableCell className={cn(STICKY_LOCATION, "whitespace-nowrap")}>{loc.label}</TableCell>
+              <TableCell className={cn(stickyLocation, "whitespace-nowrap")}>{loc.label}</TableCell>
               {BEFORE_COMPANY_TOTAL.flatMap((g) => cells(loc, g))}
               <TableCell className={cn(NUM, BANDS.total.head, "border-x-2 border-x-sky-500/60 font-bold")}>
                 {formatMailNumber(companyWiseTotal(loc, priorities))}

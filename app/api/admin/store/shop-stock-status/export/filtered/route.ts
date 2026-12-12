@@ -1,6 +1,7 @@
 import ExcelJS from "exceljs";
 import { NextRequest, NextResponse } from "next/server";
 
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { formatAppIsoDateTime } from "@/lib/format-datetime";
 import { hasPermission, requireUserContext } from "@/lib/rbac";
 import {
@@ -116,10 +117,11 @@ export async function POST(request: NextRequest) {
           : "-",
     };
 
+    const sheetName = tab === "online" && isVaultOsDeployment() ? "COMPANIES" : SHEET_NAMES[tab];
     const wb = new ExcelJS.Workbook();
     addLocationSheet(
       wb,
-      SHEET_NAMES[tab],
+      sheetName,
       rows,
       columns,
       times,
@@ -132,7 +134,7 @@ export async function POST(request: NextRequest) {
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "Content-Disposition": `attachment; filename="shop-stock-status-${SHEET_NAMES[tab].toLowerCase()}-filtered-${stamp}.xlsx"`,
+        "Content-Disposition": `attachment; filename="shop-stock-status-${sheetName.toLowerCase()}-filtered-${stamp}.xlsx"`,
       },
     });
   } catch (error) {

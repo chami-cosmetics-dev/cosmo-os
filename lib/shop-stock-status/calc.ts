@@ -108,7 +108,7 @@ export function summarizeShopStockLocation(
 }
 
 /** Priorities whose no ROP + no stock items are counted (mail 2's Company Wise table). */
-export const COUNT_NO_ROP_NO_STOCK_FOR: readonly StockHealthStatus[] = ["Top"];
+export const COUNT_NO_ROP_NO_STOCK_FOR: readonly StockHealthStatus[] = ["Top", "Top Priority / WS"];
 
 /**
  * One location's counts per priority (Top, Low, …): the same rules, split by Common SKU

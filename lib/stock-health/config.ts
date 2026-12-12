@@ -18,8 +18,20 @@ export const STOCK_HEALTH_TAB_LABELS: Record<StockHealthTab, string> = {
  * variants has one of the other statuses (blank or any other ERP priority); its row
  * is only shown when it has Common SKUs.
  */
-export const STOCK_HEALTH_STATUSES = ["Top", "Low", "Newly Added", "Discontinue", "Blank"] as const;
+export const STOCK_HEALTH_STATUSES = [
+  "Top",
+  "Top Priority / WS",
+  "Low",
+  "Newly Added",
+  "Discontinue",
+  "Blank",
+] as const;
 export type StockHealthStatus = (typeof STOCK_HEALTH_STATUSES)[number];
+
+/** Shown only when it has items: "Top Priority / WS" (a Vault OS ERP priority) and "Blank". */
+export function isOptionalStockHealthStatus(status: StockHealthStatus): boolean {
+  return status === "Top Priority / WS" || status === "Blank";
+}
 
 /** Brands whose SKUs are not cut to a Common SKU (each SKU is its own Common SKU). */
 export const STOCK_HEALTH_UNGROUPED_BRANDS = ["Golden Rose"];
@@ -69,6 +81,7 @@ export type StockHealthWeeklySummary =
 /** ROP Status rows (Blank only when it has Common SKUs). */
 export const STOCK_HEALTH_ROP_ROW_ORDER: StockHealthStatus[] = [
   "Top",
+  "Top Priority / WS",
   "Newly Added",
   "Low",
   "Discontinue",

@@ -125,6 +125,11 @@ export type ShopStockStatus = {
   /** The "not on any card" warning; only sent to people who can edit locations. */
   unmapped?: ShopStockUnmapped | null;
   fetchedAt: string;
+  /**
+   * Vault OS: no Shop / Online split. Each company is one card, stored as an "online" location,
+   * and the SHOPS side is not shown.
+   */
+  companyOnly?: boolean;
 };
 
 export const SHOP_STOCK_BAND_LABELS: Record<ShopStockBand, string> = {
