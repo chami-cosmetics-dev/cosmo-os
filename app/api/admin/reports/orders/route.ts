@@ -1137,9 +1137,15 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
   }
   lap(`${phones.size} changed customers found`);
   if (phones.size > SNAPSHOT_MAX_CHANGED_PHONES) return unavailable("Too many customers changed since the saved report.");
+  // Only phones whose rows come from the saved copy need a merchant; rebuilt rows carry their own.
+  const savedPhones = new Set<string>()
+  for (const id of ids) {
+    const phone = rebuilt.has(id) ? "" : saved.get(id)?.[1]
+    if (phone) savedPhones.add(phone)
+  }
   const [contactByPhone, merchants] = await Promise.all([
     loadDumpContactFieldsByPhones(companyId, [...phones], refs.aliasToRoster).then((v) => (lap("customer fields loaded"), v)),
-    loadDumpAllocatedMerchants(companyId, refs.aliasToRoster).then((v) => (lap(`${v.size} merchants loaded`), v)),
+    loadDumpAllocatedMerchants(companyId, [...savedPhones], refs.aliasToRoster).then((v) => (lap(`${v.size} merchants loaded`), v)),
   ]);
   const lastPurchaseColumn = headers.indexOf("last_purchase_date");
   const merchantColumn = headers.indexOf("allocated_merchant");
