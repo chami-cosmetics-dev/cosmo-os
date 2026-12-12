@@ -143,30 +143,56 @@ export function dumpContactFieldsForPhone(
 }
 
 /**
- * Allocated merchant for every contact phone, read directly: bulk allocation
+ * Allocated merchant for the given order phones, read directly: bulk allocation
  * does not bump ContactMaster.updatedAt, so changes cannot be detected.
+ * Only contacts matching these phones are read, not the whole contact table.
  */
 export async function loadDumpAllocatedMerchants(
   companyId: string,
+  phones: Array<string | null | undefined>,
   aliasToRoster?: Map<string, AllocatedMerchantRosterMatch> | null,
 ): Promise<Map<string, string>> {
-  const contacts = await prisma.contactMaster.findMany({
-    where: { companyId, assignedMerchant: { not: null } },
-    select: {
-      phoneNumber: true,
-      lastPurchaseAt: true,
-      purchaseLastOrderAt: true,
-      assignedMerchant: true,
-      phones: { select: { phoneNumber: true } },
-    },
-  })
+  const variants = new Set<string>()
+  for (const phone of phones) {
+    for (const variant of buildPhoneLookupVariants(String(phone ?? "").trim())) {
+      if (variant) variants.add(variant)
+    }
+  }
+  const variantList = [...variants]
+  const chunks: string[][] = []
+  for (let i = 0; i < variantList.length; i += 400) chunks.push(variantList.slice(i, i + 400))
+
   const out = new Map<string, string>()
-  for (const contact of contacts) {
-    const { allocatedMerchant } = formatDumpContactCsvFields(contact, aliasToRoster)
-    if (!allocatedMerchant) continue
-    for (const raw of [contact.phoneNumber, ...contact.phones.map((row) => row.phoneNumber)]) {
-      for (const key of dumpPhoneKeys(raw)) {
-        if (!out.has(key)) out.set(key, allocatedMerchant)
+  const READS_AT_ONCE = 4
+  for (let i = 0; i < chunks.length; i += READS_AT_ONCE) {
+    const batches = await Promise.all(
+      chunks.slice(i, i + READS_AT_ONCE).map((chunk) =>
+        prisma.contactMaster.findMany({
+          where: {
+            companyId,
+            assignedMerchant: { not: null },
+            OR: [
+              { phoneNumber: { in: chunk } },
+              { phones: { some: { phoneNumber: { in: chunk } } } },
+            ],
+          },
+          select: {
+            phoneNumber: true,
+            lastPurchaseAt: true,
+            purchaseLastOrderAt: true,
+            assignedMerchant: true,
+            phones: { select: { phoneNumber: true } },
+          },
+        }),
+      ),
+    )
+    for (const contact of batches.flat()) {
+      const { allocatedMerchant } = formatDumpContactCsvFields(contact, aliasToRoster)
+      if (!allocatedMerchant) continue
+      for (const raw of [contact.phoneNumber, ...contact.phones.map((row) => row.phoneNumber)]) {
+        for (const key of dumpPhoneKeys(raw)) {
+          if (!out.has(key)) out.set(key, allocatedMerchant)
+        }
       }
     }
   }
