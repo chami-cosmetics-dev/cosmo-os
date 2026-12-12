@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { deleteAuth0User } from "@/lib/auth0-management";
-import { writeAuditLog } from "@/lib/audit-log";
+import { keepActorNameOnAuditLogs, writeAuditLog } from "@/lib/audit-log";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/rbac";
 import { cuidSchema } from "@/lib/validation";
@@ -111,6 +111,8 @@ export async function DELETE(
       { status: 403 }
     );
   }
+
+  await keepActorNameOnAuditLogs(user.id);
 
   try {
     await deleteAuth0User(user.auth0Id);

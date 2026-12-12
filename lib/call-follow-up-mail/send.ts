@@ -45,10 +45,15 @@ import {
 import { buildCallFollowUpWorkbook } from "@/lib/call-follow-up-mail/workbook";
 import { ERROR_NUMBER_ASSIGNED_MERCHANT } from "@/lib/contacts/staff-sales-allocation";
 import { filterAllocatedContacts } from "@/lib/customer-insight/filters";
-import { listInsightMerchantRosterWithUsers } from "@/lib/customer-insight/merchant-label-aliases";
+import {
+  isDmGeneralAssignedMerchant,
+  listInsightMerchantRosterWithUsers,
+} from "@/lib/customer-insight/merchant-label-aliases";
 import { parseEmailAddressList, renderEmailTemplatePlaceholders } from "@/lib/email-templates/render";
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { formatAppIsoDate } from "@/lib/format-datetime";
 import { sendStockHealthSummaryEmail } from "@/lib/maileroo";
+import { getPrimaryMerCode } from "@/lib/merchant-allocation";
 import { canonicalPhoneForErpCustomerId } from "@/lib/phone-lookup";
 import { notifyCallFollowUpMailFailed } from "@/lib/call-follow-up-mail/failures";
 import {
@@ -61,6 +66,7 @@ import { prisma } from "@/lib/prisma";
 import {
   formatAllocatedMerchantExport,
   formatStoredAllocatedMerchant,
+  nameAfterMerCoupon,
   resolveStoredAllocatedMerchant,
 } from "@/lib/reports/allocated-merchant-format";
 import { emailSchema } from "@/lib/validation";
@@ -182,8 +188,12 @@ function isErrorNumberValue(value: string): boolean {
 const CALL_FOLLOW_UP_NOT_MERCHANTS = new Set(["senuja", "shevon", "staff sales"]);
 
 /**
- * Cosmo OS merchants (Insight "Allocated to" roster), split by the staff "Shop merchant" flag.
+ * Merchants (Insight "Allocated to" roster), split by the staff "Shop merchant" flag.
  * ERROR NUMBER and the non-merchants above are left out — they go to the fixed email.
+ * Vault OS: only entries backed by a user with a MER code, plus DM - General (MER115), are
+ * merchants (many accounts hold a merchant role without being one); everything else also goes
+ * to the fixed email. There, staff with an outlet are shop merchants too, and the name written
+ * on the MER code (MER99-Dinuli) is the merchant's name when there is one.
  */
 export async function loadCallFollowUpMerchants(companyId: string): Promise<{
   merchants: CallFollowUpMerchant[];
@@ -194,21 +204,60 @@ export async function loadCallFollowUpMerchants(companyId: string): Promise<{
   const profiles = userIds.length
     ? await prisma.employeeProfile.findMany({
         where: { userId: { in: userIds } },
-        select: { userId: true, isShopMerchant: true },
+        select: {
+          userId: true,
+          isShopMerchant: true,
+          outletId: true,
+          outletAssignments: { select: { outletId: true } },
+        },
       })
     : [];
-  const shopUserIds = new Set(profiles.filter((p) => p.isShopMerchant).map((p) => p.userId));
+  const vault = isVaultOsDeployment();
+  const shopUserIds = new Set(
+    profiles
+      .filter(
+        (p) => p.isShopMerchant || (vault && (p.outletId || p.outletAssignments.length > 0))
+      )
+      .map((p) => p.userId)
+  );
+
+  const merCodeUserIds = new Set<string>();
+  const codeNames = new Map<string, string>();
+  if (vault && userIds.length) {
+    const users = await prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: { id: true, couponCodes: true },
+    });
+    for (const user of users) {
+      const mer = getPrimaryMerCode(user.couponCodes);
+      if (!mer) continue;
+      merCodeUserIds.add(user.id);
+      for (const code of user.couponCodes) {
+        const codeName = nameAfterMerCoupon(code, mer);
+        if (codeName) {
+          codeNames.set(user.id, `${codeName}(${mer})`);
+          break;
+        }
+      }
+    }
+  }
 
   const merchants = entries
     .filter(
       (entry) =>
+        (!vault ||
+          isDmGeneralAssignedMerchant(entry.value) ||
+          entry.userIds.some((id) => merCodeUserIds.has(id))) &&
         !isErrorNumberValue(entry.value) &&
         !CALL_FOLLOW_UP_NOT_MERCHANTS.has(entry.value.trim().toLowerCase()) &&
         !CALL_FOLLOW_UP_NOT_MERCHANTS.has(entry.label.trim().toLowerCase())
     )
     .map<CallFollowUpMerchant>((entry) => ({
       key: entry.value,
-      name: formatAllocatedMerchantExport(entry.label, entry.value) || entry.value,
+      name:
+        entry.userIds.map((id) => codeNames.get(id)).find(Boolean) ||
+        formatAllocatedMerchantExport(entry.label, entry.value) ||
+        entry.value,
       group: entry.userIds.some((id) => shopUserIds.has(id)) ? "shop" : "online",
     }))
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));

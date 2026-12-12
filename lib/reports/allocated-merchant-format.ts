@@ -19,7 +19,7 @@ function stripMerSuffix(name: string, mer: string): string {
   return name.replace(pattern, "").trim();
 }
 
-function nameAfterMerCoupon(text: string, mer: string): string | null {
+export function nameAfterMerCoupon(text: string, mer: string): string | null {
   const match = text.trim().match(/^MER\s*(\d+)\s*[-–]\s*(.+)$/i);
   if (!match || `MER${match[1]}` !== mer) return null;
   const name = match[2].trim();

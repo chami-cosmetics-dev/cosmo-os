@@ -24,6 +24,9 @@ export const NO_ROP_CHANNEL_LABELS: Record<NoRopChannel, string> = {
   online: "Online channels",
 };
 
+/** The "online" view's name where the cards are companies (Vault OS). */
+export const NO_ROP_COMPANIES_LABEL = "Companies";
+
 /**
  * Shops: the SHOPS tab's columns without the combined Online column. Online channels: the
  * ONLINE tab's columns. Rows come from the matching tab (shops / online).

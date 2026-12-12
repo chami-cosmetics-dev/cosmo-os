@@ -241,7 +241,9 @@ function LocationForm({
   onChange,
   onCancel,
   onSave,
+  companyOnly,
 }: {
+  companyOnly: boolean;
   state: FormState;
   data: LocationsData;
   saving: boolean;
@@ -292,12 +294,12 @@ function LocationForm({
           <DialogDescription>{SHOP_STOCK_LOCATIONS_NOTE}</DialogDescription>
         </DialogHeader>
         <div className="space-y-4 text-sm">
-          <div className="grid gap-3 sm:grid-cols-[1fr_auto]">
+          <div className={cn("grid gap-3", !companyOnly && "sm:grid-cols-[1fr_auto]")}>
             <label className="space-y-1">
               <span className="text-muted-foreground">Name</span>
               <Input value={input.name} maxLength={60} onChange={(e) => onChange({ ...input, name: e.target.value })} />
             </label>
-            <div className="space-y-1">
+            <div className={cn("space-y-1", companyOnly && "hidden")}>
               <span className="text-muted-foreground">Type</span>
               <div className="flex gap-1">
                 {(["shop", "online"] as const).map((t) => (
@@ -352,7 +354,7 @@ function LocationForm({
                       <span className="ml-2 text-xs text-muted-foreground">{erpLabelOf(w.warehouse) ?? "not in the ERP list"}</span>
                     </span>
                     <TooltipProvider delayDuration={200}>
-                      <div className="flex gap-1">
+                      <div className={cn("flex gap-1", companyOnly && "hidden")}>
                         {(["own", "online_only"] as ShopStockWarehouseRole[]).map((role) => (
                           <Tooltip key={role}>
                             {/* The span keeps the tooltip working while the button is disabled. */}
@@ -509,7 +511,10 @@ export function ShopStockLocationsManager({
   onChanged,
   pendingItem,
   onPendingHandled,
+  companyOnly = false,
 }: {
+  /** Vault OS: every card is a company (stored as an "online" location). */
+  companyOnly?: boolean;
   unmapped: ShopStockUnmapped | null | undefined;
   /** After a change: reload the screen's data so the dashboard, tables and warning update. */
   onChanged: () => void;
@@ -585,8 +590,12 @@ export function ShopStockLocationsManager({
 
   const sections = useMemo(() => {
     const list = data?.locations ?? [];
-    return (["shop", "online"] as const).map((type) => ({ type, rows: list.filter((l) => l.type === type) }));
-  }, [data]);
+    const types: ShopStockLocationType[] = ["shop", "online"];
+    return types
+      .map((type) => ({ type, rows: list.filter((l) => l.type === type) }))
+      // A company-only deployment still shows a leftover shop card, so it can be switched off.
+      .filter((s) => !companyOnly || s.type === "online" || s.rows.length > 0);
+  }, [data, companyOnly]);
 
   const move = (type: ShopStockLocationType, index: number, delta: -1 | 1) => {
     const rows = [...sections.find((s) => s.type === type)!.rows];
@@ -624,7 +633,8 @@ export function ShopStockLocationsManager({
           size="sm"
           onClick={() => {
             setServerErrors([]);
-            setForm({ id: null, input: locationInputOf() });
+            const input = locationInputOf();
+            setForm({ id: null, input: companyOnly ? { ...input, type: "online" } : input });
           }}
           disabled={busy}
         >
@@ -635,7 +645,7 @@ export function ShopStockLocationsManager({
       {sections.map(({ type, rows }) => (
         <div key={type} className="space-y-2">
           <h3 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">
-            {type === "shop" ? "Shops" : "Online"} — card order
+            {type === "shop" ? "Shops" : companyOnly ? "Companies" : "Online"} — card order
           </h3>
           <div className="overflow-x-auto rounded-md border">
             <Table>
@@ -671,7 +681,9 @@ export function ShopStockLocationsManager({
                         </div>
                       </TableCell>
                       <TableCell className="font-medium">{l.name}</TableCell>
-                      <TableCell>{SHOP_STOCK_LOCATION_TYPE_LABELS[l.type]}</TableCell>
+                      <TableCell>
+                        {companyOnly && l.type === "online" ? "Company" : SHOP_STOCK_LOCATION_TYPE_LABELS[l.type]}
+                      </TableCell>
                       <TableCell className="text-xs">
                         {l.warehouses.map((w) => (
                           <div key={w.warehouse}>
@@ -766,7 +778,7 @@ export function ShopStockLocationsManager({
             {data.history.map((h) => (
               <li key={h.id} className="px-2 py-1.5">
                 <div className="text-xs text-muted-foreground">
-                  {formatAppIsoDateTime(h.at)} · {h.by ?? "Unknown user"}
+                  {formatAppIsoDateTime(h.at)} · {h.by ?? "System"}
                 </div>
                 <div>{h.summary}</div>
               </li>
@@ -778,6 +790,7 @@ export function ShopStockLocationsManager({
 
       {form ? (
         <LocationForm
+          companyOnly={companyOnly}
           state={form}
           data={data}
           saving={busy}

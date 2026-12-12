@@ -35,4 +35,26 @@ describe("parseStockBalanceReport", () => {
       /missing an Item, Warehouse or Balance Qty column/,
     );
   });
+
+  it("takes each company's balance as its main warehouse when there is no Warehouse column (Vault)", () => {
+    const columns = [
+      { fieldname: "item_code", label: "Item" },
+      { fieldname: "company", label: "Company" },
+      { fieldname: "bal_qty", label: "Balance Qty" },
+    ];
+    const result = [
+      { item_code: "BB001-1", company: "AE (PVT) LTD", bal_qty: 14 },
+      { item_code: "BB001-1", company: "Origins (PVT) LTD", bal_qty: 16 },
+      { item_code: "BB001-1", company: "Origins Online", bal_qty: 3 },
+    ];
+    const warehouses = new Map([
+      ["ae pvt ltd", "Main Warehouse - AE"],
+      ["origins pvt ltd", "Main Warehouse - Origins"],
+    ]);
+    expect(parseStockBalanceReport(columns, result, warehouses)).toEqual([
+      { sku: "BB001-1", warehouse: "Main Warehouse - AE", qty: 14 },
+      { sku: "BB001-1", warehouse: "Main Warehouse - Origins", qty: 16 },
+    ]);
+    expect(() => parseStockBalanceReport(columns, result)).toThrow(/missing an Item, Warehouse/);
+  });
 });
