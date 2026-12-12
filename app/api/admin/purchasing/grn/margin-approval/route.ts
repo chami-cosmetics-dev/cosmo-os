@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { isGrnReadyForDownstream } from "@/lib/grn-stage-readiness";
 import { z } from "zod";
 
@@ -81,7 +80,7 @@ export async function GET(request: NextRequest) {
   const receiptWhere = {
     deletedAt: null,
     docstatus: { not: 2 },
-    ...(isVaultOsDeployment() ? { receivedAt: { not: null } } : { handoverAt: { not: null }, valuedAt: { not: null } }),
+    receivedAt: { not: null },
     ...(dateFilter
       ? {
           OR: [
@@ -309,7 +308,7 @@ export async function POST(request: NextRequest) {
             name: item.purchaseReceiptName,
             deletedAt: null,
             docstatus: { not: 2 },
-            ...(isVaultOsDeployment() ? { receivedAt: { not: null } } : { handoverAt: { not: null }, valuedAt: { not: null } }),
+            receivedAt: { not: null },
             items: { some: { itemCode: item.itemCode } },
           },
           select: { name: true, supplier: true, supplierName: true, handoverAt: true, valuedAt: true, valuationConfirmedAt: true, requiresValuationConfirmation: true, receivedAt: true },
@@ -320,7 +319,7 @@ export async function POST(request: NextRequest) {
             name: item.purchaseReceiptName,
             deletedAt: null,
             docstatus: { not: 2 },
-            ...(isVaultOsDeployment() ? { receivedAt: { not: null } } : { handoverAt: { not: null }, valuedAt: { not: null } }),
+            receivedAt: { not: null },
             items: { some: { itemCode: item.itemCode } },
           },
           select: { name: true, supplier: true, supplierName: true, handoverAt: true, valuedAt: true, valuationConfirmedAt: true, requiresValuationConfirmation: true, receivedAt: true },
@@ -367,7 +366,7 @@ export async function POST(request: NextRequest) {
               data: {
                 valuedAt: null,
                 valuedById: null,
-                ...(isVaultOsDeployment() ? { receivedAt: null, receivedById: null } : {}),
+                receivedAt: null, receivedById: null,
                 valuationRejectedAt: now,
                 valuationRejectedById: user.id,
               },
@@ -377,7 +376,7 @@ export async function POST(request: NextRequest) {
               data: {
                 valuedAt: null,
                 valuedById: null,
-                ...(isVaultOsDeployment() ? { receivedAt: null, receivedById: null } : {}),
+                receivedAt: null, receivedById: null,
                 valuationRejectedAt: now,
                 valuationRejectedById: user.id,
               },
