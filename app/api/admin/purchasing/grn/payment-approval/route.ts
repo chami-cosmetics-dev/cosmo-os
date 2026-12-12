@@ -39,7 +39,7 @@ export async function POST(request: NextRequest) {
           name: input.purchaseReceiptName,
           deletedAt: null,
           docstatus: { not: 2 },
-          ...(isVaultOsDeployment() ? { receivedAt: { not: null } } : {}),
+          receivedAt: { not: null },
         },
         select: { name: true, companyLocationId: true, supplier: true, supplierName: true, handoverAt: true, valuedAt: true, valuationConfirmedAt: true, requiresValuationConfirmation: true, receivedAt: true },
       })
@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
           name: input.purchaseReceiptName,
           deletedAt: null,
           docstatus: { not: 2 },
-          ...(isVaultOsDeployment() ? { receivedAt: { not: null } } : {}),
+          receivedAt: { not: null },
         },
         select: { name: true, companyLocationId: true, supplier: true, supplierName: true, handoverAt: true, valuedAt: true, valuationConfirmedAt: true, requiresValuationConfirmation: true, receivedAt: true },
       });
@@ -58,7 +58,7 @@ export async function POST(request: NextRequest) {
         .map((location) => location.supplierPrefix?.trim()).filter((prefix): prefix is string => Boolean(prefix))
     : [];
   if (!receipt || !isGrnReadyForDownstream(receipt, isIntercompanyPurchaseSupplier(receipt.supplier, receipt.supplierName, supplierPrefixes))) {
-    return NextResponse.json({ error: isVaultOsDeployment() ? "Only active GRN-received purchase receipts can be approved for payment" : "Only active valued and pricing-reviewed purchase receipts can be approved for payment" }, { status: 409 });
+    return NextResponse.json({ error: "Only active GRN-received purchase receipts can be approved for payment" }, { status: 409 });
   }
 
   if (!canManage) {

@@ -171,7 +171,7 @@ describe("ERPNext Payment Entry webhook", () => {
     mocks.grnReceiptFindFirst.mockResolvedValue({
       name: "PR-1", supplier: "OUT001", supplierName: "External supplier",
       handoverAt: new Date(), valuedAt: new Date(), valuationConfirmedAt: new Date(),
-      requiresValuationConfirmation: true, receivedAt: null,
+      requiresValuationConfirmation: true, receivedAt: new Date(),
     });
     const originalFetch = fetch;
     const balances = [0, 100, 0, 0];

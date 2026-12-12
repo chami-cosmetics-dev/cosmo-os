@@ -103,7 +103,7 @@ function workflowStatus(row: {
   }
   if (!row.valuedAt) return "Valuation pending";
   if (row.requiresValuationConfirmation && !isIntercompanySupplier && !row.valuationConfirmedAt) return "Pricing Review pending";
-  return "Payment pending";
+  return "GRN received pending";
 }
 
 function escapeHtml(value: string) {
@@ -133,7 +133,7 @@ function buildWorkbook(rows: PendingGrnReportRow[]) {
     ...(isVaultOsDeployment() ? { "Purchasing Received": row.purchasingReceivedDate } : {}),
     Valued: row.valuedDate,
     "Pricing Reviewed": row.pricingReviewedDate,
-    ...(isVaultOsDeployment() ? { "GRN Received": row.grnReceivedDate } : {}),
+    "GRN Received": row.grnReceivedDate,
     Status: row.status,
     Tally: row.tally,
   }));
@@ -163,7 +163,7 @@ export function buildSummaryTableHtml(summary: GrnPendingStageSummary) {
     ...(isVaultOsDeployment() ? [["Verify pending", summary.awaitingReceive] as const] : []),
     ["Valuation pending", summary.notValued],
     ...(!isVaultOsDeployment() ? [["Pricing Review pending", summary.pricingReview] as const] : []),
-    ...(isVaultOsDeployment() ? [["GRN received pending", summary.notCompleted] as const] : []),
+    ["GRN received pending", summary.notCompleted],
     ["Margin approval pending", summary.marginApproval],
     ...(isVaultOsDeployment()
       ? [["Payment approval pending", summary.paymentApproval], ["Payment pending", summary.paymentPending]] as const
@@ -217,7 +217,7 @@ function buildEmailBodies(input: {
     ...(isVaultOsDeployment() ? [["Verify", input.summary.awaitingReceive] as const] : []),
     ["Valuation", input.summary.notValued],
     ...(!isVaultOsDeployment() ? [["Pricing review", input.summary.pricingReview] as const] : []),
-    ...(isVaultOsDeployment() ? [["GRN receipt", input.summary.notCompleted] as const] : []),
+    ["GRN receipt", input.summary.notCompleted],
     ["Margin approval", input.summary.marginApproval],
     ...(isVaultOsDeployment()
       ? [["Payment approval", input.summary.paymentApproval], ["Payment", input.summary.paymentPending]] as const
@@ -249,7 +249,7 @@ Summary:
 Handover pending: ${input.summary.pending}
 ${isVaultOsDeployment() ? `Verify pending: ${input.summary.awaitingReceive}\n` : ""}
 Valuation pending: ${input.summary.notValued}
-${isVaultOsDeployment() ? "" : `Pricing Review pending: ${input.summary.pricingReview}\n`}${isVaultOsDeployment() ? `GRN received pending: ${input.summary.notCompleted}\n` : ""}
+${isVaultOsDeployment() ? "" : `Pricing Review pending: ${input.summary.pricingReview}\n`}GRN received pending: ${input.summary.notCompleted}
 Margin approval pending: ${input.summary.marginApproval}
 ${isVaultOsDeployment() ? `Payment approval pending: ${input.summary.paymentApproval}\nPayment pending: ${input.summary.paymentPending}` : `Payment pending: ${input.summary.paymentPending}\nPaid awaiting approval: ${input.summary.paymentApproval}`}
 Total: ${input.summary.pendingTotal}
