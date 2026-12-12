@@ -514,6 +514,27 @@ export function CitypakShipmentReviewDialog({
   onOpenChange: (open: boolean) => void;
   onConfirm: (payload: CitypakReviewConfirm) => void;
 }) {
+  const [liveAccounts, setLiveAccounts] = useState(accounts);
+
+  useEffect(() => {
+    setLiveAccounts(accounts);
+  }, [accounts]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetch("/api/admin/orders/fulfillment-lookups")
+      .then((response) => (response.ok ? response.json() : null))
+      .then((data: { citypakAccounts?: CitypakAccountOption[] } | null) => {
+        if (cancelled || !Array.isArray(data?.citypakAccounts)) return;
+        setLiveAccounts(data.citypakAccounts);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
+
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="flex max-h-[90vh] w-[min(96vw,72rem)] max-w-6xl flex-col gap-4 overflow-hidden">
@@ -527,7 +548,7 @@ export function CitypakShipmentReviewDialog({
           <div className="min-h-0 flex-1 overflow-y-auto pr-1">
             <CitypakShipmentReview
               rows={rows}
-              accounts={accounts}
+              accounts={liveAccounts}
               allowManual={allowManual}
               confirming={confirming}
               onCancel={() => onOpenChange(false)}
