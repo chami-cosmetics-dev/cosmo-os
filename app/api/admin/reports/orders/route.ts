@@ -1090,6 +1090,9 @@ async function buildSavedItemDumps(request: NextRequest) {
   return NextResponse.json({ ok: true, companies: companies.length });
 }
 
+/** Past this the saved report is abandoned for the live download. */
+const SAVED_DUMP_BUDGET_MS = 45_000;
+
 /** The saved report, brought up to date with what changed since it was built. */
 async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, to: Date, headers: string[]): Promise<NextResponse | { csv: string; total: number; builtAt: Date }> {
   const startedAt = Date.now();
@@ -1099,7 +1102,9 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
   };
   if (!isSnapshotStorageConfigured()) return unavailable("Saved reports are not set up.");
   // Never built here: that takes minutes, while the button can start the live download at once.
+  const lap = (step: string) => console.log(`[report-snapshot] ${kind} ${step} at ${Date.now() - startedAt}ms`);
   const snapshot = await loadDumpSnapshot(companyId, kind);
+  lap("copy read");
   if (
     !snapshot ||
     Date.now() - new Date(snapshot.builtAt).getTime() > SNAPSHOT_MAX_AGE_MS ||
@@ -1114,11 +1119,13 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
     dumpOrderIds(companyId, from, to),
     findSnapshotChanges(companyId, new Date(builtAt.getTime() - 5 * 60_000)),
   ]);
+  lap("changes found");
   const saved = new Map(snapshot.orders.map((entry) => [entry[0], entry]));
   const stale = ids.filter((id) => !saved.has(id) || changes.orderIds.has(id));
   if (stale.length > SNAPSHOT_MAX_CHANGED_ORDERS) return unavailable("Too much has changed since the saved report.");
   const rebuilt = new Map((await buildSnapshotOrders(companyId, stale, headers, kind)).map((entry) => [entry[0], entry]));
 
+  lap("changed orders rebuilt");
   // Unchanged orders can still carry a customer who bought again or was re-allocated.
   const refs = await loadDumpReferenceData(companyId);
   const phones = new Set<string>();
@@ -1252,7 +1259,15 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "No saved copy of this report" }, { status: 400 });
     }
     try {
-      const result = await savedItemDump(companyId, savedKind, from, to, csvHeaders);
+      // A stuck step must not eat the 300s route limit: give up and let the button start the live download.
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const timedOut = new Promise<NextResponse>((resolve) => {
+        timer = setTimeout(() => {
+          console.warn(`[report-snapshot] ${savedKind} not used: no answer in ${SAVED_DUMP_BUDGET_MS}ms`);
+          resolve(NextResponse.json({ error: "The saved report took too long. Use the full live download." }, { status: 409 }));
+        }, SAVED_DUMP_BUDGET_MS);
+      });
+      const result = await Promise.race([savedItemDump(companyId, savedKind, from, to, csvHeaders), timedOut]).finally(() => clearTimeout(timer));
       if (result instanceof NextResponse) return result;
       const savedName = `order-invoice-${savedKind === "item-360" ? "item-" : ""}${label}-saved-${result.builtAt.toISOString().slice(0, 10)}.csv`;
       await logReportDownload({
