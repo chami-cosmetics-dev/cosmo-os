@@ -37,8 +37,8 @@ vi.mock("@/lib/merchant-groups", () => ({
 vi.mock("@/lib/customer-insight/allocation-summary", () => ({ loadAssignedMerchantAliasMap: async () => new Map() }));
 vi.mock("@/lib/reports/dump-contact-fields", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/reports/dump-contact-fields")>()),
-  loadDumpContactFieldsByPhones: async () => new Map(),
-  loadDumpAllocatedMerchants: async () => store.merchants,
+  loadDumpContactFieldsByPhones: async (_companyId: string, phones: string[]) =>
+    new Map(phones.length ? [...store.merchants].map(([key, allocatedMerchant]) => [key, { lastPurchaseDate: "", allocatedMerchant }]) : []),
 }));
 vi.mock("@/lib/reports/dump-snapshot", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/reports/dump-snapshot")>()),
@@ -135,6 +135,7 @@ describe.each([
   it("applies a re-allocated merchant to unchanged orders", async () => {
     await download("&source=build" + buildExtra);
     store.merchants = new Map([["0771234567", "New Merchant"]]);
+    store.changes.phoneKeys = new Set(["0771234567"]); // a re-allocation stamps the contact's updatedAt
     expect((await savedCsv()).csv).toContain("New Merchant");
   });
 

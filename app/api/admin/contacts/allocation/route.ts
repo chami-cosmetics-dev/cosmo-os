@@ -120,7 +120,8 @@ async function assignContacts({
   if (contactIds.length === 0) return;
   await prisma.$executeRaw`
     UPDATE "ContactMaster"
-    SET "assignedMerchant" = ${assignedMerchant}
+    SET "assignedMerchant" = ${assignedMerchant},
+        "updatedAt" = ${new Date()} -- saved report downloads find re-allocations by this
     WHERE "companyId" = ${companyId}
       AND "id" IN (${Prisma.join(contactIds)})
   `;
