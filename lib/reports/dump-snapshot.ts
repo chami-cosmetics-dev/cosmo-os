@@ -23,13 +23,13 @@ export function isSnapshotStorageConfigured() {
   return process.env.REPORTS_SNAPSHOT_ENABLED === "1";
 }
 
-/** Which saved report: the 360-day item report (Dump 3) or the 90-day invoice report (Dump 2). */
-export type SnapshotKind = "item-360" | "invoice-90";
+/** Which saved report: the 360-day item report, the 90-day invoice report (Dump 2) or the 90-day item report (Dump 3). */
+export type SnapshotKind = "item-360" | "invoice-90" | "item-90";
 
 const publicId = (companyId: string, kind: SnapshotKind) =>
   kind === "item-360"
     ? `cosmo-os/report-snapshots/${companyId}/invoice-item-warehouse-360.json.gz`
-    : `cosmo-os/report-snapshots/${companyId}/invoice-last-90.json.gz`;
+    : `cosmo-os/report-snapshots/${companyId}/${kind === "item-90" ? "invoice-item-last-90" : "invoice-last-90"}.json.gz`;
 
 export async function saveDumpSnapshot(companyId: string, kind: SnapshotKind, snapshot: DumpSnapshot) {
   await replaceStoredRawFile(publicId(companyId, kind), gzipSync(JSON.stringify(snapshot)));

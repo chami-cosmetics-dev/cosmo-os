@@ -1013,7 +1013,7 @@ const SNAPSHOT_BUILD_PAGES_AT_ONCE = 3;
 
 async function buildSnapshotOrders(companyId: string, orderIds: string[], headers: string[], kind: SnapshotKind) {
   const refs = await loadDumpReferenceData(companyId);
-  const isItem = kind === "item-360";
+  const isItem = kind !== "invoice-90";
   const brandCatalog = isItem ? await loadCachedDumpBrandCatalog(companyId, refs) : new Map<string, AdaptCatalogHit>();
   const pageSize = isItem ? DUMP_ITEM_EXPORT_ORDERS : DUMP_INVOICE_EXPORT_ORDERS;
   const out: SnapshotOrder[] = [];
@@ -1070,7 +1070,7 @@ async function buildAndSaveSnapshot(companyId: string, kind: SnapshotKind, from:
   return snapshot;
 }
 
-/** Nightly: rebuild every company's saved report (Dump 3 by default, Dump 2 with kind=invoice-90). */
+/** Nightly: rebuild every company's saved report (360-day items by default, or kind=invoice-90 / item-90). */
 async function buildSavedItemDumps(request: NextRequest) {
   const secret = process.env.CRON_SECRET;
   const authorized = secret
@@ -1079,9 +1079,10 @@ async function buildSavedItemDumps(request: NextRequest) {
   if (!authorized) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!isSnapshotStorageConfigured()) return NextResponse.json({ ok: true, skipped: "No report storage" });
 
-  const kind: SnapshotKind = request.nextUrl.searchParams.get("kind") === "invoice-90" ? "invoice-90" : "item-360";
+  const asked = request.nextUrl.searchParams.get("kind");
+  const kind: SnapshotKind = asked === "invoice-90" || asked === "item-90" ? asked : "item-360";
   const { from, to } = getRangeBounds(kind === "item-360" ? "warehouse-360" : "last-90", null, null, null) as { from: Date; to: Date };
-  const headers = kind === "item-360" ? getOrderInvoiceItemCsvHeaders(false) : getOrderInvoiceCsvHeaders(false);
+  const headers = kind === "invoice-90" ? getOrderInvoiceCsvHeaders(false) : getOrderInvoiceItemCsvHeaders(false);
   const companies = await prisma.company.findMany({ select: { id: true } });
   for (const { id: companyId } of companies) {
     // shortcut: one function run (item ~72 pages, ~10 min); split the build when it nears maxDuration.
@@ -1253,6 +1254,7 @@ async function handleGet(request: NextRequest) {
   if (source === "saved") {
     const savedKind: SnapshotKind | null = omitCustomerPhone ? null
       : report === "invoice-item" && range === "warehouse-360" ? "item-360"
+      : report === "invoice-item" && range === "last-90" ? "item-90"
       : report === "invoice" && range === "last-90" ? "invoice-90" : null;
     if (!savedKind) {
       return NextResponse.json({ error: "No saved copy of this report" }, { status: 400 });
@@ -1268,7 +1270,7 @@ async function handleGet(request: NextRequest) {
       });
       const result = await Promise.race([savedItemDump(companyId, savedKind, from, to, csvHeaders), timedOut]).finally(() => clearTimeout(timer));
       if (result instanceof NextResponse) return result;
-      const savedName = `order-invoice-${savedKind === "item-360" ? "item-" : ""}${label}-saved-${result.builtAt.toISOString().slice(0, 10)}.csv`;
+      const savedName = `order-invoice-${report === "invoice-item" ? "item-" : ""}${label}-saved-${result.builtAt.toISOString().slice(0, 10)}.csv`;
       await logReportDownload({
         companyId,
         userId: auth.context?.user?.id,
@@ -1293,17 +1295,17 @@ async function handleGet(request: NextRequest) {
     }
   }
 
-  if (dumpWindow && (report !== "invoice" || yearHistoryDump)) {
+  if (dumpWindow && yearHistoryDump) {
     return NextResponse.json(
-      { error: "Paged windows are only available for live invoice dumps" },
+      { error: "Paged windows are only available for live dumps" },
       { status: 400 },
     );
   }
 
   if (request.nextUrl.searchParams.get("plan") === "cursors") {
-    if (report !== "invoice" || yearHistoryDump) {
+    if (yearHistoryDump) {
       return NextResponse.json(
-        { error: "Cursor plan is only available for live invoice dumps" },
+        { error: "Cursor plan is only available for live dumps" },
         { status: 400 },
       );
     }
@@ -1312,12 +1314,16 @@ async function handleGet(request: NextRequest) {
       orderBy: DUMP_ORDER_ORDER_BY,
       select: { id: true, createdAt: true },
     });
+    const pageSize = report === "invoice-item" ? DUMP_ITEM_EXPORT_ORDERS : DUMP_INVOICE_EXPORT_ORDERS;
     return NextResponse.json({
-      total: rows.length,
-      pageSize: DUMP_INVOICE_EXPORT_ORDERS,
+      // The browser checks the CSV rows it received against this: item dumps have one per line item.
+      total: report === "invoice-item"
+        ? await prisma.orderLineItem.count({ where: { order: orderWhere } })
+        : rows.length,
+      pageSize,
       pages: dumpInvoiceKeyPages(
         rows.map((row) => ({ id: row.id, createdAt: row.createdAt.toISOString() })),
-        DUMP_INVOICE_EXPORT_ORDERS,
+        pageSize,
       ),
     });
   }
@@ -1752,15 +1758,26 @@ async function handleGet(request: NextRequest) {
 
         if (report === "invoice-item") {
             const fetchedOrders = await prisma.order.findMany({
-              where: orderWhere,
+              where: dumpWindow ? { AND: [orderWhere, dumpKeyWindowFilter(dumpWindow)] } : orderWhere,
               orderBy: DUMP_ORDER_ORDER_BY,
-              take: DUMP_ITEM_EXPORT_ORDERS + 1,
-              ...(after ? { skip: 1, cursor: { id: after } } : {}),
+              ...(dumpWindow
+                ? { take: DUMP_ITEM_EXPORT_ORDERS + DUMP_INVOICE_WINDOW_SLACK + 1 }
+                : {
+                    take: DUMP_ITEM_EXPORT_ORDERS + 1,
+                    ...(after ? { skip: 1, cursor: { id: after } } : {}),
+                  }),
               include: ORDER_DUMP_ITEM_INCLUDE,
             });
-            hasMore = fetchedOrders.length > DUMP_ITEM_EXPORT_ORDERS;
-            const orders = hasMore ? fetchedOrders.slice(0, DUMP_ITEM_EXPORT_ORDERS) : fetchedOrders;
-            nextCursor = orders.at(-1)?.id ?? "";
+            if (dumpWindow && fetchedOrders.length > DUMP_ITEM_EXPORT_ORDERS + DUMP_INVOICE_WINDOW_SLACK) {
+              throw new Error("Dump page is too large. Please try again.");
+            }
+            const orders = dumpWindow || fetchedOrders.length <= DUMP_ITEM_EXPORT_ORDERS
+              ? fetchedOrders
+              : fetchedOrders.slice(0, DUMP_ITEM_EXPORT_ORDERS);
+            if (!dumpWindow) {
+              hasMore = fetchedOrders.length > DUMP_ITEM_EXPORT_ORDERS;
+              nextCursor = orders.at(-1)?.id ?? "";
+            }
             if (orders.length > 0) {
             const {
               manualCreatorEmails: orderIdToManualCreatorEmail,

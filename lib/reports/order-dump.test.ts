@@ -511,13 +511,13 @@ describe("dump page headers", () => {
     expect(dumpPageIncludesHeader(next)).toBe(false);
   });
 
-  it("plans live invoice dumps and leaves item dumps sequential", () => {
+  it("plans live invoice and item dumps and leaves year dumps sequential", () => {
     const invoice = "/api/admin/reports/orders?report=invoice&range=last-90&omit_customer_phone=1";
     const plan = dumpInvoicePlanHref(invoice);
     expect(plan).toContain("plan=cursors");
     expect(plan).toContain("omit_customer_phone=1");
     expect(plan).not.toContain("header=");
-    expect(dumpInvoicePlanHref("/api/admin/reports/orders?report=invoice-item&range=last-90")).toBeNull();
+    expect(dumpInvoicePlanHref("/api/admin/reports/orders?report=invoice-item&range=last-90")).toContain("plan=cursors");
     expect(dumpInvoicePlanHref("/api/admin/reports/orders?report=invoice&range=historical-year&year=2024")).toBeNull();
   });
 

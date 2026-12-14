@@ -94,6 +94,7 @@ const liveCsv = async () => Buffer.from(await (await download()).arrayBuffer()).
 describe.each([
   ["saved 360-day item report", "report=invoice-item&range=warehouse-360", "", 2],
   ["saved 90-day invoice report (Dump 2)", "report=invoice&range=last-90", "&kind=invoice-90", 2],
+  ["saved 90-day item report (Dump 3)", "report=invoice-item&range=last-90", "&kind=item-90", 2],
 ])("%s", (_name, query, buildExtra, expectedTotal) => {
   beforeEach(() => {
     url = `https://cosmo.example.com/api/admin/reports/orders?${query}`;
@@ -137,6 +138,14 @@ describe.each([
     store.merchants = new Map([["0771234567", "New Merchant"]]);
     store.changes.phoneKeys = new Set(["0771234567"]); // a re-allocation stamps the contact's updatedAt
     expect((await savedCsv()).csv).toContain("New Merchant");
+  });
+
+  it("plans parallel windows whose page matches the live download", async () => {
+    const plan = await (await download("&plan=cursors")).json();
+    expect(plan.total).toBe(expectedTotal);
+    const [{ newest, oldest }] = plan.pages;
+    const window = new URLSearchParams({ newestId: newest.id, newestAt: newest.createdAt, oldestId: oldest.id, oldestAt: oldest.createdAt });
+    expect(Buffer.from(await (await download(`&${window}`)).arrayBuffer()).toString("utf8")).toBe(await liveCsv());
   });
 
   it("does not build during a download when there is no copy", async () => {
