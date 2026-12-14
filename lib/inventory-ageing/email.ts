@@ -58,6 +58,11 @@ export function brandSummaryHtml(report: Report): string {
   return `<table style="border-collapse:collapse;font-size:12px;"><thead><tr style="background:#254A78;color:#fff;">${header.map((name) => `<th style="border:1px solid #b8c7d9;padding:6px;">${escapeEmailHtml(name)}</th>`).join('')}</tr></thead><tbody>${report.brandSummary.map((row) => `<tr>${values(row).map(cell).join('')}</tr>`).join('')}${totals.map((total) => `<tr style="background:#e2f0d9;font-weight:bold;">${values(total).map(cell).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
+export function inventoryAgeingWarningHtml(report: Report): string {
+  const affected = report.items.filter((item) => item.unallocatedQty > 0 || item.unpricedQty > 0);
+  return affected.length ? `<p style="color:#a75c00;">${affected.length} items have incomplete costing or purchase allocation: ${numeric(report.reconciliation.unpricedEligibleQty)} pending cost units; ${numeric(report.reconciliation.unallocatedStockQty)} unallocated units. See Exceptions in the attachment.</p>` : '';
+}
+
 export async function runInventoryAgeingDailyEmail(input: { companyId: string; reportDate: string; preview?: boolean }) {
   const company = await prisma.company.findUnique({ where: { id: input.companyId }, select: { id: true, name: true } });
   if (!company) return { status: 'skipped_no_company' as const, companyId: input.companyId };
@@ -67,7 +72,7 @@ export async function runInventoryAgeingDailyEmail(input: { companyId: string; r
   if (!toEmails.length) return { status: 'skipped_no_recipients' as const, companyId: company.id };
   const report = await loadInventoryAgeing(company.id, input.reportDate);
   const affected = report.items.filter((item) => item.unallocatedQty > 0 || item.unpricedQty > 0);
-  const warningHtml = affected.length ? `<p style="color:#a75c00;">${affected.length} items have incomplete costing or purchase allocation: ${numeric(report.reconciliation.unpricedEligibleQty)} pending cost units; ${numeric(report.reconciliation.unallocatedStockQty)} unallocated units. See Exceptions in the attachment.</p>` : '';
+  const warningHtml = inventoryAgeingWarningHtml(report);
   const vars = { companyName: company.name, reportDate: input.reportDate, summaryTableHtml: brandSummaryHtml(report), warningHtml };
   const subject = renderEmailTemplatePlaceholders(stored?.subject || builtin.subject, vars);
   if (input.preview) return { status: 'preview' as const, companyId: company.id, subject, itemCount: report.items.length };

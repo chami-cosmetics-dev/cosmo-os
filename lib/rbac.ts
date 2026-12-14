@@ -480,6 +480,10 @@ const DEFAULT_PERMISSIONS = [
     description: "Create and update merchant reviews",
   },
   {
+    key: "merchant_reviews.approve_claims",
+    description: "Review and approve or reject mismatched TrustShop review claims",
+  },
+  {
     key: "abandoned_orders.read",
     description: "View abandoned orders from Shopify (list and export)",
   },

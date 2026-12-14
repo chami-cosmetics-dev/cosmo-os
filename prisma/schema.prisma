@@ -1439,6 +1439,78 @@ model WaybillUpload {
   @@index([companyId, uploadedById, createdAt(sort: Desc)])
 }
 
+model TrustShopReviewClaim {
+  id String @id @default(cuid())
+  companyId String
+  storeLocationId String
+  orderId String
+  // Active uniqueness is enforced by partial indexes in the claim-approval migration.
+  lineItemId String?
+  manualProductKey String?
+  sku String?
+  productId String
+  reviewId String?
+  merchantUserId String
+  assignedMerchantUserId String?
+  orderReference String?
+  productTitle String
+  variantTitle String?
+  action String
+  status String
+  reviewTitle String
+  reviewContent String
+  rating Int
+  reviewerName String
+  reviewerEmail String?
+  reviewerEmailHash String?
+  customerDisplayName String?
+  reviewCreatedAt DateTime?
+  providerStatus String?
+  buyerVerified Boolean?
+  completedAt DateTime?
+  claimReason String?
+  cosmoCustomerName String?
+  decidedByUserId String?
+  decidedAt DateTime?
+  decisionReason String?
+  createdAt DateTime @default(now())
+
+  @@index([companyId, status, createdAt])
+  @@index([companyId, orderId])
+  @@index([companyId, merchantUserId, completedAt])
+  @@index([storeLocationId, productId])
+}
+
+/// Saved report and per-product aggregate counts only; no unclaimed customer review data.
+model MerchantReviewReportRun {
+  id String @id @default(cuid())
+  companyId String
+  storeLocationId String
+  fromDate String
+  toDate String
+  kind String
+  scheduledDate String
+  sendAt DateTime
+  status String @default("pending")
+  report Json
+  productIds Json
+  productCounts Json @default("{}")
+  checkedAt DateTime?
+  lastError String?
+  attempts Int @default(0)
+  retryAt DateTime?
+  leaseToken String?
+  leaseUntil DateTime?
+  sendStatus String @default("pending")
+  sentAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([companyId, fromDate, toDate])
+  @@index([status, retryAt, leaseUntil])
+  @@index([sendStatus, sendAt])
+}
+
 model MerchantOrderReview {
   id                     String    @id @default(cuid())
   companyId              String

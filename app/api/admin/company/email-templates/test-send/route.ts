@@ -10,7 +10,9 @@ import { prisma } from "@/lib/prisma";
 import { buildGrnPendingReportSnapshot, buildSummaryTableHtml, getCurrentColomboReportDate, normalizeGrnPendingTemplateBody, normalizeGrnPendingTemplateSubject } from "@/lib/grn-pending-email";
 import { buildReceivableEmailPreview } from "@/lib/receivable-outstanding-email";
 import { loadCachedReceivables, refreshReceivables } from "@/lib/receivable-outstanding";
-import { GRN_PENDING_DAILY_KEY, SUPPLIER_PAYABLE_OUTSTANDING_DAILY_KEY } from "@/lib/email-templates/catalog";
+import { GRN_PENDING_DAILY_KEY, INVENTORY_AGEING_DAILY_KEY, SUPPLIER_PAYABLE_OUTSTANDING_DAILY_KEY } from "@/lib/email-templates/catalog";
+import { brandSummaryHtml, buildInventoryAgeingWorkbook, inventoryAgeingWarningHtml } from "@/lib/inventory-ageing/email";
+import { loadInventoryAgeing } from "@/lib/inventory-ageing/load-new";
 import { buildSupplierPayablesEmailPreview, buildSupplierPayablesEmailWorkbook } from "@/lib/supplier-payables-email";
 import { loadCachedSupplierPayables, refreshSupplierPayables } from "@/lib/supplier-payables";
 import { MARGIN_ISSUES_DAILY_KEY } from "@/lib/email-templates/catalog";
@@ -23,6 +25,8 @@ import { loadActiveAgainTestPlaceholders } from "@/lib/discontinued-items/active
 import { loadCallFollowUpTemplateTestPlaceholders } from "@/lib/call-follow-up-mail/send";
 import { loadCallFollowUpFollowUpTestPlaceholders } from "@/lib/call-follow-up-mail/follow-up";
 import { LIMITS, trimmedString } from "@/lib/validation";
+import { MERCHANT_REVIEW_REPORT_KEY } from "@/lib/merchant-review-report-email-template";
+import { loadReviewReportEmailPreview } from "@/lib/merchant-review-report-email";
 
 export const dynamic = "force-dynamic";
 /** Stock Health / receivable tests may rebuild ERP data before sending. */
@@ -116,7 +120,15 @@ export async function POST(request: NextRequest) {
 
   let placeholders = SAMPLE_PLACEHOLDERS;
   let attachments: Array<{ fileName: string; contentType: string; contentBase64: string }> | undefined;
-  if (parsed.data.key === GRN_PENDING_DAILY_KEY) {
+  if (parsed.data.key === MERCHANT_REVIEW_REPORT_KEY) {
+    try {
+      const actual = await loadReviewReportEmailPreview(user.companyId);
+      placeholders = actual.placeholders;
+      attachments = [actual.attachment];
+    } catch {
+      return NextResponse.json({ error: "No completed saved review report is available. Wait for the overnight count before sending a test." }, { status: 409 });
+    }
+  } else if (parsed.data.key === GRN_PENDING_DAILY_KEY) {
     const reportDate = getCurrentColomboReportDate();
     const actual = await buildGrnPendingReportSnapshot(user.companyId, reportDate);
     placeholders = {
@@ -150,6 +162,18 @@ export async function POST(request: NextRequest) {
     const lineCount = actual.groups.reduce((sum, group) => sum + group.lines.length, 0);
     placeholders = { ...SAMPLE_PLACEHOLDERS, reportDate, summaryTableHtml: buildSupplierPayablesEmailPreview(actual.groups), supplierCount: actual.groups.length, lineCount };
     attachments = [{ fileName: `supplier-payable-outstanding-${reportDate}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contentBase64: buildSupplierPayablesEmailWorkbook(actual.groups).toString("base64") }];
+  } else if (parsed.data.key === INVENTORY_AGEING_DAILY_KEY) {
+    const reportDate = getCurrentColomboReportDate();
+    const report = await loadInventoryAgeing(user.companyId, reportDate);
+    const company = await prisma.company.findUnique({ where: { id: user.companyId }, select: { name: true } });
+    placeholders = {
+      ...SAMPLE_PLACEHOLDERS,
+      companyName: company?.name ?? "",
+      reportDate,
+      summaryTableHtml: brandSummaryHtml(report),
+      warningHtml: inventoryAgeingWarningHtml(report),
+    };
+    attachments = [{ fileName: `inventory-ageing-${reportDate}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contentBase64: buildInventoryAgeingWorkbook(report).toString("base64") }];
   } else if (parsed.data.key === MARGIN_ISSUES_DAILY_KEY) {
     const reportDate = getCurrentColomboReportDate();
     const report = await loadMarginIssuesReport(user.companyId, reportDate);
