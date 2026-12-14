@@ -16,6 +16,7 @@ import {
   isShopifyOrderBeforeImportCutoff,
 } from "@/lib/order-import-cutoff";
 import { shouldSkipShopifyOrderWebhookForMissingOrder } from "@/lib/shopify-order-webhook-topic";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -125,7 +126,7 @@ async function resolveLocationByOrderSeries(
   });
 }
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const rawBody = await request.text();
   const hmacHeader = request.headers.get("x-shopify-hmac-sha256");
   const shopifyTopic = request.headers.get("x-shopify-topic") ?? null;
@@ -381,3 +382,5 @@ export async function POST(request: NextRequest) {
     );
   }
 }
+
+export const POST = timedReport("webhooks/shopify/orders", handlePost, { logQuery: false });
