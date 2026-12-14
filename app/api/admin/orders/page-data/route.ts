@@ -13,8 +13,9 @@ import {
   pageSchema,
   sortOrderSchema,
 } from "@/lib/validation";
+import { timedReport } from "@/lib/reports/time-report";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const perf = createPerfLogger("api.admin.orders.page-data.GET", {
     path: request.nextUrl.pathname,
   });
@@ -121,3 +122,5 @@ export async function GET(request: NextRequest) {
   perf.end({ status: 200, ok: true, page: data.page, limit: data.limit, total: data.total });
   return NextResponse.json(data);
 }
+
+export const GET = timedReport("orders/page-data", handleGet, { logQuery: false });
