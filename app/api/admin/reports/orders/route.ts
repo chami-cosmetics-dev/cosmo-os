@@ -8,7 +8,6 @@ import { logReportDownload } from "@/lib/report-download-log";
 import {
   dumpContactFieldsForPhone,
   dumpPhoneKeys,
-  loadDumpAllocatedMerchants,
   loadDumpContactFieldsByPhones,
 } from "@/lib/reports/dump-contact-fields";
 import {
@@ -1137,16 +1136,8 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
   }
   lap(`${phones.size} changed customers found`);
   if (phones.size > SNAPSHOT_MAX_CHANGED_PHONES) return unavailable("Too many customers changed since the saved report.");
-  // Only phones whose rows come from the saved copy need a merchant; rebuilt rows carry their own.
-  const savedPhones = new Set<string>()
-  for (const id of ids) {
-    const phone = rebuilt.has(id) ? "" : saved.get(id)?.[1]
-    if (phone) savedPhones.add(phone)
-  }
-  const [contactByPhone, merchants] = await Promise.all([
-    loadDumpContactFieldsByPhones(companyId, [...phones], refs.aliasToRoster).then((v) => (lap("customer fields loaded"), v)),
-    loadDumpAllocatedMerchants(companyId, [...savedPhones], refs.aliasToRoster).then((v) => (lap(`${v.size} merchants loaded`), v)),
-  ]);
+  const contactByPhone = await loadDumpContactFieldsByPhones(companyId, [...phones], refs.aliasToRoster);
+  lap("customer fields loaded");
   const lastPurchaseColumn = headers.indexOf("last_purchase_date");
   const merchantColumn = headers.indexOf("allocated_merchant");
 
@@ -1157,13 +1148,11 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
     const entry = fresh ?? saved.get(id);
     if (!entry) continue; // deleted while this download ran
     const [, phone, rows] = entry;
-    const merchant = dumpPhoneKeys(phone).map((key) => merchants.get(key)).find(Boolean) ?? "";
     for (const cells of rows) {
-      if (!fresh) {
-        cells[merchantColumn] = merchant;
-        if (phones.has(phone)) {
-          cells[lastPurchaseColumn] = dumpContactFieldsForPhone(contactByPhone, phone).lastPurchaseDate;
-        }
+      if (!fresh && phones.has(phone)) {
+        const contact = dumpContactFieldsForPhone(contactByPhone, phone);
+        cells[merchantColumn] = contact.allocatedMerchant;
+        cells[lastPurchaseColumn] = contact.lastPurchaseDate;
       }
       lines.push(formatCsvDataLine(headers, Object.fromEntries(headers.map((header, i) => [header, cells[i]]))));
       total += 1;
