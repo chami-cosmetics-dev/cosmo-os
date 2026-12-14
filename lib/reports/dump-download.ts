@@ -95,14 +95,14 @@ export type DumpKey = { id: string; createdAt: string }
 export type DumpKeyWindow = { newest: DumpKey; oldest: DumpKey }
 
 /**
- * Live invoice dumps only. Historical and item dumps keep the sequential cursor.
+ * Live invoice and item dumps. Historical and saved dumps keep the sequential cursor.
  * Returns null when this href should stay on the one-page-at-a-time path.
  */
 export function dumpInvoicePlanHref(href: string) {
   const url = new URL(href, "https://dump.local")
   if (!url.pathname.endsWith("/api/admin/reports/orders")) return null
   const report = url.searchParams.get("report") ?? "invoice"
-  if (report !== "invoice" || url.searchParams.get("source") === "saved") return null
+  if ((report !== "invoice" && report !== "invoice-item") || url.searchParams.get("source") === "saved") return null
   if ((url.searchParams.get("range") ?? "last-90") === "historical-year") return null
   url.searchParams.set("plan", "cursors")
   url.searchParams.delete("after")

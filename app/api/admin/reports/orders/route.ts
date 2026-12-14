@@ -1293,17 +1293,17 @@ async function handleGet(request: NextRequest) {
     }
   }
 
-  if (dumpWindow && (report !== "invoice" || yearHistoryDump)) {
+  if (dumpWindow && yearHistoryDump) {
     return NextResponse.json(
-      { error: "Paged windows are only available for live invoice dumps" },
+      { error: "Paged windows are only available for live dumps" },
       { status: 400 },
     );
   }
 
   if (request.nextUrl.searchParams.get("plan") === "cursors") {
-    if (report !== "invoice" || yearHistoryDump) {
+    if (yearHistoryDump) {
       return NextResponse.json(
-        { error: "Cursor plan is only available for live invoice dumps" },
+        { error: "Cursor plan is only available for live dumps" },
         { status: 400 },
       );
     }
@@ -1312,12 +1312,16 @@ async function handleGet(request: NextRequest) {
       orderBy: DUMP_ORDER_ORDER_BY,
       select: { id: true, createdAt: true },
     });
+    const pageSize = report === "invoice-item" ? DUMP_ITEM_EXPORT_ORDERS : DUMP_INVOICE_EXPORT_ORDERS;
     return NextResponse.json({
-      total: rows.length,
-      pageSize: DUMP_INVOICE_EXPORT_ORDERS,
+      // The browser checks the CSV rows it received against this: item dumps have one per line item.
+      total: report === "invoice-item"
+        ? await prisma.orderLineItem.count({ where: { order: orderWhere } })
+        : rows.length,
+      pageSize,
       pages: dumpInvoiceKeyPages(
         rows.map((row) => ({ id: row.id, createdAt: row.createdAt.toISOString() })),
-        DUMP_INVOICE_EXPORT_ORDERS,
+        pageSize,
       ),
     });
   }
@@ -1752,15 +1756,26 @@ async function handleGet(request: NextRequest) {
 
         if (report === "invoice-item") {
             const fetchedOrders = await prisma.order.findMany({
-              where: orderWhere,
+              where: dumpWindow ? { AND: [orderWhere, dumpKeyWindowFilter(dumpWindow)] } : orderWhere,
               orderBy: DUMP_ORDER_ORDER_BY,
-              take: DUMP_ITEM_EXPORT_ORDERS + 1,
-              ...(after ? { skip: 1, cursor: { id: after } } : {}),
+              ...(dumpWindow
+                ? { take: DUMP_ITEM_EXPORT_ORDERS + DUMP_INVOICE_WINDOW_SLACK + 1 }
+                : {
+                    take: DUMP_ITEM_EXPORT_ORDERS + 1,
+                    ...(after ? { skip: 1, cursor: { id: after } } : {}),
+                  }),
               include: ORDER_DUMP_ITEM_INCLUDE,
             });
-            hasMore = fetchedOrders.length > DUMP_ITEM_EXPORT_ORDERS;
-            const orders = hasMore ? fetchedOrders.slice(0, DUMP_ITEM_EXPORT_ORDERS) : fetchedOrders;
-            nextCursor = orders.at(-1)?.id ?? "";
+            if (dumpWindow && fetchedOrders.length > DUMP_ITEM_EXPORT_ORDERS + DUMP_INVOICE_WINDOW_SLACK) {
+              throw new Error("Dump page is too large. Please try again.");
+            }
+            const orders = dumpWindow || fetchedOrders.length <= DUMP_ITEM_EXPORT_ORDERS
+              ? fetchedOrders
+              : fetchedOrders.slice(0, DUMP_ITEM_EXPORT_ORDERS);
+            if (!dumpWindow) {
+              hasMore = fetchedOrders.length > DUMP_ITEM_EXPORT_ORDERS;
+              nextCursor = orders.at(-1)?.id ?? "";
+            }
             if (orders.length > 0) {
             const {
               manualCreatorEmails: orderIdToManualCreatorEmail,
