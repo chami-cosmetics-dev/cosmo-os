@@ -91,7 +91,16 @@ export async function GET(
     return NextResponse.json({ error: "Order not found" }, { status: 404 });
   }
 
-  const review = await getMerchantOrderReview(order.id);
+  const [review, itemReviews] = await Promise.all([
+    getMerchantOrderReview(order.id),
+    prisma.$queryRaw<{
+      lineItemId: string; status: string; reviewId: string | null; claimedBy: string | null;
+    }[]>`SELECT c."lineItemId", c."status", c."reviewId",
+      COALESCE(NULLIF(TRIM(u."knownName"), ''), NULLIF(TRIM(u."name"), '')) AS "claimedBy"
+      FROM "TrustShopReviewClaim" c LEFT JOIN "User" u ON u."id" = c."merchantUserId" AND u."companyId" = c."companyId"
+      WHERE c."companyId" = ${companyId} AND c."orderId" = ${order.id} AND c."lineItemId" IS NOT NULL AND c."status" <> 'rejected'`,
+  ]);
+  const reviewsByItem = new Map(itemReviews.map(({ lineItemId, ...saved }) => [lineItemId, saved]));
 
   return NextResponse.json({
     order: {
@@ -115,6 +124,7 @@ export async function GET(
         sku: item.productItem.sku,
         quantity: item.quantity,
         price: item.price.toString(),
+        trustShopReview: reviewsByItem.get(item.id) ?? null,
       })),
     },
     review: review
