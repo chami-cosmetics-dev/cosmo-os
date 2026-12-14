@@ -214,23 +214,41 @@ export function dumpFinalizeHref(href: string) {
   return `${url.pathname}${url.search}`
 }
 
-/** A multi-year date range as one request chain per year, so years can download side by side. */
-export function dumpYearRange(href: string) {
+/** First year with live Cosmo orders: those pages are slow, so these years download month by month. */
+const DUMP_MONTHLY_FROM_YEAR = 2026
+
+/** A date range as request chains that can download side by side: one per year, or per month for live years. */
+export function dumpYearRange(href: string, today = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)) {
   const url = new URL(href, "https://dump.local")
   if (url.searchParams.get("range") !== "custom") return null
   const from = url.searchParams.get("from") ?? ""
   const to = url.searchParams.get("to") ?? ""
   const first = Number(from.slice(0, 4))
   const last = Number(to.slice(0, 4))
-  if (!(first > 0) || !(last > first)) return null
-  const hrefs: string[] = []
+  if (!(first > 0) || !(last >= first)) return null
+  const parts: Array<[string, string]> = []
   for (let year = first; year <= last; year += 1) {
-    url.searchParams.set("from", year === first ? from : `${year}-01-01`)
-    url.searchParams.set("to", year === last ? to : `${year}-12-31`)
-    // Only the first year writes the CSV header row.
-    if (year > first) url.searchParams.set("header", "0")
-    hrefs.push(`${url.pathname}${url.search}`)
+    if (year < DUMP_MONTHLY_FROM_YEAR) {
+      parts.push([`${year}-01-01`, `${year}-12-31`])
+      continue
+    }
+    for (let month = 1; month <= 12; month += 1) {
+      const prefix = `${year}-${String(month).padStart(2, "0")}`
+      // Months that have not started hold nothing.
+      if (`${prefix}-01` > today) break
+      parts.push([`${prefix}-01`, `${prefix}-${new Date(Date.UTC(year, month, 0)).getUTCDate()}`])
+    }
   }
+  const hrefs = parts
+    .filter(([start, end]) => end >= from && start <= to)
+    .map(([start, end], index) => {
+      url.searchParams.set("from", start < from ? from : start)
+      url.searchParams.set("to", end > to ? to : end)
+      // Only the first chain writes the CSV header row.
+      if (index > 0) url.searchParams.set("header", "0")
+      return `${url.pathname}${url.search}`
+    })
+  if (hrefs.length < 2) return null
   const report = url.searchParams.get("report") === "invoice-item" ? "invoice-item" : "invoice"
   return { hrefs, fileName: `order-${report}-${from}-to-${to}.csv` }
 }

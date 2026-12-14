@@ -189,10 +189,10 @@ export function DumpDownloadButton({
       async function downloadYearRangeDump() {
         const range = dumpYearRange(href);
         if (!range) return false;
-        let yearsDone = 0;
-        const years: ArrayBuffer[][] = range.hrefs.map(() => []);
-        await mapWithConcurrency(range.hrefs, DUMP_PAGE_CONCURRENCY, async (yearHref, year) => {
-          const parts = years[year]!;
+        let partsDone = 0;
+        const chains: ArrayBuffer[][] = range.hrefs.map(() => []);
+        await mapWithConcurrency(range.hrefs, DUMP_PAGE_CONCURRENCY, async (yearHref, chain) => {
+          const parts = chains[chain]!;
           let pageHref = yearHref;
           let expected = 0;
           let received = 0;
@@ -218,14 +218,14 @@ export function DumpDownloadButton({
           if (received < expected) {
             throw new Error(`Download was incomplete: received ${received.toLocaleString()} of ${expected.toLocaleString()} rows. Please try again.`);
           }
-          yearsDone += 1;
-          const nextPercent = Math.min(99, Math.round((yearsDone / range.hrefs.length) * 100));
+          partsDone += 1;
+          const nextPercent = Math.min(99, Math.round((partsDone / range.hrefs.length) * 100));
           setPercent(nextPercent);
-          notify.loading(`Downloading ${label} — ${yearsDone} of ${range.hrefs.length} years`, toastId);
+          notify.loading(`Downloading ${label} — ${partsDone} of ${range.hrefs.length} parts`, toastId);
         });
 
         setPercent(100);
-        triggerBlobDownload(new Blob(years.flat(), { type: "text/csv;charset=utf-8" }), range.fileName);
+        triggerBlobDownload(new Blob(chains.flat(), { type: "text/csv;charset=utf-8" }), range.fileName);
         notify.success(`${label} downloaded.`, toastId);
         return true;
       }
