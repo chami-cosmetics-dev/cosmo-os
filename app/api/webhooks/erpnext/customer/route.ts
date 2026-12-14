@@ -17,6 +17,7 @@ import { getPrimaryMerCode } from "@/lib/merchant-allocation";
 import { userHasMerchantRole } from "@/lib/merchant-role";
 import { prisma } from "@/lib/prisma";
 import { erpnextCustomerWebhookSchema } from "@/lib/validation/erpnext-customer";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -47,7 +48,7 @@ function parseOccurredAt(raw: string | null | undefined): Date {
  * Allocation: if creator User has a MER code, set assignedMerchant to that MER;
  * otherwise leave unassigned.
  */
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const incomingSecret = request.headers.get("x-erpnext-secret") ?? "";
 
   let rawPayload: unknown;
@@ -216,3 +217,5 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({ ok: true });
 }
+
+export const POST = timedReport("webhooks/erpnext/customer", handlePost, { logQuery: false });

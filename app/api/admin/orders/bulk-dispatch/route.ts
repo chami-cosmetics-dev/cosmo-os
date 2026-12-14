@@ -29,6 +29,7 @@ import {
   getFinancePaymentApprovalBlockReason,
   isOrderPaymentRequiresApproval,
 } from "@/lib/approval-workflow";
+import { timedReport } from "@/lib/reports/time-report";
 
 const schema = z.object({
   orderIds: z.array(cuidSchema).max(50).default([]),
@@ -47,7 +48,7 @@ async function getCompanyId(userId: string) {
   return user?.companyId ?? null;
 }
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const auth = await requireAnyPermission(["fulfillment.ready_dispatch.dispatch"]);
   if (!auth.ok) return NextResponse.json({ error: auth.error }, { status: auth.status });
 
@@ -494,3 +495,5 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({ results });
 }
+
+export const POST = timedReport("orders/bulk-dispatch", handlePost, { logQuery: false });

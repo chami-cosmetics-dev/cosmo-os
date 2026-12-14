@@ -11,6 +11,7 @@ import {
 } from "@/lib/approval-workflow";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserContext } from "@/lib/rbac";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 
@@ -127,7 +128,7 @@ function approvalLocationScopeSql(financeLocationIds: string[] | null): Prisma.S
   `;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const context = await getCurrentUserContext();
   const userId = context?.user?.id;
   const companyId = context?.user?.companyId;
@@ -220,7 +221,7 @@ export async function GET(request: NextRequest) {
   });
 }
 
-export async function PATCH(request: NextRequest) {
+async function handlePatch(request: NextRequest) {
   const context = await getCurrentUserContext();
   const userId = context?.user?.id;
   const companyId = context?.user?.companyId;
@@ -268,3 +269,6 @@ export async function PATCH(request: NextRequest) {
 
   return NextResponse.json({ ok: true });
 }
+
+export const GET = timedReport("notifications", handleGet, { logQuery: false });
+export const PATCH = timedReport("notifications", handlePatch, { logQuery: false });

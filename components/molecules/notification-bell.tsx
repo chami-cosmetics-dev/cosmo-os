@@ -94,10 +94,16 @@ export function NotificationBell() {
   useEffect(() => {
     // Light badge poll only — no approval reconcile writes on the timer.
     const initial = window.setTimeout(() => void loadNotifications(), 0);
-    const interval = window.setInterval(() => void loadNotifications(), 30000);
+    // Hidden tabs don't poll; they catch up as soon as they are shown again.
+    const poll = () => {
+      if (document.visibilityState === "visible") void loadNotifications();
+    };
+    const interval = window.setInterval(poll, 30000);
+    document.addEventListener("visibilitychange", poll);
     return () => {
       window.clearTimeout(initial);
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", poll);
     };
   }, []);
 

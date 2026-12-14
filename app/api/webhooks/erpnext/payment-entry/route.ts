@@ -12,6 +12,7 @@ import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { isGrnReadyForDownstream } from "@/lib/grn-stage-readiness";
 import { isIntercompanyPurchaseSupplier } from "@/lib/osf/erp-purchases";
 import { erpnextPaymentEntryWebhookSchema } from "@/lib/validation/erpnext-payment-entry";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -148,7 +149,7 @@ async function fetchPaymentEntry(
   }
 }
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const incomingSecret = request.headers.get("x-erpnext-secret") ?? "";
 
   let rawPayload: unknown;
@@ -332,3 +333,5 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({ ok: true, updated });
 }
+
+export const POST = timedReport("webhooks/erpnext/payment-entry", handlePost, { logQuery: false });
