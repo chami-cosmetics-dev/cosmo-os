@@ -19,6 +19,7 @@ import {
   buildCallDetailsWorkbook,
   buildRepeatOrderDetailsWorkbook,
 } from "@/lib/customer-insight/call-conversion-workbook";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +33,7 @@ const NOT_ALLOCATED = {
  * ?report=repeat-details → Table 3 breakdown (one row per recurring order);
  * otherwise the tables workbook.
  */
-export async function GET(request: Request) {
+async function handleGet(request: Request) {
   const access = await requireCallConversionAccess();
   if (!access.ok) return access.response;
 
@@ -83,3 +84,5 @@ export async function GET(request: Request) {
     },
   });
 }
+
+export const GET = timedReport("insight-call-conversion", handleGet);

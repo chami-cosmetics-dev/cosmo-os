@@ -1,12 +1,9 @@
-import type { NextRequest, NextResponse } from "next/server"
-
-type Handler = (request: NextRequest) => Promise<NextResponse | Response>
 
 /** Logs how long a report request takes: until the answer starts, and until its last byte is sent. */
-export function timedReport(name: string, handler: Handler): Handler {
-  return async (request) => {
+export function timedReport<R extends Request>(name: string, handler: (request: R) => Promise<Response>) {
+  return async (request: R): Promise<Response> => {
     const startedAt = Date.now()
-    const query = request.nextUrl.search
+    const query = new URL(request.url).search
     const res = await handler(request)
     const headMs = Date.now() - startedAt
     if (!res.body) {

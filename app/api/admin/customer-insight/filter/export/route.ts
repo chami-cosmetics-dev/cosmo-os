@@ -14,6 +14,7 @@ import { requirePermission } from "@/lib/rbac";
 import { formatStoredAllocatedMerchant } from "@/lib/reports/allocated-merchant-format";
 import { buildCsv, formatCsvDataLine, formatCsvHeaderLine, formatIsoDate, type CsvPrimitive } from "@/lib/reports/csv";
 import { customerInsightFilterExportQuerySchema } from "@/lib/validation/customer-insight";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 800;
@@ -23,7 +24,7 @@ function queryParam(value: string | null): string | undefined {
   return trimmed || undefined;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const auth = await requirePermission("contacts.insight.read");
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -274,3 +275,5 @@ export async function GET(request: NextRequest) {
     },
   });
 }
+
+export const GET = timedReport("insight-filter", handleGet);
