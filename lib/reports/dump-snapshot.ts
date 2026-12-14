@@ -13,6 +13,8 @@ import { dumpPhoneKeys } from "@/lib/reports/dump-contact-fields";
 export type SnapshotOrder = [id: string, phone: string, rows: string[][]];
 export type DumpSnapshot = { builtAt: string; headers: string[]; orders: SnapshotOrder[] };
 
+/** Stored files are capped at 10 MB; warn while there is still room to act. */
+const SNAPSHOT_SIZE_WARN_BYTES = 8 * 1024 * 1024;
 export const SNAPSHOT_MAX_AGE_MS = 36 * 60 * 60 * 1000;
 /** Past these, rebuilding is no quicker than a full live download. */
 export const SNAPSHOT_MAX_CHANGED_ORDERS = 4000;
@@ -32,7 +34,11 @@ const publicId = (companyId: string, kind: SnapshotKind) =>
     : `cosmo-os/report-snapshots/${companyId}/${kind === "item-90" ? "invoice-item-last-90" : "invoice-last-90"}.json.gz`;
 
 export async function saveDumpSnapshot(companyId: string, kind: SnapshotKind, snapshot: DumpSnapshot) {
-  await replaceStoredRawFile(publicId(companyId, kind), gzipSync(JSON.stringify(snapshot)));
+  const bytes = gzipSync(JSON.stringify(snapshot));
+  const size = `${kind} saved file is ${(bytes.length / 1024 / 1024).toFixed(1)} MB of the 10 MB limit`;
+  if (bytes.length > SNAPSHOT_SIZE_WARN_BYTES) console.warn(`[report-snapshot] ${size}: split it before uploads start failing`);
+  else console.log(`[report-snapshot] ${size}`);
+  await replaceStoredRawFile(publicId(companyId, kind), bytes);
 }
 
 export async function loadDumpSnapshot(companyId: string, kind: SnapshotKind): Promise<DumpSnapshot | null> {
