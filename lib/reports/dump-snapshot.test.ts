@@ -94,6 +94,7 @@ const liveCsv = async () => Buffer.from(await (await download()).arrayBuffer()).
 describe.each([
   ["saved 360-day item report", "report=invoice-item&range=warehouse-360", "", 2],
   ["saved 90-day invoice report (Dump 2)", "report=invoice&range=last-90", "&kind=invoice-90", 2],
+  ["saved 90-day item report (Dump 3)", "report=invoice-item&range=last-90", "&kind=item-90", 2],
 ])("%s", (_name, query, buildExtra, expectedTotal) => {
   beforeEach(() => {
     url = `https://cosmo.example.com/api/admin/reports/orders?${query}`;
