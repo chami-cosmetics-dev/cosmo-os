@@ -8,6 +8,7 @@ import {
   CITYPAK_FOLLOW_UP_MAIL_TEMPLATE,
 } from "@/lib/citypak-overdue/mail-templates";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
+import { MERCHANT_REVIEW_REPORT_TEMPLATE } from "@/lib/merchant-review-report-email-template";
 
 import {
   STOCK_AVAILABILITY_STATUS_WEEKLY_TEMPLATE,
@@ -196,6 +197,7 @@ export function stockPriceMissingBuiltinTemplate(): EmailTemplateDefinition {
 }
 
 export const BUILTIN_EMAIL_TEMPLATES: EmailTemplateDefinition[] = [
+  MERCHANT_REVIEW_REPORT_TEMPLATE,
   {
     key: INVENTORY_AGEING_DAILY_KEY,
     name: "Inventory ageing daily summary",

@@ -18,8 +18,12 @@ export type AllocateLocationResult = {
 /** Split by positive ROP gaps; outlets share equally and online fills by priority. */
 export function allocateByRopCoverage(takeQty: number, locations: Array<{ key: string; rop: number; stock: number; priority?: number; warehouseType?: string | null }>): AllocateLocationResult[] {
   const rows = locations.map((row) => ({ ...row, gap: Math.max(0, row.rop - row.stock), qty: 0 }));
-  const online = rows.filter((row) => row.warehouseType === "ONLINE").sort((a, b) => (a.priority ?? Number.MAX_SAFE_INTEGER) - (b.priority ?? Number.MAX_SAFE_INTEGER) || a.key.localeCompare(b.key));
-  const outlets = rows.filter((row) => row.warehouseType === "OUTLET");
+  // This applies only to suggestions; all locations remain available for manual entry.
+  const stockedOrRop = rows.filter((row) => !(row.rop === 0 && row.stock === 0));
+  // If every selected warehouse is empty with no ROP, use the normal allocation split.
+  const eligible = stockedOrRop.length ? stockedOrRop : rows;
+  const online = eligible.filter((row) => row.warehouseType === "ONLINE").sort((a, b) => (a.priority ?? Number.MAX_SAFE_INTEGER) - (b.priority ?? Number.MAX_SAFE_INTEGER) || a.key.localeCompare(b.key));
+  const outlets = eligible.filter((row) => row.warehouseType === "OUTLET");
   const onlineGap = online.reduce((sum, row) => sum + row.gap, 0);
   const outletGap = outlets.reduce((sum, row) => sum + row.gap, 0);
   const totalGap = onlineGap + outletGap;
@@ -50,9 +54,9 @@ export function allocateByRopCoverage(takeQty: number, locations: Array<{ key: s
     });
   }
   const unallocated = total - rows.reduce((sum, row) => sum + row.qty, 0);
-  if (unallocated > 0 && rows.length) {
+  if (unallocated > 0 && eligible.length) {
     const fallback = online.length ? online : [...outlets].sort((a, b) => a.stock - b.stock || a.key.localeCompare(b.key));
-    const targets = fallback.length ? fallback : rows;
+    const targets = fallback.length ? fallback : eligible;
     for (let index = 0; index < unallocated; index++) targets[index % targets.length].qty++;
   }
   return rows.map(({ key, qty }) => ({ key, qty }));
