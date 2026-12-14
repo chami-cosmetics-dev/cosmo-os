@@ -95,14 +95,14 @@ export type DumpKey = { id: string; createdAt: string }
 export type DumpKeyWindow = { newest: DumpKey; oldest: DumpKey }
 
 /**
- * Live invoice dumps only. Historical and item dumps keep the sequential cursor.
+ * Live invoice and item dumps. Historical and saved dumps keep the sequential cursor.
  * Returns null when this href should stay on the one-page-at-a-time path.
  */
 export function dumpInvoicePlanHref(href: string) {
   const url = new URL(href, "https://dump.local")
   if (!url.pathname.endsWith("/api/admin/reports/orders")) return null
   const report = url.searchParams.get("report") ?? "invoice"
-  if (report !== "invoice" || url.searchParams.get("source") === "saved") return null
+  if ((report !== "invoice" && report !== "invoice-item") || url.searchParams.get("source") === "saved") return null
   if ((url.searchParams.get("range") ?? "last-90") === "historical-year") return null
   url.searchParams.set("plan", "cursors")
   url.searchParams.delete("after")
@@ -198,8 +198,39 @@ export function dumpWindowPageHref(href: string, page: DumpKeyWindow, includeHea
   return `${url.pathname}${url.search}`
 }
 
+/** The saved copy of a report, or null when the live download should run instead. */
+export async function fetchSavedDump(href: string) {
+  try {
+    const res = await fetch(href, { credentials: "same-origin" })
+    return res.ok ? res : null
+  } catch {
+    return null
+  }
+}
+
 export function dumpFinalizeHref(href: string) {
   const url = new URL(href, "https://dump.local")
   url.searchParams.set("finalize", "1")
   return `${url.pathname}${url.search}`
+}
+
+/** A multi-year date range as one request chain per year, so years can download side by side. */
+export function dumpYearRange(href: string) {
+  const url = new URL(href, "https://dump.local")
+  if (url.searchParams.get("range") !== "custom") return null
+  const from = url.searchParams.get("from") ?? ""
+  const to = url.searchParams.get("to") ?? ""
+  const first = Number(from.slice(0, 4))
+  const last = Number(to.slice(0, 4))
+  if (!(first > 0) || !(last > first)) return null
+  const hrefs: string[] = []
+  for (let year = first; year <= last; year += 1) {
+    url.searchParams.set("from", year === first ? from : `${year}-01-01`)
+    url.searchParams.set("to", year === last ? to : `${year}-12-31`)
+    // Only the first year writes the CSV header row.
+    if (year > first) url.searchParams.set("header", "0")
+    hrefs.push(`${url.pathname}${url.search}`)
+  }
+  const report = url.searchParams.get("report") === "invoice-item" ? "invoice-item" : "invoice"
+  return { hrefs, fileName: `order-${report}-${from}-to-${to}.csv` }
 }

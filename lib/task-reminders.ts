@@ -15,6 +15,7 @@ import {
   sampleQueueWhere,
 } from "@/lib/fulfillment-queue-filters";
 import { getLegacyAccSinvFulfillmentWhere } from "@/lib/legacy-acc-sinv";
+import { getHeadMerchantUserId } from "@/lib/merchant-intern";
 import {
   CITYPAK_WAYBILL_SOURCE,
   readCitypakWaybillStatus,
@@ -292,6 +293,28 @@ function merchantOrderOwnershipOr(
   ];
 }
 
+type ReminderMerchant = { id: string; codes: string[] };
+
+/** The viewer, plus the head merchant when the viewer is an intern. Each keeps their own MER codes. */
+async function loadReminderMerchants(
+  companyId: string,
+  userId: string,
+): Promise<ReminderMerchant[]> {
+  const headId = await getHeadMerchantUserId(userId, companyId);
+  const merchants: ReminderMerchant[] = [];
+  for (const id of headId ? [userId, headId] : [userId]) {
+    const user = await prisma.user.findFirst({
+      where: { id, companyId },
+      select: { couponCodes: true, wholesaleCouponCodes: true },
+    });
+    merchants.push({
+      id,
+      codes: [...(user?.couponCodes ?? []), ...(user?.wholesaleCouponCodes ?? [])],
+    });
+  }
+  return merchants;
+}
+
 /**
  * MER/WH code on the order wins: that order belongs to the merchant who owns
  * that code. assignedMerchantId is only a fallback when the order has no
@@ -381,19 +404,10 @@ async function fetchMerchantPaymentApprovalReminders(
     return { reminders: [], totalCount: 0 };
   }
 
-  const merchant = await prisma.user.findFirst({
-    where: { id: context.userId, companyId },
-    select: { couponCodes: true, wholesaleCouponCodes: true },
-  });
-  const merchantCouponCodes = [
-    ...(merchant?.couponCodes ?? []),
-    ...(merchant?.wholesaleCouponCodes ?? []),
-  ];
-  const where = buildMerchantPaymentApprovalWhere(
-    companyId,
-    context.userId,
-    merchantCouponCodes,
-  );
+  const merchants = await loadReminderMerchants(companyId, context.userId);
+  const where = {
+    OR: merchants.map((m) => buildMerchantPaymentApprovalWhere(companyId, m.id, m.codes)),
+  };
   const approvals = await prisma.approvalRequest.findMany({
     where,
     orderBy: { createdAt: "asc" },
@@ -417,7 +431,7 @@ async function fetchMerchantPaymentApprovalReminders(
   const owned = approvals.filter(
     (approval) =>
       approval.order != null &&
-      merchantOwnsReminderOrder(approval.order, context.userId!, merchantCouponCodes),
+      merchants.some((m) => merchantOwnsReminderOrder(approval.order!, m.id, m.codes)),
   );
 
   return {
@@ -486,19 +500,10 @@ async function fetchMerchantDispatchPendingReminders(
     return { reminders: [], totalCount: 0 };
   }
 
-  const merchant = await prisma.user.findFirst({
-    where: { id: context.userId, companyId },
-    select: { couponCodes: true, wholesaleCouponCodes: true },
-  });
-  const merchantCouponCodes = [
-    ...(merchant?.couponCodes ?? []),
-    ...(merchant?.wholesaleCouponCodes ?? []),
-  ];
-  const where = buildMerchantDispatchPendingWhere(
-    companyId,
-    context.userId,
-    merchantCouponCodes,
-  );
+  const merchants = await loadReminderMerchants(companyId, context.userId);
+  const where = {
+    OR: merchants.map((m) => buildMerchantDispatchPendingWhere(companyId, m.id, m.codes)),
+  };
   const orders = await prisma.order.findMany({
     where,
     orderBy: { createdAt: "asc" },
@@ -515,7 +520,7 @@ async function fetchMerchantDispatchPendingReminders(
     },
   });
   const owned = orders.filter((order) =>
-    merchantOwnsReminderOrder(order, context.userId!, merchantCouponCodes),
+    merchants.some((m) => merchantOwnsReminderOrder(order, m.id, m.codes)),
   );
 
   return {
@@ -532,6 +537,8 @@ async function fetchSampleReminders(
   context: PermissionContext,
 ): Promise<CappedReminders> {
   const tomorrow = startOfTomorrowUtc();
+  const scopedUserId = shouldScopeSampleRemindersToMerchant(context) ? context.userId : undefined;
+  const headId = scopedUserId ? await getHeadMerchantUserId(scopedUserId, companyId) : null;
   const orders = await prisma.order.findMany({
     where: {
       companyId,
@@ -540,8 +547,8 @@ async function fetchSampleReminders(
       companyLocation: { fulfillmentBlocked: false },
       sourceName: { in: ["web", "manual"] },
       fulfillmentStage: { in: ["order_received", "sample_free_issue"] },
-      ...(shouldScopeSampleRemindersToMerchant(context) && context.userId
-        ? { assignedMerchantId: context.userId }
+      ...(scopedUserId
+        ? { assignedMerchantId: { in: headId ? [scopedUserId, headId] : [scopedUserId] } }
         : {}),
       AND: [
         getLegacyAccSinvFulfillmentWhere(),
@@ -1185,17 +1192,9 @@ export async function listCitypakOverdueOrders(
   merchantUserId: string | null,
   now: Date = new Date(),
 ): Promise<CitypakOverdueOrder[]> {
-  let merchantCouponCodes: string[] = [];
-  if (merchantUserId) {
-    const merchant = await prisma.user.findFirst({
-      where: { id: merchantUserId, companyId },
-      select: { couponCodes: true, wholesaleCouponCodes: true },
-    });
-    merchantCouponCodes = [
-      ...(merchant?.couponCodes ?? []),
-      ...(merchant?.wholesaleCouponCodes ?? []),
-    ];
-  }
+  const merchants = merchantUserId
+    ? await loadReminderMerchants(companyId, merchantUserId)
+    : [];
 
   const orders = await prisma.order.findMany({
     where: {
@@ -1230,7 +1229,7 @@ export async function listCitypakOverdueOrders(
     .filter(
       (order) =>
         !merchantUserId ||
-        merchantOwnsCitypakDeliveryFailedOrder(order, merchantUserId, merchantCouponCodes),
+        merchants.some((m) => merchantOwnsCitypakDeliveryFailedOrder(order, m.id, m.codes)),
     )
     .map((order) => toCitypakOverdueOrder(order, now))
     .filter((row): row is CitypakOverdueOrder => row !== null);

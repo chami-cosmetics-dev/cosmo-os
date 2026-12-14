@@ -4,6 +4,7 @@ import {
   canAccessMerchantDashboard,
   hasMerchantDashboardAdminView,
 } from "@/lib/merchant-role";
+import { resolveOwnOrHeadMerchantId } from "@/lib/merchant-intern";
 import { fetchMerchantSalesInsights } from "@/lib/page-data/merchant-dashboard-sales-insights";
 import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
 import { merchantDashboardSalesMovementQuerySchema } from "@/lib/validation/merchant-dashboard";
@@ -47,7 +48,7 @@ export async function GET(request: NextRequest) {
   });
   const merchantUserId = viewerIsAdmin
     ? (parsed.data.merchantUserId ?? context.user.id)
-    : context.user.id;
+    : await resolveOwnOrHeadMerchantId(parsed.data.merchantUserId, context.user.id, companyId);
 
   const data = await fetchMerchantSalesInsights(companyId, merchantUserId);
   return NextResponse.json(data);

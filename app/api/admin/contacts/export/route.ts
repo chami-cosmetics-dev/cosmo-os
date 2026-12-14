@@ -33,6 +33,7 @@ import { loadAssignedMerchantAliasMap } from "@/lib/customer-insight/allocation-
 import { formatStoredAllocatedMerchant } from "@/lib/reports/allocated-merchant-format";
 import { prisma } from "@/lib/prisma";
 import { requireAnyPermission } from "@/lib/rbac";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -208,7 +209,7 @@ function csvPageResponse(input: {
   });
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const auth = await requireAnyPermission(["contacts.master.read", "contacts.read"]);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -668,3 +669,5 @@ async function invoiceLinesForContacts(companyId: string, contacts: InvoiceExpor
   }
   return lines;
 }
+
+export const GET = timedReport("contacts-export", handleGet);

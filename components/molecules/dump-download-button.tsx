@@ -19,6 +19,8 @@ import {
   dumpPageIncludesHeader,
   dumpProgressPercent,
   dumpWindowPageHref,
+  dumpYearRange,
+  fetchSavedDump,
   nextDumpPageHref,
   parseContentDispositionFilename,
   parseDumpCountHeader,
@@ -30,6 +32,8 @@ import { cn } from "@/lib/utils";
 
 type DumpDownloadButtonProps = {
   href: string;
+  /** Tried first; any failure falls back to `href`. */
+  savedHref?: string;
   label: string;
   className?: string;
   disabled?: boolean;
@@ -89,6 +93,7 @@ function triggerBlobDownload(blob: Blob, fileName: string) {
 
 export function DumpDownloadButton({
   href,
+  savedHref,
   label,
   className,
   disabled,
@@ -181,7 +186,52 @@ export function DumpDownloadButton({
         return true;
       }
 
-      if (await downloadParallelInvoiceDump()) return;
+      async function downloadYearRangeDump() {
+        const range = dumpYearRange(href);
+        if (!range) return false;
+        let yearsDone = 0;
+        const years: ArrayBuffer[][] = range.hrefs.map(() => []);
+        await mapWithConcurrency(range.hrefs, DUMP_PAGE_CONCURRENCY, async (yearHref, year) => {
+          const parts = years[year]!;
+          let pageHref = yearHref;
+          let expected = 0;
+          let received = 0;
+          let cursor = "";
+          for (;;) {
+            const res = await fetch(pageHref, { credentials: "same-origin" });
+            if (!res.ok) throw new Error(await readDumpError(res));
+            expected = parseDumpTotalHeader(res.headers.get(DUMP_TOTAL_HEADER)) || expected;
+            const claimed = parseDumpCountHeader(res.headers.get(DUMP_PAGE_CONTACTS_HEADER));
+            const buffer = await res.arrayBuffer();
+            const counted = countCsvDataRows(new TextDecoder().decode(buffer), dumpPageIncludesHeader(pageHref));
+            if (counted < claimed) {
+              throw new Error(`Download was incomplete: received ${counted.toLocaleString()} of ${claimed.toLocaleString()} rows. Please try again.`);
+            }
+            parts.push(buffer);
+            received += counted;
+            if (!parseDumpFlagHeader(res.headers.get(DUMP_HAS_MORE_HEADER))) break;
+            const nextCursor = res.headers.get(DUMP_NEXT_CURSOR_HEADER)?.trim() ?? "";
+            if (!nextCursor || nextCursor === cursor) throw new Error("Download stopped early. Please try again.");
+            cursor = nextCursor;
+            pageHref = nextDumpPageHref(yearHref, nextCursor);
+          }
+          if (received < expected) {
+            throw new Error(`Download was incomplete: received ${received.toLocaleString()} of ${expected.toLocaleString()} rows. Please try again.`);
+          }
+          yearsDone += 1;
+          const nextPercent = Math.min(99, Math.round((yearsDone / range.hrefs.length) * 100));
+          setPercent(nextPercent);
+          notify.loading(`Downloading ${label} — ${yearsDone} of ${range.hrefs.length} years`, toastId);
+        });
+
+        setPercent(100);
+        triggerBlobDownload(new Blob(years.flat(), { type: "text/csv;charset=utf-8" }), range.fileName);
+        notify.success(`${label} downloaded.`, toastId);
+        return true;
+      }
+
+      let savedRes = savedHref ? await fetchSavedDump(savedHref) : null;
+      if (!savedRes && ((await downloadYearRangeDump()) || (await downloadParallelInvoiceDump()))) return;
 
       const chunks: BlobPart[] = [];
       let pageHref = href;
@@ -194,7 +244,8 @@ export function DumpDownloadButton({
       const maxPages = 5000;
 
       for (let page = 0; page < maxPages; page += 1) {
-        const res = await fetch(pageHref, { credentials: "same-origin" });
+        const res = savedRes ?? (await fetch(pageHref, { credentials: "same-origin" }));
+        savedRes = null;
         if (!res.ok) throw new Error(await readDumpError(res));
 
         contentType = res.headers.get("Content-Type") ?? contentType;

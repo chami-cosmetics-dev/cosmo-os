@@ -43,9 +43,19 @@ export async function GET() {
     );
   }
 
+  const citypakAccountsQuery = {
+    where: { companyId },
+    orderBy: { invoicePrefix: "asc" as const },
+    select: { id: true, label: true, invoicePrefix: true, accountId: true },
+  };
+
   const cached = lookupsCache.get(companyId);
-  if (cached && cached.expiresAt > Date.now() && cached.payload.citypakAccounts) {
-    return NextResponse.json(cached.payload);
+  // CityPak accounts change in settings; always re-read so dispatch dropdowns stay current.
+  if (cached && cached.expiresAt > Date.now()) {
+    const citypakAccounts = await prisma.citypakAccount.findMany(citypakAccountsQuery);
+    const payload = { ...cached.payload, citypakAccounts };
+    lookupsCache.set(companyId, { expiresAt: cached.expiresAt, payload });
+    return NextResponse.json(payload);
   }
 
   const [samplesFreeIssues, packageHoldReasons, courierServices, riders, citypakAccounts] =
@@ -73,11 +83,7 @@ export async function GET() {
         orderBy: { name: "asc" },
         select: { id: true, name: true, mobile: true },
       }),
-      prisma.citypakAccount.findMany({
-        where: { companyId },
-        orderBy: { invoicePrefix: "asc" },
-        select: { id: true, label: true, invoicePrefix: true, accountId: true },
-      }),
+      prisma.citypakAccount.findMany(citypakAccountsQuery),
     ]);
 
   const payload: FulfillmentLookupsPayload = {

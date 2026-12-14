@@ -18,6 +18,7 @@ import { DUMP_TOTAL_HEADER } from "@/lib/reports/dump-download";
 import { getContactDumpPermission } from "@/lib/report-permissions";
 import { formatAppIsoDate } from "@/lib/format-datetime";
 import { requirePermission } from "@/lib/rbac";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -31,7 +32,7 @@ function getRequestedPart(value: string | null): ContactDumpPartKey {
   return value in CONTACT_DUMP_PARTS ? (value as ContactDumpPartKey) : "1";
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const part = getRequestedPart(request.nextUrl.searchParams.get("part"));
   const auth = await requirePermission(getContactDumpPermission(part));
   if (!auth.ok) {
@@ -168,3 +169,5 @@ export async function GET(request: NextRequest) {
     },
   });
 }
+
+export const GET = timedReport("contact-dump", handleGet);

@@ -45,9 +45,7 @@ export default async function MerchantDashboardPage({
     viewerIsAdmin,
     canManageTargets:
       viewerIsAdmin || hasPermission(context, "dashboard.merchant_targets.manage"),
-    selectedMerchantId: viewerIsAdmin
-      ? params.merchantUserId
-      : context.user.id,
+    selectedMerchantId: params.merchantUserId,
     yearMonth: params.yearMonth,
   });
 
