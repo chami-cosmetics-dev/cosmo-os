@@ -16,7 +16,14 @@ import { PrismaClient } from "@prisma/client";
  */
 const DEFAULTS = [
   { key: "cosmetics_lk", label: "Cosmetics.lk Main Warehouse", match: "Cosmetics.lk", sortOrder: 10 },
-  { key: "lmj", label: "LMJ", match: "LMJ", sortOrder: 20 },
+  { key: "lmj", label: "LMJ", match: "LMJ", sortOrder: 20, directWarehouses: ["Main Warehouse - LMJ"] },
+  {
+    key: "lmj_shop",
+    label: "LMJ ShopWarehouse Pepiliyana",
+    match: "LMJ",
+    sortOrder: 25,
+    directWarehouses: ["Shop Warehouse - LMJ"],
+  },
   { key: "lwk", label: "LWK", match: "LWK", sortOrder: 30 },
   { key: "mnk", label: "MNK", match: "MNK", sortOrder: 40 },
   { key: "ajs", label: "AJS", match: "AJS", sortOrder: 50 },
