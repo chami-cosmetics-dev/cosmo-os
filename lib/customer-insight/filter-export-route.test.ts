@@ -12,11 +12,10 @@ vi.mock('@/lib/rbac', () => ({ requirePermission: async () => ({ ok: true, conte
 
 import { GET } from '../../app/api/admin/customer-insight/filter/export/route';
 
-it('streams every page of an unfiltered export with one CSV header', async () => {
-  filter.mockImplementation(async ({ page, pageSize }: { page: number; pageSize: number }) => ({
-    pagination: { total: 2_001 },
-    items: Array.from({ length: page < 3 ? pageSize : 1 }, (_, index) => ({
-      contactId: `contact-${(page - 1) * pageSize + index}`,
+it('streams a large export from one filter pass with one CSV header', async () => {
+  filter.mockImplementation(async () => ({
+    items: Array.from({ length: 2_001 }, (_, index) => ({
+      contactId: `contact-${index}`,
       name: 'Example', phoneNumber: '0771234567', assignedMerchant: null,
       lifetimeTotal: 100, loyalty: { label: 'Gold', code: 'G' }, loyaltyStage: null,
       lastPurchaseAt: null, firstPurchaseAt: null, lastContactedAt: null, callUpdateStatus: 'Pending',
@@ -29,6 +28,6 @@ it('streams every page of an unfiltered export with one CSV header', async () =>
   expect(lines).toHaveLength(2_002);
   expect(lines[0]).toContain('CONTACT_ID');
   expect(csv).toContain('contact-2000,');
-  expect(filter.mock.calls.map(([input]) => input.page)).toEqual([1, 2, 3]);
-  expect(filter.mock.calls[1]?.[0].skipTotalCount).toBe(true);
+  expect(filter).toHaveBeenCalledTimes(1);
+  expect(filter.mock.calls[0]?.[0]).toMatchObject({ forExport: true, skipTotalCount: true });
 });
