@@ -123,6 +123,14 @@ describe.each([
     expect(total).toBe(String(expectedTotal));
   });
 
+  it.skipIf(!query.includes("last-90"))("serves utility dumps from the same copy without customer phone or email", async () => {
+    await download("&source=build" + buildExtra);
+    url += "&omit_customer_phone=1";
+    const { csv } = await savedCsv();
+    expect(csv).toBe(await liveCsv());
+    expect(csv.split("\n")[0]).not.toMatch(/customer_(phone|email)/i);
+  });
+
   it("shows new, changed and deleted orders made after the build", async () => {
     await download("&source=build" + buildExtra);
     orders = [order("c"), order("b", "paid")];
