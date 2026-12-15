@@ -77,7 +77,7 @@ export async function POST(
   const requiresVerificationBeforeValuation = isVaultOsDeployment();
   const requiresValuationConfirmationBeforeGrnReceived = !isVaultOsDeployment();
   if (!requiresVerificationBeforeValuation &&
-      (parsed.data.action === "not_received" || parsed.data.action === "handover_received" || parsed.data.field === "receivedAt")) {
+      (parsed.data.action === "not_received" || parsed.data.action === "handover_received" || parsed.data.field === "receivedAt" || parsed.data.field === "handoverAt" || (parsed.data.field === "valuedAt" && ["mark", "revert"].includes(parsed.data.action)))) {
     return NextResponse.json({ error: "This GRN stage is not used in Cosmo OS" }, { status: 409 });
   }
   const intercompanySupplierPrefixes = requiresVerificationBeforeValuation
@@ -137,8 +137,8 @@ export async function POST(
       return NextResponse.json({ ok: true });
     }
     if (parsed.data.action === "valuation_confirmed") {
-      if (requiresVerificationBeforeValuation || parsed.data.field !== "valuedAt" || !row.valuedAt || row.valuationConfirmedAt) {
-        return NextResponse.json({ error: "Only an unreceived valued GRN can be confirmed" }, { status: 409 });
+      if (requiresVerificationBeforeValuation || parsed.data.field !== "valuedAt" || row.valuationConfirmedAt) {
+        return NextResponse.json({ error: "This GRN cannot be confirmed" }, { status: 409 });
       }
       await update({ valuationConfirmedAt: now, valuationConfirmedById: user.id, valuationConfirmRevertedAt: null, valuationConfirmRevertedById: null });
       return NextResponse.json({ ok: true });
@@ -335,8 +335,8 @@ export async function POST(
     return NextResponse.json({ ok: true });
   }
   if (parsed.data.action === "valuation_confirmed") {
-    if (requiresVerificationBeforeValuation || parsed.data.field !== "valuedAt" || !row.valuedAt || row.valuationConfirmedAt) {
-      return NextResponse.json({ error: "Only an unreceived valued GRN can be confirmed" }, { status: 409 });
+    if (requiresVerificationBeforeValuation || parsed.data.field !== "valuedAt" || row.valuationConfirmedAt) {
+      return NextResponse.json({ error: "This GRN cannot be confirmed" }, { status: 409 });
     }
     const instance = row.companyLocation?.erpnextInstance;
     if (!instance || !row.companyLocation?.erpnextCompany) {

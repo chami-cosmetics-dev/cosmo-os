@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import {
+  escapeEmailHtml,
   parseEmailAddressList,
   renderEmailTemplatePlaceholders,
 } from "@/lib/email-templates/render";
@@ -27,6 +28,9 @@ import { loadCallFollowUpFollowUpTestPlaceholders } from "@/lib/call-follow-up-m
 import { LIMITS, trimmedString } from "@/lib/validation";
 import { MERCHANT_REVIEW_REPORT_KEY } from "@/lib/merchant-review-report-email-template";
 import { loadReviewReportEmailPreview } from "@/lib/merchant-review-report-email";
+import { PRICE_UPDATE_ANNOUNCEMENT_KEY } from "@/lib/email-templates/catalog";
+import { priceUpdateEmailSample, renderPriceUpdateEmail } from "@/lib/price-updates/mail";
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 
 export const dynamic = "force-dynamic";
 /** Stock Health / receivable tests may rebuild ERP data before sending. */
@@ -113,14 +117,21 @@ export async function POST(request: NextRequest) {
   }
 
   const toEmails = parseEmailAddressList(parsed.data.recipients);
+  if (parsed.data.key === PRICE_UPDATE_ANNOUNCEMENT_KEY && isVaultOsDeployment()) {
+    return NextResponse.json({ error: "Template not available" }, { status: 404 });
+  }
   const ccEmails = parseEmailAddressList(parsed.data.ccRecipients);
   if (toEmails.length === 0) {
     return NextResponse.json({ error: "Add at least one To recipient before sending a test." }, { status: 400 });
   }
 
   let placeholders = SAMPLE_PLACEHOLDERS;
+  let priceUpdateMail: ReturnType<typeof renderPriceUpdateEmail> | undefined;
   let attachments: Array<{ fileName: string; contentType: string; contentBase64: string }> | undefined;
-  if (parsed.data.key === MERCHANT_REVIEW_REPORT_KEY) {
+  if (parsed.data.key === PRICE_UPDATE_ANNOUNCEMENT_KEY) {
+    const company = await prisma.company.findUnique({ where: { id: user.companyId }, select: { name: true } });
+    priceUpdateMail = renderPriceUpdateEmail(parsed.data, priceUpdateEmailSample(company?.name ?? ""));
+  } else if (parsed.data.key === MERCHANT_REVIEW_REPORT_KEY) {
     try {
       const actual = await loadReviewReportEmailPreview(user.companyId);
       placeholders = actual.placeholders;
@@ -213,12 +224,12 @@ export async function POST(request: NextRequest) {
   const templateSubject = parsed.data.key === GRN_PENDING_DAILY_KEY
     ? normalizeGrnPendingTemplateSubject(parsed.data.subject)
     : parsed.data.subject;
-  const subject = `[TEST] ${renderEmailTemplatePlaceholders(templateSubject, placeholders)}`;
+  const subject = `[TEST] ${priceUpdateMail?.subject ?? renderEmailTemplatePlaceholders(templateSubject, placeholders)}`;
   const templateBody = parsed.data.key === GRN_PENDING_DAILY_KEY
     ? normalizeGrnPendingTemplateBody(parsed.data.bodyHtml)
     : parsed.data.bodyHtml;
-  const html = `<p style="color:#666;font-size:12px;">Test email for template <strong>${parsed.data.name}</strong> (${parsed.data.key}).</p>${renderEmailTemplatePlaceholders(templateBody, placeholders)}`;
-  const plain = htmlToPlain(html) || subject;
+  const html = `<p style="color:#666;font-size:12px;">Test email for template <strong>${escapeEmailHtml(parsed.data.name)}</strong> (${escapeEmailHtml(parsed.data.key)}).</p>${priceUpdateMail?.html ?? renderEmailTemplatePlaceholders(templateBody, placeholders)}`;
+  const plain = priceUpdateMail?.plain || htmlToPlain(html) || subject;
 
   const result = await sendErpSyncFailureAlertEmail({
     toEmails,

@@ -1,3 +1,4 @@
+import { grnInvoiceReceiptKey, loadGrnLinkedInvoiceKeys } from "@/lib/grn-linked-invoices";
 import type { Prisma } from "@prisma/client";
 import * as XLSX from "xlsx";
 
@@ -84,6 +85,7 @@ function workflowStatus(row: {
   valuationConfirmedAt: Date | null;
   requiresValuationConfirmation: boolean;
   receivedAt: Date | null;
+  hasLinkedPurchaseInvoice?: boolean;
 }, isIntercompanySupplier: boolean, approvals?: { marginComplete: boolean; paymentApproved: boolean; paid: boolean }) {
   if (isGrnReadyForDownstream(row, isIntercompanySupplier)) {
     if (!isIntercompanySupplier && !approvals?.marginComplete) return "Margin approval pending";
@@ -95,15 +97,13 @@ function workflowStatus(row: {
     if (!approvals.paid) return "Payment pending";
     return "Completed";
   }
-  if (!row.handoverAt) return "Handover pending";
+  if (isVaultOsDeployment() && !row.handoverAt) return "Handover pending";
   if (isVaultOsDeployment()) {
     if (!row.handoverReceivedAt) return "Verify pending";
     if (!row.valuedAt) return "Valuation pending";
     return "GRN received pending";
   }
-  if (!row.valuedAt) return "Valuation pending";
-  if (row.requiresValuationConfirmation && !isIntercompanySupplier && !row.valuationConfirmedAt) return "Pricing Review pending";
-  return "Payment pending";
+  return "Pricing Review pending";
 }
 
 function escapeHtml(value: string) {
@@ -129,9 +129,9 @@ function buildWorkbook(rows: PendingGrnReportRow[]) {
     "GRN By": row.grnBy,
     Supplier: row.supplier,
     "Supplier Name": row.supplierName,
-    "Handover Date": row.handoverDate,
+    ...(isVaultOsDeployment() ? { "Handover Date": row.handoverDate } : {}),
     ...(isVaultOsDeployment() ? { "Purchasing Received": row.purchasingReceivedDate } : {}),
-    Valued: row.valuedDate,
+    ...(isVaultOsDeployment() ? { Valued: row.valuedDate } : {}),
     "Pricing Reviewed": row.pricingReviewedDate,
     ...(isVaultOsDeployment() ? { "GRN Received": row.grnReceivedDate } : {}),
     Status: row.status,
@@ -159,9 +159,9 @@ function summarizePendingRows(rows: PendingGrnReportRow[]): GrnPendingStageSumma
 
 export function buildSummaryTableHtml(summary: GrnPendingStageSummary) {
   const stages = [
-    ["Handover pending", summary.pending],
+    ...(isVaultOsDeployment() ? [["Handover pending", summary.pending] as const] : []),
     ...(isVaultOsDeployment() ? [["Verify pending", summary.awaitingReceive] as const] : []),
-    ["Valuation pending", summary.notValued],
+    ...(isVaultOsDeployment() ? [["Valuation pending", summary.notValued] as const] : []),
     ...(!isVaultOsDeployment() ? [["Pricing Review pending", summary.pricingReview] as const] : []),
     ...(isVaultOsDeployment() ? [["GRN received pending", summary.notCompleted] as const] : []),
     ["Margin approval pending", summary.marginApproval],
@@ -213,9 +213,9 @@ function buildEmailBodies(input: {
   summary: GrnPendingStageSummary;
 }) {
   const stageRows = [
-    ["Handover", input.summary.pending],
+    ...(isVaultOsDeployment() ? [["Handover", input.summary.pending] as const] : []),
     ...(isVaultOsDeployment() ? [["Verify", input.summary.awaitingReceive] as const] : []),
-    ["Valuation", input.summary.notValued],
+    ...(isVaultOsDeployment() ? [["Valuation", input.summary.notValued] as const] : []),
     ...(!isVaultOsDeployment() ? [["Pricing review", input.summary.pricingReview] as const] : []),
     ...(isVaultOsDeployment() ? [["GRN receipt", input.summary.notCompleted] as const] : []),
     ["Margin approval", input.summary.marginApproval],
@@ -246,9 +246,9 @@ ${input.companyName} has ${input.summary.pendingTotal} pending GRN(s) as at ${in
 Generated at ${formatAppDateTime(input.generatedAt)}.
 
 Summary:
-Handover pending: ${input.summary.pending}
+${isVaultOsDeployment() ? `Handover pending: ${input.summary.pending}` : ""}
 ${isVaultOsDeployment() ? `Verify pending: ${input.summary.awaitingReceive}\n` : ""}
-Valuation pending: ${input.summary.notValued}
+${isVaultOsDeployment() ? `Valuation pending: ${input.summary.notValued}` : ""}
 ${isVaultOsDeployment() ? "" : `Pricing Review pending: ${input.summary.pricingReview}\n`}${isVaultOsDeployment() ? `GRN received pending: ${input.summary.notCompleted}\n` : ""}
 Margin approval pending: ${input.summary.marginApproval}
 ${isVaultOsDeployment() ? `Payment approval pending: ${input.summary.paymentApproval}\nPayment pending: ${input.summary.paymentPending}` : `Payment pending: ${input.summary.paymentPending}\nPaid awaiting approval: ${input.summary.paymentApproval}`}
@@ -335,6 +335,7 @@ export async function buildGrnPendingReportSnapshot(
     ...backfillReceipts.filter((row) => !liveKeys.has(`${row.companyId}:${row.name}`))
       .map((row) => ({ row: normalizeReceipt(row, null), isBackfill: true })),
   ];
+  const linkedInvoiceKeys = await loadGrnLinkedInvoiceKeys(allReceipts.map(({ row, isBackfill }) => ({ ...row, isBackfill })));
   allReceipts.sort((a, b) =>
     (a.row.creation ?? a.row.postingDate ?? a.row.createdAt).getTime()
     - (b.row.creation ?? b.row.postingDate ?? b.row.createdAt).getTime(),
@@ -383,7 +384,7 @@ export async function buildGrnPendingReportSnapshot(
       purchasingReceivedDate: formatDate(row.handoverReceivedAt),
       pricingReviewedDate: formatDate(row.valuationConfirmedAt),
       grnReceivedDate: formatDate(row.receivedAt),
-      status: workflowStatus(row,
+      status: workflowStatus({ ...row, hasLinkedPurchaseInvoice: linkedInvoiceKeys.has(grnInvoiceReceiptKey({ ...row, isBackfill })) },
         isIntercompanyPurchaseSupplier(row.supplier, row.supplierName, intercompanySupplierPrefixes),
         {
           marginComplete: [...new Set(row.items.map((item) => item.itemCode))].every((code) => approvedItems.has(`${isBackfill}:${row.name}:${code}`)),
