@@ -27,11 +27,9 @@ import {
 import { baseSku, mapGetBySku } from "@/lib/osf/base-sku";
 import { vatStatusLabel, type OsfVariant } from "@/lib/osf/vat-membership";
 import {
-  findCosmeticsLkRopColumn,
   selectVatRopColumns,
   selectVatStockColumns,
   totalRopForColumns,
-  totalRopForVat,
 } from "@/lib/osf/vat-rop-columns";
 import {
   applyOsfWorkbookHeaderBands,
@@ -93,7 +91,7 @@ export type BuildWorkbookInput = {
   effectiveColumnKeys?: Set<string> | "all";
   /** Optional per-buyer sheets (no pricing columns), filtered by brand. */
   buyers?: OsfBuyerConfig[];
-  /** Main / VAT / Non-VAT — VAT restricts ROP columns and Total ROP math. */
+  /** Main / VAT / Non-VAT — VAT restricts ROP columns. */
   osfVariant?: OsfVariant;
   /**
    * Stock-vs-ROP cutoff used for `% of total ROP` columns and labels.
@@ -105,16 +103,9 @@ export type BuildWorkbookInput = {
 function resolveRopColumns(
   columns: OsfResolvedColumn[],
   variant: OsfVariant,
-): { ropCols: OsfResolvedColumn[]; cosmeticsLkKey: string | null } {
-  const activeRop = columns.filter((c) => c.active && c.includeInRop);
-  if (variant === "vat") {
-    const ropCols = selectVatRopColumns(columns);
-    return {
-      ropCols,
-      cosmeticsLkKey: findCosmeticsLkRopColumn(ropCols)?.key ?? null,
-    };
-  }
-  return { ropCols: activeRop, cosmeticsLkKey: null };
+): OsfResolvedColumn[] {
+  if (variant === "vat") return selectVatRopColumns(columns);
+  return columns.filter((c) => c.active && c.includeInRop);
 }
 
 function resolveStockColumns(
@@ -123,16 +114,6 @@ function resolveStockColumns(
 ): OsfResolvedColumn[] {
   if (variant === "vat") return selectVatStockColumns(columns);
   return columns.filter((c) => c.active && c.includeInStock);
-}
-
-function resolveTotalRop(
-  rops: Record<string, number | null | undefined> | undefined,
-  ropCols: OsfResolvedColumn[],
-  variant: OsfVariant,
-  cosmeticsLkKey: string | null,
-): number {
-  if (variant === "vat") return totalRopForVat(rops, cosmeticsLkKey);
-  return totalRopForColumns(rops, ropCols);
 }
 
 /** Describes one workbook column: its header + how it renders in the header band. */
@@ -228,7 +209,7 @@ export function pricingHeaders(): string[] {
 export function buildMainSheetRows(input: BuildWorkbookInput): Record<string, string | number | null>[] {
   const variant = input.osfVariant ?? "main";
   const stockCols = resolveStockColumns(input.columns, variant);
-  const { ropCols, cosmeticsLkKey } = resolveRopColumns(input.columns, variant);
+  const ropCols = resolveRopColumns(input.columns, variant);
 
   // Precompute per-SKU stock / ROP totals
   const stockBySku = new Map<string, Record<string, number | null>>();
@@ -255,7 +236,7 @@ export function buildMainSheetRows(input: BuildWorkbookInput): Record<string, st
       rops[col.key] = val;
     }
     ropBySku.set(row.sku, rops);
-    totalRopBySku.set(row.sku, resolveTotalRop(rops, ropCols, variant, cosmeticsLkKey));
+    totalRopBySku.set(row.sku, totalRopForColumns(rops, ropCols));
   }
 
   const buyTotalBySku = new Map<string, number>();
@@ -413,7 +394,7 @@ export function buildMainSheetRows(input: BuildWorkbookInput): Record<string, st
 export function mainColumnDescriptors(input: BuildWorkbookInput): OsfColumnDef[] {
   const variant = input.osfVariant ?? "main";
   const stockCols = resolveStockColumns(input.columns, variant);
-  const { ropCols } = resolveRopColumns(input.columns, variant);
+  const ropCols = resolveRopColumns(input.columns, variant);
   const dateLabel = formatDdMmYyyy(input.asOfDate);
 
   const defs: OsfColumnDef[] = [];
