@@ -325,6 +325,13 @@ export async function purchaseAtsForLoadedContacts(
   const last = new Map<string, Date>();
   if (contacts.length === 0) return { first, last };
 
+  // The keyed lookups below scan every order once per KEY_CHUNK keys (btrim
+  // skips the index), which timed out large exports. Read it all once instead.
+  if (contacts.length > BULK_ID_THRESHOLD) {
+    const indexes = await loadPurchaseIndexes(companyId);
+    return mapsFromLoadedIndexes(indexes.first, indexes.last, contacts);
+  }
+
   const phones = new Set<string>();
   const emails = new Set<string>();
   const ids: string[] = [];

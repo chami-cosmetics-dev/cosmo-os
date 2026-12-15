@@ -835,7 +835,7 @@ export async function filterAllocatedContacts(
     );
     candidates = await findContactsByIds(brandIds, where, select);
   } else if (itemContactIds) {
-    const ids = itemSortedIds.slice(0, FILTER_CANDIDATE_CAP);
+    const ids = input.forExport ? itemSortedIds : itemSortedIds.slice(0, FILTER_CANDIDATE_CAP);
     candidates = await findContactsByIds(ids, where, select);
   } else if (sqlPaginate) {
     sqlPageTotal = input.skipTotalCount ? 0 : await prisma.contactMaster.count({ where: where as never });
