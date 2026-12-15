@@ -22,7 +22,8 @@ import {
 /** Window event the reminder bubbles (SLA HUD) listen to, to reload straight away. */
 export const TASK_REMINDERS_REFRESH_EVENT = "task-reminders:refresh";
 
-type Counts = { pending: number; shopifyDraft: number };
+/** purchasing: Waiting + Pending. */
+type Counts = { purchasing: number; shopifyDraft: number };
 
 export function ItemDraftingPanel({
   initialTab,
@@ -79,7 +80,7 @@ export function ItemDraftingPanel({
 
   const badgeFor = (t: ItemDraftingTab) => {
     if (!counts) return 0;
-    if (t === "purchasing_approval") return counts.pending;
+    if (t === "purchasing_approval") return counts.purchasing;
     if (t === "shopify_draft") return counts.shopifyDraft;
     return 0;
   };
@@ -118,7 +119,7 @@ export function ItemDraftingPanel({
                 {badge > 0 && (
                   <span
                     className="inline-flex min-w-5 items-center justify-center rounded-full bg-amber-500 px-1.5 text-[11px] font-bold leading-5 text-white"
-                    aria-label={`${badge} ${t === "purchasing_approval" ? "pending" : "to draft"}`}
+                    aria-label={`${badge} ${t === "purchasing_approval" ? "to approve" : "to draft"}`}
                   >
                     {badge}
                   </span>

@@ -59,10 +59,7 @@ import {
   type ShopStockPercentOp,
 } from "@/lib/shop-stock-status/filters";
 import { unmappedCount, type ShopStockUnmappedItem } from "@/lib/shop-stock-status/location-rules";
-import {
-  STOCK_HEALTH_STATUSES,
-  type StockHealthStatus,
-} from "@/lib/stock-health/config";
+import { STOCK_HEALTH_STATUSES, type StockHealthStatus, isOptionalStockHealthStatus } from "@/lib/stock-health/config";
 import { cn } from "@/lib/utils";
 
 const BAND_CLASS: Record<ShopStockBand, string> = {
@@ -150,8 +147,8 @@ function ShopStockTable({
     () =>
       STOCK_HEALTH_STATUSES.filter(
         (status) =>
-          status !== "Blank" ||
-          (rows ?? []).some((row) => row.priority === "Blank"),
+          !isOptionalStockHealthStatus(status) ||
+          (rows ?? []).some((row) => row.priority === status),
       ),
     [rows],
   );
@@ -402,10 +399,14 @@ function ShopStockTable({
  */
 export function ShopStockStatusPanel({
   canManageLocations = false,
+  companyOnly = false,
 }: {
   /** store.shop_stock_locations.manage: the LOCATIONS tab and the "not on any card" warning. */
   canManageLocations?: boolean;
+  /** Vault OS: one card per company, no Shops side. */
+  companyOnly?: boolean;
 }) {
+  const tableTabs: readonly ShopStockTab[] = companyOnly ? ["online"] : SHOP_STOCK_TABS;
   const [data, setData] = useState<ShopStockStatus | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<PanelTab>("dashboard");
@@ -532,7 +533,7 @@ export function ShopStockStatusPanel({
             Shop Stock Status
           </h1>
           <p className="text-sm text-muted-foreground">
-            Stock as % of ROP per shop and Online, for every Common SKU.
+            Stock as % of ROP per {companyOnly ? "company" : "shop and Online"}, for every Common SKU.
           </p>
         </div>
         {/* Outside the tabs: one file with both sheets (SHOP + ONLINE), all Common SKUs. */}
@@ -547,16 +548,16 @@ export function ShopStockStatusPanel({
           ) : (
             <Download className="mr-2 h-4 w-4" />
           )}
-          {exporting ? "Preparing…" : "Export (SHOP + ONLINE)"}
+          {exporting ? "Preparing…" : companyOnly ? "Export" : "Export (SHOP + ONLINE)"}
         </Button>
       </div>
 
       <Tabs value={tab} onValueChange={(value) => setTab(value as PanelTab)}>
         <TabsList className="h-auto w-full justify-start gap-1 sm:w-fit">
           <TabsTrigger value="dashboard">DASHBOARD</TabsTrigger>
-          {SHOP_STOCK_TABS.map((t) => (
+          {tableTabs.map((t) => (
             <TabsTrigger key={t} value={t}>
-              {SHOP_STOCK_TAB_LABELS[t]}
+              {companyOnly ? "COMPANIES" : SHOP_STOCK_TAB_LABELS[t]}
             </TabsTrigger>
           ))}
           <TabsTrigger value="no_rop">NO ROP</TabsTrigger>
@@ -582,11 +583,13 @@ export function ShopStockStatusPanel({
                       ? "No ROP - With Stock"
                       : tab === "locations"
                         ? "Locations"
-                        : "Online by company"}
+                        : companyOnly
+                          ? "By company"
+                          : "Online by company"}
               </CardTitle>
               <p className="text-xs text-muted-foreground">
                 {tab === "locations"
-                  ? "The shops and online companies (cards): their ERP warehouses and OSF ROP columns, card order, on / off."
+                  ? `The ${companyOnly ? "companies" : "shops and online companies"} (cards): their ERP warehouses and OSF ROP columns, card order, on / off.`
                   : !data
                   ? "Common SKUs by stock against ROP."
                   : tab === "dashboard"
@@ -668,10 +671,11 @@ export function ShopStockStatusPanel({
                 data={data}
                 loading={loading}
                 onOpenLocation={openLocation}
+                companyOnly={companyOnly}
               />
             </TabsContent>
             {/* forceMount keeps each tab's filters when switching; hidden while inactive. */}
-            {SHOP_STOCK_TABS.map((t) => (
+            {tableTabs.map((t) => (
               <TabsContent
                 key={t}
                 value={t}
@@ -699,6 +703,7 @@ export function ShopStockStatusPanel({
                 columns={data?.columns ?? null}
                 loading={loading}
                 onViewChange={setNoRopView}
+                companyOnly={companyOnly}
               />
             </TabsContent>
             {canManageLocations ? (
@@ -708,6 +713,7 @@ export function ShopStockStatusPanel({
                   onChanged={() => void load(false)}
                   pendingItem={pendingItem}
                   onPendingHandled={clearPendingItem}
+                  companyOnly={companyOnly}
                 />
               </TabsContent>
             ) : null}

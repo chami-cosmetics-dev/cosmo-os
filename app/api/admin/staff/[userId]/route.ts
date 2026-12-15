@@ -3,7 +3,9 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { writeAuditLog } from "@/lib/audit-log";
+import { getMerchantDisplayName } from "@/lib/merchant-groups";
 import { splitStaffMerCodes } from "@/lib/merchant-wholesale";
+import { listMerchantRoleUsers } from "@/lib/page-data/merchant-dashboard";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/rbac";
 import { cuidSchema, LIMITS } from "@/lib/validation";
@@ -46,6 +48,7 @@ const updateStaffSchema = z.object({
   appointmentDate: z.string().optional(),
   isRider: z.boolean().optional(),
   isShopMerchant: z.boolean().optional(),
+  internUserId: cuidSchema.nullable().optional(),
   shopifyUserIds: z
     .array(shopifyUserIdSchema)
     .max(20)
@@ -144,6 +147,7 @@ function serializeStaffUser(user: StaffUserWithDetails) {
           resignedAt: user.employeeProfile.resignedAt?.toISOString() ?? null,
           isRider: user.employeeProfile.isRider,
           isShopMerchant: user.employeeProfile.isShopMerchant,
+          internUserId: user.employeeProfile.internUserId,
         }
       : null,
   };
@@ -215,8 +219,14 @@ export async function GET(
 
   const [locations, departments, designations, outlets] = lookups ?? [[], [], [], []];
 
+  const merchants = companyId ? await listMerchantRoleUsers(companyId) : [];
+
   return NextResponse.json({
     ...serializeStaffUser(user),
+    // Empty for non-merchants, which hides the intern field.
+    internOptions: merchants.some((m) => m.id === user.id)
+      ? merchants.filter((m) => m.id !== user.id).map((m) => ({ id: m.id, name: m.displayName }))
+      : [],
     financeLocationIds: financeScopes.map((s) => s.locationId),
     ...(lookups && {
       locations,
@@ -295,6 +305,25 @@ export async function PATCH(
     });
     if (found.length !== new Set(data.outletIds).size) {
       return NextResponse.json({ error: "Invalid outlet" }, { status: 400 });
+    }
+  }
+  if (data.internUserId && data.internUserId !== targetUser.employeeProfile?.internUserId) {
+    const merchants = await listMerchantRoleUsers(companyId);
+    if (
+      data.internUserId === targetUser.id ||
+      !merchants.some((m) => m.id === data.internUserId)
+    ) {
+      return NextResponse.json({ error: "Invalid intern" }, { status: 400 });
+    }
+    const taken = await prisma.employeeProfile.findUnique({
+      where: { internUserId: data.internUserId },
+      select: { user: { select: { knownName: true, name: true, email: true } } },
+    });
+    if (taken) {
+      return NextResponse.json(
+        { error: `Already the intern of ${getMerchantDisplayName(taken.user)}. Remove that first.` },
+        { status: 400 },
+      );
     }
   }
   const parsedDob = data.dateOfBirth?.trim() ? new Date(data.dateOfBirth) : null;
@@ -389,6 +418,7 @@ export async function PATCH(
       ...(data.isShopMerchant !== undefined && {
         isShopMerchant: data.isShopMerchant,
       }),
+      ...(data.internUserId !== undefined && { internUserId: data.internUserId }),
     };
 
     let profileId = targetUser.employeeProfile?.id ?? null;

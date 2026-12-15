@@ -1257,7 +1257,7 @@ export function MerchantDashboardPanel({ initialData }: Props) {
                 <p className="text-muted-foreground text-xs">{data.profile.email}</p>
               )}
             </div>
-            {data.viewerIsAdmin && (
+            {(data.viewerIsAdmin || data.headMerchantId) && (
               <div className="w-full max-w-xs space-y-1">
                 <label className="text-muted-foreground text-xs font-medium">
                   View merchant
@@ -1274,7 +1274,12 @@ export function MerchantDashboardPanel({ initialData }: Props) {
                     <SelectValue placeholder="Select merchant" />
                   </SelectTrigger>
                   <SelectContent>
-                    {data.merchants.map((m) => (
+                    {(data.viewerIsAdmin
+                      ? data.merchants
+                      : data.merchants.filter(
+                          (m) => m.id === initialData.profile.id || m.id === data.headMerchantId,
+                        )
+                    ).map((m) => (
                       <SelectItem key={m.id} value={m.id}>
                         {m.displayName}
                         {m.roleNames[0] ? ` (${m.roleNames[0]})` : ""}

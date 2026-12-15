@@ -40,7 +40,7 @@ export async function POST(request: NextRequest) {
           name: input.purchaseReceiptName,
           deletedAt: null,
           docstatus: { not: 2 },
-          ...(isVaultOsDeployment() ? { receivedAt: { not: null } } : {}),
+          receivedAt: { not: null },
         },
         select: { name: true, companyLocationId: true, supplier: true, supplierName: true, handoverAt: true, valuedAt: true, valuationConfirmedAt: true, requiresValuationConfirmation: true, receivedAt: true },
       })
@@ -50,7 +50,7 @@ export async function POST(request: NextRequest) {
           name: input.purchaseReceiptName,
           deletedAt: null,
           docstatus: { not: 2 },
-          ...(isVaultOsDeployment() ? { receivedAt: { not: null } } : {}),
+          receivedAt: { not: null },
         },
         select: { name: true, companyLocationId: true, supplier: true, supplierName: true, handoverAt: true, valuedAt: true, valuationConfirmedAt: true, requiresValuationConfirmation: true, receivedAt: true },
       });
@@ -61,7 +61,7 @@ export async function POST(request: NextRequest) {
   const invoiceReceipt = { companyId: input.companyId, name: input.purchaseReceiptName, isBackfill: input.purchaseReceiptIsBackfill };
   const linkedInvoiceKeys = receipt ? await loadGrnLinkedInvoiceKeys([invoiceReceipt]) : new Set<string>();
   if (!receipt || !isGrnReadyForDownstream({ ...receipt, hasLinkedPurchaseInvoice: linkedInvoiceKeys.has(grnInvoiceReceiptKey(invoiceReceipt)) }, isIntercompanyPurchaseSupplier(receipt.supplier, receipt.supplierName, supplierPrefixes))) {
-    return NextResponse.json({ error: isVaultOsDeployment() ? "Only active GRN-received purchase receipts can be approved for payment" : "Only active purchase receipts with completed pricing review can be approved for payment" }, { status: 409 });
+    return NextResponse.json({ error: isVaultOsDeployment() ? "Only active GRN-received purchase receipts can be approved for payment" : "Only active GRN-received purchase receipts can be approved for payment" }, { status: 409 });
   }
 
   if (!canManage) {

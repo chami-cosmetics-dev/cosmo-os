@@ -14,6 +14,10 @@
       "schedule": "0 23 * * *"
     },
     {
+      "path": "/api/cron/report-snapshot?kind=item-90",
+      "schedule": "30 23 * * *"
+    },
+    {
       "path": "/api/cron/inventory-ageing-email",
       "schedule": "30 18 * * *"
     },
@@ -92,6 +96,10 @@
     {
       "path": "/api/cron/newly-added-review-mail",
       "schedule": "30 3 * * 2"
+    },
+    {
+      "path": "/api/cron/newly-added-follow-up-mail",
+      "schedule": "30 3 15-17 * *"
     },
     {
       "path": "/api/cron/stock-health-availability-mail",

@@ -16,7 +16,7 @@ export type StockHealthMailLogDto = {
   id: string;
   part: PurchasingMailPart;
   /**
-   * weekly / rop: YYYY-MM-DD the mail is for; newly_added_review: YYYY-MM (the month);
+   * weekly / rop: YYYY-MM-DD the mail is for; newly_added_review / newly_added_follow_up: YYYY-MM;
    * active_again: "YYYY-MM-DD HH:mm:ss" (Asia/Colombo) the batch was first tried.
    */
   mailDate: string;
@@ -35,10 +35,11 @@ export type StockHealthMailLogDto = {
 
 /**
  * weekly = Stock Health Weekly Summary (Tuesday); rop = Stock Availability Status (Monday);
- * newly_added_review = Newly Added Priority Review (monthly); active_again = Drafted items that
+ * newly_added_review = Newly Added Priority Review (monthly); newly_added_follow_up = its
+ * mid-month follow-up; active_again = Drafted items that
  * became active again (Item Drafting).
  */
-export const PURCHASING_MAIL_PARTS = ["rop", "weekly", "newly_added_review", "active_again"] as const;
+export const PURCHASING_MAIL_PARTS = ["rop", "weekly", "newly_added_review", "newly_added_follow_up", "active_again"] as const;
 export type PurchasingMailPart = (typeof PURCHASING_MAIL_PARTS)[number];
 
 export function isPurchasingMailPart(part: string): part is PurchasingMailPart {
@@ -58,5 +59,6 @@ export const STOCK_HEALTH_MAIL_PART_LABELS: Record<PurchasingMailPart, string> =
   weekly: "Stock Health Weekly Summary",
   rop: "Stock Availability Status",
   newly_added_review: "Newly Added Priority Review",
+  newly_added_follow_up: "Newly Added Priority Review - Follow-up",
   active_again: "Drafted items active again",
 };

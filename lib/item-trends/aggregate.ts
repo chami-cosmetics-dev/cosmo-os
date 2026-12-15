@@ -2,7 +2,7 @@ import "server-only";
 
 import { addUtcDays, colomboDayStartUtc, parseIsoDate } from "@/lib/osf/assist-window";
 import { aggregateSalesBySkuInRange, osfCompletedSalesOrderWhere } from "@/lib/osf/assist-sales";
-import { matchesPriorityFilter } from "@/lib/osf/assist-window";
+import { itemTrendsPriority, matchesItemTrendsPriority } from "@/lib/item-trends/priority";
 import { formatAppIsoDate, parseAppCalendarDayEnd, parseAppCalendarDayStart } from "@/lib/format-datetime";
 import { prisma } from "@/lib/prisma";
 
@@ -238,7 +238,7 @@ export async function filterSkusByPriority(
   for (const item of items) {
     const sku = item.sku?.trim();
     if (!sku) continue;
-    if (matchesPriorityFilter(item.erp1ProductPriority, item.erp2ProductPriority, filter)) {
+    if (matchesItemTrendsPriority(item.erp1ProductPriority, item.erp2ProductPriority, filter)) {
       keep.add(sku);
     }
   }
@@ -285,7 +285,7 @@ export async function fetchMovementLeaderboard(
     const unitsPrior = priorSales.get(sku) ?? 0;
 
     const priority = resolveEffectivePriority(item.erp1ProductPriority, item.erp2ProductPriority);
-    if (!matchesPriorityFilter(item.erp1ProductPriority, item.erp2ProductPriority, priorityFilter)) {
+    if (!matchesItemTrendsPriority(item.erp1ProductPriority, item.erp2ProductPriority, priorityFilter)) {
       continue;
     }
 
@@ -362,7 +362,8 @@ export async function fetchNewItemRows(
     const sku = item.sku?.trim();
     if (!sku) continue;
     const priority = resolveEffectivePriority(item.erp1ProductPriority, item.erp2ProductPriority);
-    if (priority !== "Newly Added") continue;
+    // itemTrendsPriority also reads Vault's "Newly added".
+    if (itemTrendsPriority(item.erp1ProductPriority, item.erp2ProductPriority) !== "Newly Added") continue;
 
     const unitsCurrent = currentSales.get(sku) ?? 0;
     const unitsPrior = priorSales.get(sku) ?? 0;

@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 
 import { fetchTaskReminders } from "@/lib/task-reminders";
 import { getCurrentUserContext } from "@/lib/rbac";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function handleGet() {
   const context = await getCurrentUserContext();
   const companyId = context?.user?.companyId;
   if (!context?.user?.id || !companyId) {
@@ -20,3 +21,5 @@ export async function GET() {
 
   return NextResponse.json(result);
 }
+
+export const GET = timedReport("task-reminders", handleGet, { logQuery: false });

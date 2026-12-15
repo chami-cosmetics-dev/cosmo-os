@@ -4,7 +4,7 @@ import * as XLSX from "xlsx";
 
 import { prisma } from "@/lib/prisma";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
-import { isGrnReadyForDownstream } from "@/lib/grn-stage-readiness";
+import { isGrnReadyForDownstream, isGrnReadyForReceipt } from "@/lib/grn-stage-readiness";
 import { isIntercompanyPurchaseSupplier } from "@/lib/osf/erp-purchases";
 import { getCurrentUserContext, hasPermission, requirePermission } from "@/lib/rbac";
 
@@ -68,7 +68,8 @@ function grnWorkflowStatus(row: {
     return "Pending";
   }
   const intercompanySupplier = isIntercompanyPurchaseSupplier(row.supplier, row.supplierName, supplierPrefixes);
-  if (isGrnReadyForDownstream(row, intercompanySupplier)) return "Completed";
+  if (isGrnReadyForDownstream(row, intercompanySupplier)) return "GRN Received";
+  if (isGrnReadyForReceipt(row, intercompanySupplier)) return "GRN received pending";
   if (row.requiresValuationConfirmation && !row.valuationConfirmedAt && !intercompanySupplier) return "Pricing Review pending";
   return "Pricing Review pending";
 }
@@ -105,7 +106,7 @@ function exportRows(
     "Supplier Name": row.supplierName ?? "",
     ...(isVaultOsDeployment() ? { "Handover Date": formatDate(row.handoverAt), Valued: formatDate(row.valuedAt) }
       : { "Confirmed Date": formatDate(row.valuationConfirmedAt) }),
-    ...(isVaultOsDeployment() ? { "GRN Received": formatDate(row.receivedAt) } : {}),
+    "GRN Received": formatDate(row.receivedAt),
     Status: row.docstatus === 2 ? "Cancelled" : grnWorkflowStatus(row, supplierPrefixes),
     };
   });
@@ -319,7 +320,7 @@ async function buildPdf(rows: ReturnType<typeof exportRows>, title: string) {
     "Supplier",
     "Handover Date",
     "Valued",
-    ...(isVaultOsDeployment() ? ["GRN Received"] : []),
+    "GRN Received",
   ];
   const rowsByCompany = new Map<string, typeof rows>();
   for (const row of rows) {
@@ -348,7 +349,7 @@ async function buildPdf(rows: ReturnType<typeof exportRows>, title: string) {
               {
                 table: {
                   headerRows: 1,
-                  widths: ["auto", "auto", "auto", "auto", "*", "auto", "auto", ...(isVaultOsDeployment() ? ["auto"] : [])],
+                  widths: ["auto", "auto", "auto", "auto", "*", "auto", "auto", "auto"],
                   body: [
                     headers.map((header) => ({ text: header, bold: true, fontSize: 7 })),
                     ...companyRows.map((row) => headers.map((header) => ({

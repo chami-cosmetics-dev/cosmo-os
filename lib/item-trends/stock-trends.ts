@@ -1,6 +1,6 @@
 import "server-only";
 
-import { resolveProductPriority } from "@/lib/osf/assist-window";
+import { itemTrendsPriority } from "@/lib/item-trends/priority";
 import { getAllOsfErpInstances, OsfErpError, type OsfErpCredentials } from "@/lib/osf/erp-stock";
 
 import { loadSkuCatalog, type SkuCatalogEntry } from "@/lib/item-trends/catalog";
@@ -732,7 +732,7 @@ async function computeStockTrendRows(
       sku: candidate.sku,
       productTitle: candidate.title,
       brand: candidate.brand,
-      priorityStatus: resolveProductPriority(candidate.erp1ProductPriority, candidate.erp2ProductPriority),
+      priorityStatus: itemTrendsPriority(candidate.erp1ProductPriority, candidate.erp2ProductPriority),
       ...metrics,
       currentStock: liveStock.get(candidate.sku) ?? 0,
     });
@@ -810,7 +810,7 @@ function stockTrendItemInfo(
     inCatalog: Boolean(entry),
     productTitle: entry?.title ?? null,
     brand: entry?.brand ?? null,
-    priorityStatus: entry ? resolveProductPriority(entry.erp1ProductPriority, entry.erp2ProductPriority) : null,
+    priorityStatus: entry ? itemTrendsPriority(entry.erp1ProductPriority, entry.erp2ProductPriority) : null,
     // The range only bounds wasRestocked, which isn't used here.
     createdDate: computeStockTrendMetrics(entries, { fromYmd: "", toYmd: "" }).createdDate,
   };

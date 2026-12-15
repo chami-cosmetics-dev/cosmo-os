@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const deployment = vi.hoisted(() => ({ vault: vi.fn(() => false) }));
 vi.mock("@/lib/falcon-waybill-brand", () => ({ isVaultOsDeployment: deployment.vault }));
 
-import { getCosmoGrnReviewStatus, isGrnReadyForDownstream } from "@/lib/grn-stage-readiness";
+import { getCosmoGrnReviewStatus, isGrnReadyForDownstream, isGrnReadyForReceipt } from "@/lib/grn-stage-readiness";
 
 const complete = {
   handoverAt: new Date("2026-12-01"),
@@ -16,18 +16,18 @@ const complete = {
 describe("GRN downstream readiness", () => {
   beforeEach(() => deployment.vault.mockReturnValue(false));
 
-  it("allows Cosmo after pricing review without a receipt mark", () => {
-    expect(isGrnReadyForDownstream(complete)).toBe(true);
-    expect(isGrnReadyForDownstream({ ...complete, valuationConfirmedAt: null })).toBe(false);
-    expect(isGrnReadyForDownstream({ ...complete, handoverAt: null, valuedAt: null })).toBe(true);
+  it("allows receipt marking after pricing review without old manual stages", () => {
+    expect(isGrnReadyForReceipt(complete)).toBe(true);
+    expect(isGrnReadyForReceipt({ ...complete, valuationConfirmedAt: null })).toBe(false);
+    expect(isGrnReadyForReceipt({ ...complete, handoverAt: null, valuedAt: null })).toBe(true);
   });
 
   it("completes intercompany receipts only when a purchase invoice is linked", () => {
     const unconfirmed = { ...complete, valuationConfirmedAt: null, hasLinkedPurchaseInvoice: true };
-    expect(isGrnReadyForDownstream(unconfirmed, true)).toBe(true);
-    expect(isGrnReadyForDownstream({ ...unconfirmed, handoverAt: null }, true)).toBe(true);
-    expect(isGrnReadyForDownstream({ ...unconfirmed, valuedAt: null }, true)).toBe(true);
-    expect(isGrnReadyForDownstream({ ...unconfirmed, hasLinkedPurchaseInvoice: false }, true)).toBe(false);
+    expect(isGrnReadyForReceipt(unconfirmed, true)).toBe(true);
+    expect(isGrnReadyForReceipt({ ...unconfirmed, handoverAt: null }, true)).toBe(true);
+    expect(isGrnReadyForReceipt({ ...unconfirmed, valuedAt: null }, true)).toBe(true);
+    expect(isGrnReadyForReceipt({ ...unconfirmed, hasLinkedPurchaseInvoice: false }, true)).toBe(false);
     expect(getCosmoGrnReviewStatus({ ...unconfirmed, hasLinkedPurchaseInvoice: false }, true)).toBe("pricing_review");
   });
 
@@ -46,7 +46,9 @@ describe("GRN downstream readiness", () => {
             const row = { ...complete, handoverAt: null, requiresValuationConfirmation, valuedAt, valuationConfirmedAt };
             const status = getCosmoGrnReviewStatus(row, isIntercompany);
             counts[status]++;
-            expect(isGrnReadyForDownstream(row, isIntercompany)).toBe(status === "completed");
+            expect(isGrnReadyForReceipt(row, isIntercompany)).toBe(status === "completed");
+            expect(isGrnReadyForDownstream(row, isIntercompany)).toBe(false);
+            expect(isGrnReadyForDownstream({ ...row, receivedAt: new Date() }, isIntercompany)).toBe(true);
           }
         }
       }

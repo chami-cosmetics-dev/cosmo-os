@@ -18,8 +18,15 @@ export function getCosmoGrnReviewStatus(row: GrnStageReadiness, isIntercompanySu
   return row.valuedAt ? "completed" : "pricing_review";
 }
 
-/** Whether a GRN may proceed to margin and payment stages. */
-export function isGrnReadyForDownstream(row: GrnStageReadiness, isIntercompanySupplier = false): boolean {
-  if (isVaultOsDeployment()) return Boolean(row.receivedAt);
+/** Whether pricing review is complete and the final receipt can be marked. */
+export function isGrnReadyForReceipt(row: GrnStageReadiness, isIntercompanySupplier = false): boolean {
+  if (row.receivedAt) return true;
+  if (isVaultOsDeployment()) return Boolean(row.valuedAt);
   return getCosmoGrnReviewStatus(row, isIntercompanySupplier) === "completed";
+}
+
+/** Margin and payment stages require the final manual GRN receipt mark. */
+export function isGrnReadyForDownstream(row: GrnStageReadiness, _isIntercompanySupplier = false): boolean {
+  void _isIntercompanySupplier; // Retain the shared caller signature; receipt is mandatory for every supplier.
+  return Boolean(row.receivedAt);
 }

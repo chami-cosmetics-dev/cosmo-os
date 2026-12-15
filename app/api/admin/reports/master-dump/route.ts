@@ -51,6 +51,7 @@ import { joinDumpCouponCodes, resolveDumpMerchantName, summarizePaymentGateway }
 import { resolveCustomerPhone, resolveShippingPhone } from "@/lib/order-sms-resolvers";
 import { normalizeShippingRuleLabelKey } from "@/lib/rider-delivery-charge";
 import { requirePermission } from "@/lib/rbac";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 800;
@@ -795,7 +796,7 @@ function createdByEmail(input: {
   return "";
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const report = request.nextUrl.searchParams.get("report");
   if (report !== "order" && report !== "item") {
     return NextResponse.json({ error: "Use report=order or report=item" }, { status: 400 });
@@ -1182,3 +1183,5 @@ export async function GET(request: NextRequest) {
     },
   });
 }
+
+export const GET = timedReport("master-dump", handleGet);

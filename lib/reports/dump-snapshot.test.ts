@@ -37,8 +37,8 @@ vi.mock("@/lib/merchant-groups", () => ({
 vi.mock("@/lib/customer-insight/allocation-summary", () => ({ loadAssignedMerchantAliasMap: async () => new Map() }));
 vi.mock("@/lib/reports/dump-contact-fields", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/reports/dump-contact-fields")>()),
-  loadDumpContactFieldsByPhones: async () => new Map(),
-  loadDumpAllocatedMerchants: async () => store.merchants,
+  loadDumpContactFieldsByPhones: async (_companyId: string, phones: string[]) =>
+    new Map(phones.length ? [...store.merchants].map(([key, allocatedMerchant]) => [key, { lastPurchaseDate: "", allocatedMerchant }]) : []),
 }));
 vi.mock("@/lib/reports/dump-snapshot", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/reports/dump-snapshot")>()),
@@ -94,6 +94,7 @@ const liveCsv = async () => Buffer.from(await (await download()).arrayBuffer()).
 describe.each([
   ["saved 360-day item report", "report=invoice-item&range=warehouse-360", "", 2],
   ["saved 90-day invoice report (Dump 2)", "report=invoice&range=last-90", "&kind=invoice-90", 2],
+  ["saved 90-day item report (Dump 3)", "report=invoice-item&range=last-90", "&kind=item-90", 2],
 ])("%s", (_name, query, buildExtra, expectedTotal) => {
   beforeEach(() => {
     url = `https://cosmo.example.com/api/admin/reports/orders?${query}`;
@@ -135,20 +136,29 @@ describe.each([
   it("applies a re-allocated merchant to unchanged orders", async () => {
     await download("&source=build" + buildExtra);
     store.merchants = new Map([["0771234567", "New Merchant"]]);
+    store.changes.phoneKeys = new Set(["0771234567"]); // a re-allocation stamps the contact's updatedAt
     expect((await savedCsv()).csv).toContain("New Merchant");
   });
 
-  it("builds and saves the copy on the first download instead of waiting for the night job", async () => {
-    expect(store.saved).toBeNull();
-    const { csv } = await savedCsv();
-    expect(csv).toBe(await liveCsv());
-    expect(store.saved).not.toBeNull();
+  it("plans parallel windows whose page matches the live download", async () => {
+    const plan = await (await download("&plan=cursors")).json();
+    expect(plan.total).toBe(expectedTotal);
+    const [{ newest, oldest }] = plan.pages;
+    const window = new URLSearchParams({ newestId: newest.id, newestAt: newest.createdAt, oldestId: oldest.id, oldestAt: oldest.createdAt });
+    expect(Buffer.from(await (await download(`&${window}`)).arrayBuffer()).toString("utf8")).toBe(await liveCsv());
   });
 
-  it("rebuilds an old copy on download", async () => {
+  it("does not build during a download when there is no copy", async () => {
+    const res = await download("&source=saved" + buildExtra);
+    expect(res.status).toBe(409);
+    expect(store.saved).toBeNull();
+  });
+
+  it("leaves an old copy for the night job", async () => {
     await download("&source=build" + buildExtra);
     (store.saved as DumpSnapshot).builtAt = "2020-01-01T00:00:00Z";
-    expect((await savedCsv()).csv).toBe(await liveCsv());
-    expect(new Date((store.saved as DumpSnapshot).builtAt).getFullYear()).toBeGreaterThan(2020);
+    const res = await download("&source=saved" + buildExtra);
+    expect(res.status).toBe(409);
+    expect((store.saved as DumpSnapshot).builtAt).toBe("2020-01-01T00:00:00Z");
   });
 });

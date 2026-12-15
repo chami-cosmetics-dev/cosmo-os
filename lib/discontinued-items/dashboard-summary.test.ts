@@ -121,3 +121,43 @@ describe("summarize", () => {
     expect(withClosed.onHold).toBe(5);
   });
 });
+
+describe("Lost Search Traffic", () => {
+  const drafted = (over: Partial<SummaryInput>) => item({ stage: "DONE", presentIn: "BOTH", verification: "PASS", ...over });
+
+  it("totals every item drafted by a person; system-drafted items are left out", () => {
+    const s = summarize([
+      drafted({ impressions: 1000, clicks: 30, avgPosition: 4 }), // Completed
+      item({ stage: "SHOPIFY_DRAFT", draftClicked: true, impressions: 3000, clicks: 30, avgPosition: 12 }), // Awaiting Check
+      item({ stage: "SHOPIFY_DRAFT", draftClicked: true, impressions: null, clicks: null, avgPosition: null }), // no figures
+      drafted({ madeActiveAgain: true, impressions: 500, clicks: 10, avgPosition: 2 }), // drafted, later active again
+      item({ stage: "SHOPIFY_DRAFT", verification: "FAIL", impressions: 500, clicks: 20, avgPosition: 6 }), // mismatch
+      drafted({ closedEnabledAgain: true, impressions: 0, clicks: 0, avgPosition: 0 }), // drafted, later closed
+      // Left out (the system's, or not drafted):
+      drafted({ alreadyDrafted: true, impressions: 9999, clicks: 999, avgPosition: 1 }), // already Draft at approval
+      drafted({ closedExcluded: true, impressions: 9999, clicks: 999, avgPosition: 1 }), // Excluded SKU
+      item({ stage: "SHOPIFY_DRAFT", impressions: 9999, clicks: 999, avgPosition: 1 }), // awaiting draft
+      item({ stage: "AWAITING_APPROVAL", impressions: 9999, clicks: 999, avgPosition: 1 }), // waiting
+      drafted({ presentIn: "ERP2_ONLY", impressions: 9999, clicks: 999, avgPosition: 1 }), // not on website
+    ]);
+    expect(s.lostTraffic).toEqual({
+      items: 6,
+      withData: 5,
+      impressions: 5000,
+      clicks: 90,
+      ctr: 90 / 5000,
+      // (1000 × 4 + 3000 × 12 + 500 × 2 + 500 × 6) ÷ 5000
+      avgPosition: 8.8,
+    });
+  });
+
+  it("shows no CTR or position without impressions", () => {
+    expect(summarize([drafted({ impressions: 0, clicks: 0, avgPosition: 0 })]).lostTraffic).toMatchObject({
+      items: 1,
+      withData: 1,
+      ctr: null,
+      avgPosition: null,
+    });
+    expect(summarize([]).lostTraffic.items).toBe(0);
+  });
+});

@@ -337,6 +337,27 @@ function toJsonbValue(value: unknown) {
   return JSON.stringify(sanitizeAuditValue(value));
 }
 
+/**
+ * Deleting a user unlinks their history entries (actorUserId becomes null), so their name is saved
+ * on those entries first. Call before the delete; entries without a name show as "System".
+ */
+export async function keepActorNameOnAuditLogs(userId: string) {
+  try {
+    await prisma.$executeRaw(
+      Prisma.sql`
+        UPDATE "AuditLog" a
+        SET "metadata" =
+          CASE WHEN jsonb_typeof(a."metadata") = 'object' THEN a."metadata" ELSE '{}'::jsonb END
+          || jsonb_build_object('actorName', COALESCE(u."knownName", u."name", u."email"))
+        FROM "User" u
+        WHERE u."id" = ${userId} AND a."actorUserId" = u."id"
+      `
+    );
+  } catch (error) {
+    if (!isKnownMissingAuditTableError(error)) throw error;
+  }
+}
+
 export async function writeAuditLog(input: AuditLogWriteInput) {
   try {
     await prisma.$executeRaw(
@@ -412,7 +433,7 @@ export async function fetchAuditLogs(input: AuditLogQueryInput) {
           a."entityId",
           a."summary",
           a."actorUserId",
-          u."name" AS "actorUserName",
+          COALESCE(u."name", a."metadata"->>'actorName') AS "actorUserName",
           u."email" AS "actorUserEmail",
           a."beforeData",
           a."afterData",
@@ -433,7 +454,7 @@ export async function fetchAuditLogs(input: AuditLogQueryInput) {
           )
           AND (
             ${queryLike}::text IS NULL
-            OR COALESCE(u."name", '') ILIKE ${queryLike}
+            OR COALESCE(u."name", a."metadata"->>'actorName', '') ILIKE ${queryLike}
             OR COALESCE(u."email", '') ILIKE ${queryLike}
             OR a."summary" ILIKE ${queryLike}
             OR COALESCE(a."entityId", '') ILIKE ${queryLike}
@@ -480,7 +501,7 @@ export async function countAuditLogs(input: Omit<AuditLogQueryInput, "limit" | "
           )
           AND (
             ${queryLike}::text IS NULL
-            OR COALESCE(u."name", '') ILIKE ${queryLike}
+            OR COALESCE(u."name", a."metadata"->>'actorName', '') ILIKE ${queryLike}
             OR COALESCE(u."email", '') ILIKE ${queryLike}
             OR a."summary" ILIKE ${queryLike}
             OR COALESCE(a."entityId", '') ILIKE ${queryLike}

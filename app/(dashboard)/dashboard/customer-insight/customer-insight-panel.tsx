@@ -102,6 +102,7 @@ import {
 } from "@/lib/customer-insight/contact-name";
 import { loyaltyProfileIncompleteMessage, getLoyaltyProfileMissingFields } from "@/lib/customer-insight/loyalty-profile-complete";
 import { ManualLoyaltyDialog } from "@/app/(dashboard)/dashboard/customer-insight/manual-loyalty-dialog";
+import { CallConversionCards } from "@/app/(dashboard)/dashboard/customer-insight/call-conversion-cards";
 import { notify } from "@/lib/notify";
 import {
   DUMP_HAS_MORE_HEADER,
@@ -5207,6 +5208,7 @@ export function CustomerInsightPanel({
         </Card>
       ) : null}
 
+      {canExportFilteredCsv ? <CallConversionCards /> : null}
 
       {canExportFilteredCsv ? (
         <Card>

@@ -210,6 +210,26 @@ describe("buildNewlyAddedReviewWorkbook", () => {
   });
 });
 
+describe("follow-up send day: the 15th, a weekend moves to Monday", () => {
+  it("weekday, Saturday and Sunday", async () => {
+    const { newlyAddedFollowUpSendDate } = await import("@/lib/newly-added-review/calc");
+    expect(newlyAddedFollowUpSendDate("2026-12")).toBe("2026-12-15"); // Tuesday
+    expect(newlyAddedFollowUpSendDate("2027-05")).toBe("2027-05-17"); // the 15th is a Saturday
+    expect(newlyAddedFollowUpSendDate("2027-08")).toBe("2027-08-16"); // the 15th is a Sunday
+  });
+
+  it("is never a weekend, always 15th–17th, and never the review's day", async () => {
+    const { newlyAddedFollowUpSendDate, firstTuesdayOf } = await import("@/lib/newly-added-review/calc");
+    for (let i = 0; i < 120; i += 1) {
+      const month = `${2026 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, "0")}`;
+      const date = newlyAddedFollowUpSendDate(month);
+      expect([1, 2, 3, 4, 5], date).toContain(new Date(`${date}T00:00:00Z`).getUTCDay());
+      expect(["15", "16", "17"], date).toContain(date.slice(8));
+      expect(date).not.toBe(firstTuesdayOf(month));
+    }
+  });
+});
+
 describe("send day: first Tuesday of the month, November 2026 on the 24th", () => {
   it("first Tuesdays", async () => {
     const { firstTuesdayOf } = await import("@/lib/newly-added-review/calc");

@@ -35,6 +35,7 @@ import {
   formatIsoDate,
   type CsvPrimitive,
 } from "@/lib/reports/csv";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -233,7 +234,7 @@ async function exportAllocatedContactsCsv(
   );
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const auth = await requirePermission("contacts.insight.read");
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -404,3 +405,5 @@ export async function GET(request: NextRequest) {
     },
   });
 }
+
+export const GET = timedReport("insight-allocation", handleGet);

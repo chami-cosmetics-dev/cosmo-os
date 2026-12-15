@@ -52,7 +52,7 @@ import {
 import { notify } from "@/lib/notify";
 import { GrnInvoiceRemark } from "@/components/organisms/grn-invoice-remark";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
-import { getCosmoGrnReviewStatus, isGrnReadyForDownstream } from "@/lib/grn-stage-readiness";
+import { getCosmoGrnReviewStatus, isGrnReadyForDownstream, isGrnReadyForReceipt } from "@/lib/grn-stage-readiness";
 
 type UserRef = {
   id: string;
@@ -300,6 +300,7 @@ type GrnPanelPermissions = {
 };
 
 const usesVaultValuationFlow = isVaultOsDeployment();
+const valuationComplete = (row: PurchaseReceiptRow) => isGrnReadyForReceipt(row, row.isIntercompanySupplier);
 const grnReady = (row: PurchaseReceiptRow) => isGrnReadyForDownstream(row, row.isIntercompanySupplier);
 
 type GrnActionStage = "handover" | "valued" | "received";
@@ -970,7 +971,7 @@ function GrnStageTimeline({
           paidAt: null,
         }]
       : []),
-    ...(usesVaultValuationFlow ? [{
+    ...([{
       label: "GRN Received",
       field: "receivedAt" as const,
       at: row.receivedAt,
@@ -993,7 +994,7 @@ function GrnStageTimeline({
       canMarkPayment: false,
       canMarkPaid: false,
       paidAt: null,
-    }] : []),
+    }]),
     ...(permissions.canViewMarginApproval && !row.isIntercompanySupplier
       ? [{
           label: "Margin approval",
@@ -1558,7 +1559,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
   const [ssrStatusFilter, setSsrStatusFilter] = useState<SsrStatusFilter>("all");
   const [stageFilter, setStageFilter] = useState<GrnStageFilter>(() => {
     const stage = firstAllowedStage(permissions);
-    return { stage, status: usesVaultValuationFlow ? "pending" : stage === "received" ? "payment_pending" : "pricing_review" };
+    return { stage, status: usesVaultValuationFlow ? "pending" : stage === "received" ? "pending" : "pricing_review" };
   });
   const [activeTab, setActiveTab] = useState("grn");
   const [prPage, setPrPage] = useState(1);
@@ -1790,7 +1791,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
         ...((permissions.canViewReceived || permissions.canViewPaymentApproval) ? (["received"] as const) : []),
       ];
       if (allowedStages.length === 0 || allowedStages.includes(current.stage)) return current;
-      return { stage: allowedStages[0], status: usesVaultValuationFlow ? "pending" : allowedStages[0] === "received" ? "payment_pending" : "pricing_review" };
+      return { stage: allowedStages[0], status: usesVaultValuationFlow ? "pending" : allowedStages[0] === "received" ? "pending" : "pricing_review" };
     });
   }, [permissions.canViewHandover, permissions.canViewPaymentApproval, permissions.canViewReceived, permissions.canViewValued]);
 
@@ -2014,7 +2015,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
   const visibleStageColumnCount =
     (usesVaultValuationFlow && permissions.canViewHandover ? 1 : 0) +
     (usesVaultValuationFlow && permissions.canViewValued ? 1 : 0) +
-    (usesVaultValuationFlow && permissions.canViewReceived ? 1 : 0);
+    (permissions.canViewReceived ? 1 : 0);
   const prTableColumnCount = 8 + visibleStageColumnCount + (permissions.canViewStorage ? 1 : 0);
   const isFinanceStage = stageFilter.stage === "received";
   const companyOptions = useMemo(
@@ -2033,12 +2034,12 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
     if (stage === "handover") return true;
     if (stage === "valued" && !usesVaultValuationFlow) return true;
     if (stage === "valued") return Boolean(row.valuedAt || (row.handoverAt && (usesVaultValuationFlow ? row.handoverReceivedAt : true)));
-    return grnReady(row);
+    return valuationComplete(row);
   }, []);
 
   const rowCompletedForStage = useCallback((row: PurchaseReceiptRow, stage: GrnActionStage) => {
     if (stage === "handover") return Boolean(row.handoverAt);
-    if (stage === "valued") return usesVaultValuationFlow ? Boolean(row.valuedAt) : grnReady(row);
+    if (stage === "valued") return usesVaultValuationFlow ? Boolean(row.valuedAt) : getCosmoGrnReviewStatus(row, row.isIntercompanySupplier) === "completed";
     return grnReady(row);
   }, []);
 
@@ -2106,9 +2107,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
             {
               all: rows.length,
               pending: rows.length - completed,
-              completed: key === "valued" && !usesVaultValuationFlow
-                ? rows.filter(grnReady).length
-                : completed,
+              completed,
               value: key === "valued" ? rows.filter((row) => !row.valuedAt).length : 0,
               pricing_review: key === "valued" && !usesVaultValuationFlow
                 ? rows.filter((row) => getCosmoGrnReviewStatus(row, row.isIntercompanySupplier) === "pricing_review").length
@@ -2162,7 +2161,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
             : rowBelongsToStage(row, stageFilter.stage) &&
         (stageFilter.status === "all" ||
           (stageFilter.status === "pending" && !rowCompletedForStage(row, stageFilter.stage)) ||
-          (stageFilter.status === "completed" && rowCompletedForStage(row, stageFilter.stage) && (stageFilter.stage !== "valued" || usesVaultValuationFlow || grnReady(row))) ||
+          (stageFilter.status === "completed" && rowCompletedForStage(row, stageFilter.stage) && (stageFilter.stage !== "valued" || usesVaultValuationFlow || valuationComplete(row))) ||
           (stageFilter.status === "mismatch" && rowMismatchedForStage(row, stageFilter.stage)));
       return matchesStage;
     });
@@ -2184,11 +2183,10 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
       if (isPaymentPendingBulk) {
         return permissions.canMarkPaymentApproval && grnReady(row) && !row.paymentApprovedAt && (usesVaultValuationFlow || Boolean(row.paymentPaidAt));
       }
-      if (!usesVaultValuationFlow && stageFilter.stage === "received") return false;
       if (isConfirmationBulk) {
         return permissions.canMarkValued && rowRequiresPricingReview(row) && !row.valuationConfirmedAt;
       }
-      if (!usesVaultValuationFlow) return false;
+      if (!usesVaultValuationFlow) return stageFilter.stage === "received" && permissions.canMarkReceived && !row.receivedAt && valuationComplete(row);
       if (isVerificationBulk) {
         return permissions.canMarkValued && (usesVaultValuationFlow
           ? Boolean(row.handoverAt) && !row.handoverReceivedAt && !row.valuedAt
@@ -2201,7 +2199,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
       if (stageFilter.stage === "valued") {
         return permissions.canMarkValued && Boolean(row.handoverAt) && (!usesVaultValuationFlow || Boolean(row.handoverReceivedAt)) && !hasPriceMismatchForPr(row);
       }
-      return permissions.canMarkReceived && Boolean(row.handoverAt) && Boolean(row.handoverReceivedAt) &&
+      return permissions.canMarkReceived && Boolean(row.handoverAt) && (!usesVaultValuationFlow || Boolean(row.handoverReceivedAt)) &&
         Boolean(row.valuedAt) && (!rowRequiresPricingReview(row) || Boolean(row.valuationConfirmedAt));
     },
     [
@@ -2929,7 +2927,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                       key === "received"
                         ? (usesVaultValuationFlow
                           ? (["all", "pending", "completed", "payment_pending", "payment_approved"] as const)
-                          : (["all", "payment_pending", "paid", "payment_approved"] as const))
+                          : (["all", "pending", "completed", "payment_pending", "paid", "payment_approved"] as const))
                         : key === "valued" && !usesVaultValuationFlow
                         ? (["all", "pricing_review", "issues", "completed"] as const)
                       : ([
@@ -2955,7 +2953,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                           onClick={() => setStageFilter({ stage: key, status })}
                         >
                           <div className="truncate text-xs font-medium capitalize text-muted-foreground">
-                            {status === "not_received"
+                            {key === "received" && status === "pending" ? "GRN pending" : key === "received" && status === "completed" ? "GRN Received" : status === "not_received"
                               ? "Not received"
                               : status === "pricing_review"
                                 ? "Pricing Review"
@@ -3016,7 +3014,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
               </Button>
             </div>
           </div>
-          {allowedStageFilters.length > 0 && (usesVaultValuationFlow || isConfirmationBulk || isPaymentPendingBulk) && (
+          {allowedStageFilters.length > 0 && (usesVaultValuationFlow || stageFilter.stage === "received" || isConfirmationBulk || isPaymentPendingBulk) && (
             <div className="flex flex-col gap-2 rounded-lg border bg-background/45 p-3 sm:flex-row sm:items-center sm:justify-between">
               <div className="text-sm text-muted-foreground">
                 {selectedBulkPrKeys.size} selected from {bulkMarkablePrs.length} {bulkRowsLabel}{bulkMarkablePrs.length === 1 ? "" : "s"}
@@ -3082,7 +3080,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                 )}
                 {usesVaultValuationFlow && permissions.canViewValued && <TableHead>Valued</TableHead>}
                 <TableHead className="w-20 whitespace-normal leading-tight">PI<br />Prices</TableHead>
-                {usesVaultValuationFlow && permissions.canViewReceived && (
+                {permissions.canViewReceived && (
                   <TableHead className="w-24 whitespace-normal leading-tight">GRN<br />Received</TableHead>
                 )}
                 <TableHead>{isFinanceStage ? "Total" : "Tally"}</TableHead>
@@ -3286,7 +3284,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                     <TableCell>
                   <PurchaseInvoiceStatusBadge row={linkedPurchaseReceiptsForPr(row)} />
                     </TableCell>
-                    {usesVaultValuationFlow && permissions.canViewReceived && (
+                    {permissions.canViewReceived && (
                       <TableCell>
                         {row.receivedAt ? (
                           formatDate(row.receivedAt)
@@ -3294,7 +3292,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                           <Button
                             size="sm"
                             variant="outline"
-                            disabled={row.isCancelled || !row.handoverAt || !row.handoverReceivedAt || !row.valuedAt || (rowRequiresPricingReview(row) && !row.valuationConfirmedAt) || busyKey === `${row.companyId}:${row.name}:receivedAt:mark`}
+                            disabled={row.isCancelled || !valuationComplete(row) || (usesVaultValuationFlow && (!row.handoverAt || !row.handoverReceivedAt)) || busyKey === `${row.companyId}:${row.name}:receivedAt:mark`}
                             onClick={(event) => {
                               event.stopPropagation();
                               mark(row, "receivedAt");
@@ -3343,7 +3341,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
               <div>
                 <h2 className="text-lg font-semibold">Margin approval</h2>
                 <p className="text-sm text-muted-foreground">
-                  {usesVaultValuationFlow ? "GRN-received" : "Valued and pricing-reviewed"} items only. MRP is fetched live from the PR company&apos;s Standard Selling price list.
+                  GRN-received items only. MRP is fetched live from the PR company&apos;s Standard Selling price list.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -3499,7 +3497,7 @@ export function GrnPanel({ permissions }: { permissions: GrnPanelPermissions }) 
                   {!marginApprovalLoading && filteredMarginApprovalRows.length === 0 && (
                     <TableRow>
                       <TableCell colSpan={7} className="h-24 text-center text-muted-foreground">
-                        No {usesVaultValuationFlow ? "GRN-received" : "valued and pricing-reviewed"} items match these filters.
+                        No GRN-received items match these filters.
                       </TableCell>
                     </TableRow>
                   )}

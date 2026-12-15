@@ -6,7 +6,7 @@ vi.mock('@/lib/customer-insight/filters', () => ({ filterAllocatedContacts: filt
 vi.mock('@/lib/customer-insight/allocation-summary', () => ({ loadAssignedMerchantAliasMap: async () => new Map() }));
 vi.mock('@/lib/customer-insight/filter-query-params', async (importOriginal) => ({ ...(await importOriginal<Record<string, unknown>>()), readInsightFilterList: () => [] }));
 vi.mock('@/lib/customer-insight/ownership', () => ({ canFilterAllInsightContacts: () => true, hasInsightAdminView: () => true }));
-vi.mock('@/lib/prisma', () => ({ prisma: { user: { findUnique: async () => ({ couponCodes: [] }) } } }));
+vi.mock('@/lib/prisma', () => ({ prisma: { user: { findUnique: async () => ({ couponCodes: [] }) }, contactMaster: { findMany: async () => [] }, contactAllocationUpdate: { findMany: async () => [] } } }));
 vi.mock('@/lib/report-download-log', () => ({ logReportDownload: async () => {} }));
 vi.mock('@/lib/rbac', () => ({ requirePermission: async () => ({ ok: true, context: { user: { id: 'user', companyId: 'company', name: 'Admin' }, roleNames: ['Admin'], permissionKeys: [] } }) }));
 

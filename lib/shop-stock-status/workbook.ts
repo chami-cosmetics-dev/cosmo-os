@@ -140,7 +140,7 @@ export function addLocationSheet(
  * the Monday Stock Availability Status mail (attached).
  */
 export async function buildShopStockStatusWorkbook(
-  status: Pick<ShopStockStatus, "tabs" | "columns" | "fetchedAt">,
+  status: Pick<ShopStockStatus, "tabs" | "columns" | "fetchedAt" | "companyOnly">,
   downloadedAtDate = new Date(),
 ): Promise<{ fileName: string; buffer: Buffer }> {
   const downloadedAt = formatAppIsoDateTime(downloadedAtDate);
@@ -148,8 +148,12 @@ export async function buildShopStockStatusWorkbook(
   const times = { downloadedAt, stockAsOf: formatAppIsoDateTime(new Date(status.fetchedAt)) };
 
   const wb = new ExcelJS.Workbook();
-  addLocationSheet(wb, "SHOP", status.tabs.shops, status.columns.shops, times);
-  addLocationSheet(wb, "ONLINE", status.tabs.online, status.columns.online, times);
+  if (status.companyOnly) {
+    addLocationSheet(wb, "COMPANIES", status.tabs.online, status.columns.online, times);
+  } else {
+    addLocationSheet(wb, "SHOP", status.tabs.shops, status.columns.shops, times);
+    addLocationSheet(wb, "ONLINE", status.tabs.online, status.columns.online, times);
+  }
   addNoRopSheets(wb, status, times);
 
   // e.g. shop-stock-status-2026-11-10_11-18.xlsx (no ":" — not allowed in file names).

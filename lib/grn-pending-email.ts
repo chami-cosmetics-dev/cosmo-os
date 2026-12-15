@@ -7,7 +7,7 @@ import { parseEmailAddressList, renderEmailTemplatePlaceholders } from "@/lib/em
 import { formatAppDateTime, formatAppIsoDate } from "@/lib/format-datetime";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { tallyLinkedItems } from "@/lib/grn";
-import { isGrnReadyForDownstream } from "@/lib/grn-stage-readiness";
+import { isGrnReadyForDownstream, isGrnReadyForReceipt } from "@/lib/grn-stage-readiness";
 import { sendErpSyncFailureAlertEmail } from "@/lib/maileroo";
 import { isIntercompanyPurchaseSupplier } from "@/lib/osf/erp-purchases";
 import { prisma } from "@/lib/prisma";
@@ -103,7 +103,7 @@ function workflowStatus(row: {
     if (!row.valuedAt) return "Valuation pending";
     return "GRN received pending";
   }
-  return "Pricing Review pending";
+  return isGrnReadyForReceipt(row, isIntercompanySupplier) ? "GRN received pending" : "Pricing Review pending";
 }
 
 function escapeHtml(value: string) {
@@ -133,7 +133,7 @@ function buildWorkbook(rows: PendingGrnReportRow[]) {
     ...(isVaultOsDeployment() ? { "Purchasing Received": row.purchasingReceivedDate } : {}),
     ...(isVaultOsDeployment() ? { Valued: row.valuedDate } : {}),
     "Pricing Reviewed": row.pricingReviewedDate,
-    ...(isVaultOsDeployment() ? { "GRN Received": row.grnReceivedDate } : {}),
+    "GRN Received": row.grnReceivedDate,
     Status: row.status,
     Tally: row.tally,
   }));
@@ -163,7 +163,7 @@ export function buildSummaryTableHtml(summary: GrnPendingStageSummary) {
     ...(isVaultOsDeployment() ? [["Verify pending", summary.awaitingReceive] as const] : []),
     ...(isVaultOsDeployment() ? [["Valuation pending", summary.notValued] as const] : []),
     ...(!isVaultOsDeployment() ? [["Pricing Review pending", summary.pricingReview] as const] : []),
-    ...(isVaultOsDeployment() ? [["GRN received pending", summary.notCompleted] as const] : []),
+    ["GRN received pending", summary.notCompleted],
     ["Margin approval pending", summary.marginApproval],
     ...(isVaultOsDeployment()
       ? [["Payment approval pending", summary.paymentApproval], ["Payment pending", summary.paymentPending]] as const
@@ -217,7 +217,7 @@ function buildEmailBodies(input: {
     ...(isVaultOsDeployment() ? [["Verify", input.summary.awaitingReceive] as const] : []),
     ...(isVaultOsDeployment() ? [["Valuation", input.summary.notValued] as const] : []),
     ...(!isVaultOsDeployment() ? [["Pricing review", input.summary.pricingReview] as const] : []),
-    ...(isVaultOsDeployment() ? [["GRN receipt", input.summary.notCompleted] as const] : []),
+    ["GRN receipt", input.summary.notCompleted],
     ["Margin approval", input.summary.marginApproval],
     ...(isVaultOsDeployment()
       ? [["Payment approval", input.summary.paymentApproval], ["Payment", input.summary.paymentPending]] as const
@@ -249,7 +249,7 @@ Summary:
 ${isVaultOsDeployment() ? `Handover pending: ${input.summary.pending}` : ""}
 ${isVaultOsDeployment() ? `Verify pending: ${input.summary.awaitingReceive}\n` : ""}
 ${isVaultOsDeployment() ? `Valuation pending: ${input.summary.notValued}` : ""}
-${isVaultOsDeployment() ? "" : `Pricing Review pending: ${input.summary.pricingReview}\n`}${isVaultOsDeployment() ? `GRN received pending: ${input.summary.notCompleted}\n` : ""}
+${isVaultOsDeployment() ? "" : `Pricing Review pending: ${input.summary.pricingReview}\n`}GRN received pending: ${input.summary.notCompleted}\n
 Margin approval pending: ${input.summary.marginApproval}
 ${isVaultOsDeployment() ? `Payment approval pending: ${input.summary.paymentApproval}\nPayment pending: ${input.summary.paymentPending}` : `Payment pending: ${input.summary.paymentPending}\nPaid awaiting approval: ${input.summary.paymentApproval}`}
 Total: ${input.summary.pendingTotal}

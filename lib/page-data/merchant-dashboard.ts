@@ -19,6 +19,7 @@ import {
   type CitypakOverdueOrder,
 } from "@/lib/task-reminders";
 import { getMerchantDisplayName } from "@/lib/merchant-groups";
+import { getHeadMerchantUserId } from "@/lib/merchant-intern";
 import { isMerchantRoleName } from "@/lib/merchant-role";
 import { fetchCallCenterPerformanceRows } from "@/lib/page-data/call-center-performance";
 import { fetchMerchantNearestBirthdays } from "@/lib/page-data/merchant-dashboard-birthdays";
@@ -122,6 +123,8 @@ export type MerchantDashboardPageData = {
   toYmd: string;
   merchants: MerchantDashboardMerchantOption[];
   selectedMerchantId: string;
+  /** Set when the viewer is an intern; they may switch to this merchant. */
+  headMerchantId: string | null;
   profile: {
     id: string;
     displayName: string;
@@ -570,8 +573,13 @@ export async function getMerchantDashboardPageData(input: {
   const merchants = await listMerchantRoleUsers(input.companyId);
 
   let selectedMerchantId = input.selectedMerchantId ?? null;
+  const headMerchantId = input.viewerIsAdmin
+    ? null
+    : await getHeadMerchantUserId(input.viewerUserId, input.companyId);
   if (!input.viewerIsAdmin) {
-    selectedMerchantId = input.viewerUserId;
+    if (!selectedMerchantId || selectedMerchantId !== headMerchantId) {
+      selectedMerchantId = input.viewerUserId;
+    }
     if (!merchants.some((m) => m.id === selectedMerchantId)) {
       return {
         error: "Your account does not have a merchant role (e.g. merchant-level-01)",
@@ -1080,6 +1088,7 @@ export async function getMerchantDashboardPageData(input: {
     toYmd: rangeToYmd,
     merchants,
     selectedMerchantId,
+    headMerchantId,
     profile: {
       id: profileUser.id,
       displayName,
