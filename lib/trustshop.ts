@@ -1,4 +1,5 @@
 import "server-only";
+import { isIP } from "node:net";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { trustShopBrand } from "@/lib/trustshop-brand";
@@ -39,10 +40,11 @@ export function shopifyProductId(value: string): number | null {
   const id = Number(text);
   return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
-async function request(token: string, query: string, body?: unknown, signal?: AbortSignal): Promise<Record<string, unknown>> {
+async function request(token: string, query: string, body?: unknown, signal?: AbortSignal, clientIp?: string): Promise<Record<string, unknown>> {
   const response = await fetch(endpoint + query, {
     method: body ? "POST" : "GET", cache: "no-store",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json",
+      ...(clientIp ? { "CF-IPCountry": "LK", "CF-Connecting-IP": clientIp } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
   });
   if (!response.ok) throw new TrustShopRequestError(response.status);
@@ -71,8 +73,9 @@ export async function listTrustShopReviewDates(token: string, productId: number,
   if (!rows.success) throw new Error("TrustShop returned reviews without valid posting dates. The Customer total cannot be calculated accurately.");
   return rows.data.map((row) => ({ id: row.id, createdAt: row.created_at }));
 }
-export async function postTrustShopReview(token: string, body: unknown) {
-  const json = await request(token, "", body);
+export async function postTrustShopReview(token: string, body: unknown, clientIp: string) {
+  if (!isIP(clientIp)) throw new Error("A valid submitter IP address is required to write a review.");
+  const json = await request(token, "", body, undefined, clientIp);
   const parsed = providerMetadata.safeParse(json.data);
   if (!parsed.success) throw new Error("TrustShop did not return valid review details. Check TrustShop before retrying.");
   const data = parsed.data;

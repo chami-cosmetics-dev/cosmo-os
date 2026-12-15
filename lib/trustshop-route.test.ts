@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
@@ -18,7 +18,7 @@ const itemId = "cl123456789012345678901235";
 const order = { name: "INV-123", orderNumber: "123", assignedMerchantId: "assigned-merchant", shippingAddress: { name: "Customer Test" } };
 const params = () => ({ params: Promise.resolve({ id: orderId, itemId }) });
 const reviewBody = { action: "review", name: "Customer", email: "customer@example.com", title: "", content: "A review", star: 4, customer_display_name: "first_name" };
-const request = (body: unknown) => new NextRequest("https://cosmo.test/reviews", { method: "POST", body: JSON.stringify(body) });
+const request = (body: unknown) => new NextRequest("https://cosmo.test/reviews", { method: "POST", headers: { "x-vercel-forwarded-for": "203.0.113.42" }, body: JSON.stringify(body) });
 function insertedReview() {
   const call = mocks.execute.mock.calls[0];
   const sql = call[0].join("");
@@ -28,6 +28,7 @@ function insertedReview() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  vi.stubEnv("VERCEL", "1");
   mocks.permission.mockResolvedValue({ ok: true, context: { user: { id: "user", companyId: "company" } } });
   mocks.config.mockResolvedValue({ token: "test-key", locationId: "store" });
   mocks.findItem.mockResolvedValue({ id: itemId, orderId, order, productItem: { companyId: "company", companyLocationId: "store", shopifyProductId: "123", sku: "SKU", productTitle: "Invoice product", variantTitle: null } });
@@ -38,7 +39,17 @@ beforeEach(() => {
   mocks.post.mockResolvedValue({ id: "12", createdAt: "2026-12-11T10:00:00Z", providerStatus: "approve", buyerVerified: false });
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 describe("TrustShop review authorization and claims", () => {
+  it("rejects a write without an IP before reserving the item but still permits claims", async () => {
+    const missingIp = (body: unknown) => new NextRequest("https://cosmo.test/reviews", { method: "POST", body: JSON.stringify(body) });
+    const result = await POST(missingIp(reviewBody), params());
+    expect(result?.status).toBe(400);
+    expect(mocks.execute).not.toHaveBeenCalled();
+    expect(mocks.post).not.toHaveBeenCalled();
+    expect((await POST(missingIp({ action: "claim", reason: "Confirmed", reviewId: "10", page: 1 }), params()))?.status).toBe(200);
+  });
   it("supports Vault listing, saved-status reads, creation and claims with existing permissions", async () => {
     mocks.vault.mockReturnValue(true);
     expect((await GET(new NextRequest("https://cosmo.test/reviews"), params()))?.status).toBe(200);
@@ -172,7 +183,7 @@ describe("TrustShop review authorization and claims", () => {
   it("accepts edited reviewer details and defaults to displaying the full name", async () => {
     const response = await POST(request({ action: "review", name: "Different Reviewer", email: "different@example.com", title: "", content: "A review", star: 4 }), params());
     expect(response?.status).toBe(200);
-    expect(mocks.post).toHaveBeenCalledWith("test-key", expect.objectContaining({ name: "Different Reviewer", email: "different@example.com", customer_display_name: "first_name_last_name" }));
+    expect(mocks.post).toHaveBeenCalledWith("test-key", expect.objectContaining({ name: "Different Reviewer", email: "different@example.com", customer_display_name: "first_name_last_name" }), "203.0.113.42");
     expect(insertedReview()).toMatchObject({ reviewerName: "Different Reviewer", reviewerEmail: "different@example.com", customerDisplayName: "first_name_last_name" });
   });
 

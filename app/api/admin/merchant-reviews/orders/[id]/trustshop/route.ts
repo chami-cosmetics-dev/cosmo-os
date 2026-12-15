@@ -71,6 +71,6 @@ export async function POST(request: NextRequest, params: Params) {
     if ("error" in ctx) return ctx.error;
     const body = trustShopSubmission.parse(await request.json());
     const selected = await selectedProduct(request, ctx);
-    return await saveTrustShopReview({ ...ctx, ...selected, lineItemId: null }, body);
+    return await saveTrustShopReview({ ...ctx, ...selected, lineItemId: null }, body, request.headers);
   } catch (error) { return trustShopFailure(error); }
 }
