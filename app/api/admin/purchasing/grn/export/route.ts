@@ -1,9 +1,10 @@
+import { grnInvoiceReceiptKey, loadGrnLinkedInvoiceKeys } from "@/lib/grn-linked-invoices";
 import { NextRequest, NextResponse } from "next/server";
 import * as XLSX from "xlsx";
 
 import { prisma } from "@/lib/prisma";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
-import { isGrnReadyForDownstream } from "@/lib/grn-stage-readiness";
+import { isGrnReadyForDownstream, isGrnReadyForReceipt } from "@/lib/grn-stage-readiness";
 import { isIntercompanyPurchaseSupplier } from "@/lib/osf/erp-purchases";
 import { getCurrentUserContext, hasPermission, requirePermission } from "@/lib/rbac";
 
@@ -56,6 +57,7 @@ function grnWorkflowStatus(row: {
   valuationConfirmedAt: Date | null;
   requiresValuationConfirmation: boolean;
   receivedAt: Date | null;
+  hasLinkedPurchaseInvoice?: boolean;
   supplier: string;
   supplierName: string | null;
 }, supplierPrefixes: string[]) {
@@ -67,11 +69,9 @@ function grnWorkflowStatus(row: {
   }
   const intercompanySupplier = isIntercompanyPurchaseSupplier(row.supplier, row.supplierName, supplierPrefixes);
   if (isGrnReadyForDownstream(row, intercompanySupplier)) return "GRN Received";
-  if (!row.handoverAt) return "Pending";
-  if (row.valuedAt && row.requiresValuationConfirmation && !row.valuationConfirmedAt && !intercompanySupplier) return "Pricing Review pending";
-  if (row.valuedAt) return "Valued";
-  if (row.handoverAt) return "Handover";
-  return "Pending";
+  if (isGrnReadyForReceipt(row, intercompanySupplier)) return "GRN received pending";
+  if (row.requiresValuationConfirmation && !row.valuationConfirmedAt && !intercompanySupplier) return "Pricing Review pending";
+  return "Pricing Review pending";
 }
 
 function filenameDate(value: Date) {
@@ -104,8 +104,8 @@ function exportRows(
     "GRN By": row.owner ?? "",
     Supplier: row.supplier,
     "Supplier Name": row.supplierName ?? "",
-    "Handover Date": formatDate(row.handoverAt),
-    Valued: formatDate(row.valuedAt),
+    ...(isVaultOsDeployment() ? { "Handover Date": formatDate(row.handoverAt), Valued: formatDate(row.valuedAt) }
+      : { "Confirmed Date": formatDate(row.valuationConfirmedAt) }),
     "GRN Received": formatDate(row.receivedAt),
     Status: row.docstatus === 2 ? "Cancelled" : grnWorkflowStatus(row, supplierPrefixes),
     };
@@ -149,7 +149,7 @@ function historyExportRow(
 
 async function loadRows(from: Date | null, to: Date | null, companyId?: string) {
   const dateFilter = from || to ? { gte: from ?? undefined, lte: to ?? undefined } : undefined;
-  return prisma.grnPurchaseReceipt.findMany({
+  const rows = await prisma.grnPurchaseReceipt.findMany({
     where: {
       ...(companyId ? { companyId } : {}),
       deletedAt: null,
@@ -171,6 +171,8 @@ async function loadRows(from: Date | null, to: Date | null, companyId?: string) 
     orderBy: [{ creation: "desc" }, { createdAt: "desc" }],
     take: 5000,
   });
+  const linkedInvoiceKeys = await loadGrnLinkedInvoiceKeys(rows.map((row) => ({ ...row, isBackfill: false })));
+  return rows.map((row) => ({ ...row, hasLinkedPurchaseInvoice: linkedInvoiceKeys.has(grnInvoiceReceiptKey({ ...row, isBackfill: false })) }));
 }
 
 async function loadHistoryRows(from: Date | null, to: Date | null, companyId?: string) {

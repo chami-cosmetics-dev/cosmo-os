@@ -171,7 +171,7 @@ export async function GET(request: NextRequest) {
   }, select: piSelect }) : null;
   const pi = livePi || backfillPi;
   const grn = livePi?.purchaseReceipt;
-  const canConfirm = Boolean(!isVaultOsDeployment() && grn?.handoverReceivedAt && grn.valuedAt && !grn.valuationConfirmedAt &&
+  const canConfirm = Boolean(!isVaultOsDeployment() && grn && !grn.valuationConfirmedAt &&
     !grn.receivedAt && grn.requiresValuationConfirmation &&
     hasPermission(await getCurrentUserContext(), "purchasing.grn.mark_valued"));
   return NextResponse.json({ parent, breadcrumbs, folders: folders.map((folder) => {

@@ -91,15 +91,16 @@ describe("TrustShop API adapter", () => {
     const fetcher = vi.fn().mockResolvedValue(Response.json({ data: { id: 24413 } }));
     vi.stubGlobal("fetch", fetcher);
     const body = { product_id: 123, star: 4, content: "Customer's review", name: "Customer", email: "customer@example.com", customer_display_name: "first_name" };
-    expect(await postTrustShopReview("test-key", body)).toEqual({ id: "24413", createdAt: null, providerStatus: null, buyerVerified: null });
+    expect(await postTrustShopReview("test-key", body, "203.0.113.42")).toEqual({ id: "24413", createdAt: null, providerStatus: null, buyerVerified: null });
     expect(fetcher).toHaveBeenCalledTimes(1);
-    expect(fetcher.mock.calls[0][1]).toMatchObject({ method: "POST", body: JSON.stringify(body) });
+    expect(fetcher.mock.calls[0][1]).toMatchObject({ method: "POST", body: JSON.stringify(body),
+      headers: { Authorization: "Bearer test-key", "Content-Type": "application/json", "CF-IPCountry": "LK", "CF-Connecting-IP": "203.0.113.42" } });
   });
 
   it("never retries a failed POST or exposes the provider response body", async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response("sensitive provider error", { status: 503 }));
     vi.stubGlobal("fetch", fetcher);
-    await expect(postTrustShopReview("test-key", {})).rejects.toThrow("TrustShop request failed (503)");
+    await expect(postTrustShopReview("test-key", {}, "203.0.113.42")).rejects.toThrow("TrustShop request failed (503)");
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 

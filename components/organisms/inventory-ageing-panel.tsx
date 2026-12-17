@@ -22,6 +22,24 @@ type Report = {
 type Progress = { percent: number; status: string };
 const fmt = (n: number | null) => n == null ? "—" : n.toLocaleString(undefined, { maximumFractionDigits: 2 });
 const labels = ["0–30", "31–60", "61–90", "91–150", "Above 150"];
+const PAGE_SIZE = 100;
+
+function AgeingTablePagination({ label, page, total, onPageChange }: {
+  label: string;
+  page: number;
+  total: number;
+  onPageChange: (page: number) => void;
+}) {
+  const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  return <nav aria-label={`${label} pagination`} className="flex flex-wrap items-center justify-between gap-3 text-sm">
+    <span aria-live="polite">Showing {total ? (page - 1) * PAGE_SIZE + 1 : 0}–{Math.min(page * PAGE_SIZE, total)} of {total} {label.toLowerCase()} rows</span>
+    <div className="flex items-center gap-2">
+      <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => onPageChange(page - 1)}>Previous</Button>
+      <span>Page {page} of {pages}</span>
+      <Button type="button" variant="outline" size="sm" disabled={page >= pages} onClick={() => onPageChange(page + 1)}>Next</Button>
+    </div>
+  </nav>;
+}
 
 export function InventoryAgeingPanel() {
   const [date, setDate] = useState(() => formatAppIsoDate(new Date()));
@@ -29,6 +47,8 @@ export function InventoryAgeingPanel() {
   const [progress, setProgress] = useState<Progress | null>(null);
   const [filter, setFilter] = useState("");
   const [exporting, setExporting] = useState(false);
+  const [itemPage, setItemPage] = useState(1);
+  const [brandPage, setBrandPage] = useState(1);
   const load = async () => {
     if (progress) return;
     setProgress({ percent: 0, status: "Preparing Ageing Summary" });
@@ -56,10 +76,19 @@ export function InventoryAgeingPanel() {
       }
       if (!result) throw new Error("Ageing Summary did not return a report");
       setReport(result);
+      setItemPage(1);
+      setBrandPage(1);
     } catch (error) { notify.error(error instanceof Error ? error.message : "Failed to calculate ageing"); }
     finally { setProgress(null); }
   };
-  const visible = report?.items.filter((row) => `${row.itemCode} ${row.description} ${row.brand}`.toLowerCase().includes(filter.toLowerCase())) ?? [];
+  const visible = (report?.items.filter((row) => `${row.itemCode} ${row.description} ${row.brand}`.toLowerCase().includes(filter.toLowerCase())) ?? [])
+    .sort((a, b) => b.totalStockLeft - a.totalStockLeft || a.itemCode.localeCompare(b.itemCode));
+  const sortedBrands = [...(report?.brandSummary ?? [])]
+    .sort((a, b) => b.totalStock - a.totalStock || a.brand.localeCompare(b.brand));
+  const currentItemPage = Math.min(itemPage, Math.max(1, Math.ceil(visible.length / PAGE_SIZE)));
+  const currentBrandPage = Math.min(brandPage, Math.max(1, Math.ceil((report?.brandSummary.length ?? 0) / PAGE_SIZE)));
+  const pagedItems = visible.slice((currentItemPage - 1) * PAGE_SIZE, currentItemPage * PAGE_SIZE);
+  const pagedBrands = sortedBrands.slice((currentBrandPage - 1) * PAGE_SIZE, currentBrandPage * PAGE_SIZE);
   const exportReport = async () => {
     if (!report || exporting) return;
     setExporting(true);
@@ -123,7 +152,7 @@ export function InventoryAgeingPanel() {
     <div className="flex flex-wrap items-end gap-3">
       <label className="space-y-1 text-sm"><span>Report date</span><Input type="date" value={date} min={formatAppIsoDate(new Date())} max={formatAppIsoDate(new Date())} onChange={(e) => setDate(e.target.value)} /></label>
       <div className="min-w-60 space-y-1.5"><Button className="w-full" disabled={Boolean(progress) || !date} onClick={() => void load()}>{progress && <Loader2 className="animate-spin" />}{progress ? `${progress.percent}%` : "Calculate"}</Button>{progress ? <><p className="text-xs text-muted-foreground">{progress.status}</p><div className="h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress.percent} aria-label="Ageing Summary calculation"><div className="h-full rounded-full bg-sky-500 transition-[width] duration-300" style={{ width: `${progress.percent}%` }} /></div></> : null}</div>
-      {report && <Input className="max-w-xs" placeholder="Filter item or brand" value={filter} onChange={(e) => setFilter(e.target.value)} />}
+      {report && <Input className="max-w-xs" placeholder="Filter item or brand" value={filter} onChange={(e) => { setFilter(e.target.value); setItemPage(1); }} />}
       {report && <Button variant="outline" disabled={Boolean(progress) || exporting} onClick={() => void exportReport()}>{exporting ? <Loader2 className="animate-spin" /> : <Download />} Export</Button>}
     </div>
     {report && <>
@@ -140,11 +169,12 @@ export function InventoryAgeingPanel() {
         {['Item Code', 'Barcode', 'Description', 'Brand', 'Selling Rate', 'Eligible PR Stock', 'Total Cost', 'Pending Cost Qty', 'Unallocated Qty'].map((label, index) => <th key={label} rowSpan={2} scope="col" className={`whitespace-nowrap border-b px-3 py-2 align-middle ${index >= 4 ? 'text-right' : 'text-left'}`}>{label}</th>)}
         {labels.map((label) => <th key={label} colSpan={2} scope="colgroup" className="border-b px-3 py-2 text-center whitespace-nowrap">{label}</th>)}
         <th rowSpan={2} scope="col" className="whitespace-nowrap border-b px-3 py-2 text-left align-middle">Cost Status</th>
-      </tr><tr>{labels.flatMap((label) => [<th key={`${label}-qty`} scope="col" className="min-w-16 whitespace-nowrap border-b px-3 py-2 text-right">Qty</th>, <th key={`${label}-cost`} scope="col" className="min-w-24 whitespace-nowrap border-b px-3 py-2 text-right">Cost</th>])}</tr></thead><tbody>{visible.map((row) => <tr key={`${row.itemCode}-${row.stockUom}-${row.currency}`} className="border-t align-top">
+      </tr><tr>{labels.flatMap((label) => [<th key={`${label}-qty`} scope="col" className="min-w-16 whitespace-nowrap border-b px-3 py-2 text-right">Qty</th>, <th key={`${label}-cost`} scope="col" className="min-w-24 whitespace-nowrap border-b px-3 py-2 text-right">Cost</th>])}</tr></thead><tbody>{pagedItems.map((row) => <tr key={`${row.itemCode}-${row.stockUom}-${row.currency}`} className="border-t align-top">
         <td className="px-3 py-2 font-medium">{row.itemCode}</td><td className="px-3 py-2">{row.barcode ?? '—'}</td><td className="max-w-48 px-3 py-2">{row.description ?? '—'}</td><td className="px-3 py-2">{row.brand ?? '—'}</td><td className="px-3 py-2 text-right">{fmt(row.sellingRate)}</td><td className="px-3 py-2 text-right">{fmt(row.totalStockLeft)}</td><td className="px-3 py-2 text-right">{fmt(row.totalCost)}</td><td className="px-3 py-2 text-right">{fmt(row.unpricedQty)}</td><td className="px-3 py-2 text-right">{fmt(row.unallocatedQty)}</td>
         {AGE_BUCKETS.flatMap((b) => [<td key={`${b}-q`} className="px-3 py-2 text-right">{fmt(row.buckets[b].qty)}</td>, <td key={`${b}-c`} className="px-3 py-2 text-right">{fmt(row.buckets[b].cost)}</td>])}<td className="px-3 py-2">{row.costStatus}</td>
       </tr>)}</tbody></table></div>
-      <section className="space-y-2"><h2 className="font-semibold">Brand summary</h2><div className="overflow-auto rounded border"><table className="min-w-max w-full text-sm"><thead><tr>{['Brand', 'Currency', 'UOM', 'Stock', 'Confirmed Cost', 'Pending Cost Qty', 'Unallocated Qty', ...labels.flatMap((l) => [`${l} Qty`, `${l} Cost`]), 'Cost Status'].map((h) => <th key={h} className="border-b px-2 py-2 text-left">{h}</th>)}</tr></thead><tbody>{report.brandSummary.map((r) => <tr key={`${r.brand}-${r.currency}-${r.stockUom}`} className="border-t"><td className="px-2 py-2">{r.brand}</td><td className="px-2 py-2">{r.currency ?? '—'}</td><td className="px-2 py-2">{r.stockUom}</td><td className="px-2 py-2">{fmt(r.totalStock)}</td><td className="px-2 py-2">{fmt(r.totalCost)}</td><td className="px-2 py-2">{fmt(r.unpricedQty)}</td><td className="px-2 py-2">{fmt(r.unallocatedQty)}</td>{AGE_BUCKETS.flatMap((b) => [<td key={`${b}-q`} className="px-2 py-2">{fmt(r.buckets[b].qty)}</td>, <td key={`${b}-c`} className="px-2 py-2">{fmt(r.buckets[b].cost)}</td>])}<td className="px-2 py-2">{r.costStatus}</td></tr>)}</tbody></table></div></section>
+      <AgeingTablePagination label="Item" page={currentItemPage} total={visible.length} onPageChange={setItemPage} />
+      <section className="space-y-2"><h2 className="font-semibold">Brand summary</h2><div className="overflow-auto rounded border"><table className="min-w-max w-full text-sm"><thead><tr>{['Brand', 'Currency', 'UOM', 'Stock', 'Confirmed Cost', 'Pending Cost Qty', 'Unallocated Qty', ...labels.flatMap((l) => [`${l} Qty`, `${l} Cost`]), 'Cost Status'].map((h) => <th key={h} className="border-b px-2 py-2 text-left">{h}</th>)}</tr></thead><tbody>{pagedBrands.map((r) => <tr key={`${r.brand}-${r.currency}-${r.stockUom}`} className="border-t"><td className="px-2 py-2">{r.brand}</td><td className="px-2 py-2">{r.currency ?? '—'}</td><td className="px-2 py-2">{r.stockUom}</td><td className="px-2 py-2">{fmt(r.totalStock)}</td><td className="px-2 py-2">{fmt(r.totalCost)}</td><td className="px-2 py-2">{fmt(r.unpricedQty)}</td><td className="px-2 py-2">{fmt(r.unallocatedQty)}</td>{AGE_BUCKETS.flatMap((b) => [<td key={`${b}-q`} className="px-2 py-2">{fmt(r.buckets[b].qty)}</td>, <td key={`${b}-c`} className="px-2 py-2">{fmt(r.buckets[b].cost)}</td>])}<td className="px-2 py-2">{r.costStatus}</td></tr>)}</tbody></table></div><AgeingTablePagination label="Brand" page={currentBrandPage} total={report.brandSummary.length} onPageChange={setBrandPage} /></section>
       <section className="text-sm"><h2 className="font-semibold">Grand total by currency and UOM</h2>{report.grandTotal.map((r) => <p key={`${r.currency}-${r.stockUom}`}>{r.currency ?? 'Unknown'} / {r.stockUom}: stock {fmt(r.totalStock)}, confirmed cost {fmt(r.totalCost)}, pending cost qty {fmt(r.unpricedQty)}, unallocated {fmt(r.unallocatedQty)} ({r.costStatus})</p>)}</section>
       {report.reconciliation.discrepancies.length > 0 && <details className="rounded border p-3 text-sm"><summary className="cursor-pointer font-medium">Reconciliation exceptions ({report.reconciliation.discrepancies.length})</summary><div className="mt-2 max-h-80 overflow-auto">{report.reconciliation.discrepancies.map((d, i) => <p key={i} className="border-t py-1">{d.company} / {d.itemCode} / {d.warehouse}: {d.kind} — {d.detail}{d.difference != null ? ` (${fmt(d.difference)})` : ''}</p>)}</div></details>}
     </>}

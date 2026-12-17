@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AlertTriangle, Check, ChevronsUpDown, Printer, Save } from "lucide-react";
+import { AlertTriangle, Check, ChevronsUpDown, Loader2, Printer, Save } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -31,6 +31,7 @@ import {
   normalizeNmrItemCode,
 } from "@/lib/nmr-approved-items";
 import { notify } from "@/lib/notify";
+import type { PriceUpdateBatchDraft } from "@/lib/price-updates/types";
 import {
   expireFromManufacture,
   formatDateTyping,
@@ -119,6 +120,8 @@ type BatchDetailsResponse = {
   companyName?: string;
   companyAddress?: string;
   printCosmeticsLogo?: boolean;
+  priceUpdateManaged?: boolean;
+  priceUpdateCanPrint?: boolean;
   items?: Array<{
     itemCode: string;
     itemName: string;
@@ -170,6 +173,10 @@ type BatchHistoryRow = {
 };
 
 interface StickerBatchClientProps {
+  initialPriceUpdateDraft?: PriceUpdateBatchDraft;
+  managedOnly?: boolean;
+  canPrintManaged?: boolean;
+  reloadWorkspaceOnChange?: boolean;
   suppliers: SupplierOption[];
   locations: LocationOption[];
   itemCatalog: ItemCatalogRow[];
@@ -270,6 +277,10 @@ function formatDateTime(value: string) {
 }
 
 export function StickerBatchClient({
+  initialPriceUpdateDraft,
+  managedOnly = false,
+  canPrintManaged = false,
+  reloadWorkspaceOnChange = false,
   suppliers,
   locations,
   itemCatalog,
@@ -290,23 +301,39 @@ export function StickerBatchClient({
     () => new Set(nmrApprovedItemCodes.map(normalizeNmrItemCode)),
     [nmrApprovedItemCodes],
   );
+  const [saving, setSaving] = useState(false);
+  const [priceUpdateDraft, setPriceUpdateDraft] = useState(initialPriceUpdateDraft ?? null);
+  const priceUpdateSavePendingRef = useRef(false);
   const [activeTab, setActiveTab] = useState<"batch" | "history">(initialTab);
   const [supplierId, setSupplierId] = useState("");
   const [supplierOpen, setSupplierOpen] = useState(false);
-  const [batchName, setBatchName] = useState("");
+  const [batchName, setBatchName] = useState(initialPriceUpdateDraft?.batchName ?? "");
   const [batchDate, setBatchDate] = useState(today);
-  const [remark, setRemark] = useState("");
-  const [printCosmeticsLogo, setPrintCosmeticsLogo] = useState(true);
+  const [remark, setRemark] = useState(initialPriceUpdateDraft?.remark ?? "");
+  const [printCosmeticsLogo, setPrintCosmeticsLogo] = useState(initialPriceUpdateDraft?.printCosmeticsLogo ?? true);
   const [batches, setBatches] = useState<BatchOption[]>(initialBatches);
-  const [selectedBatchId, setSelectedBatchId] = useState("");
-  const [selectedLocationId, setSelectedLocationId] = useState("");
+  const [selectedBatchId, setSelectedBatchId] = useState(initialPriceUpdateDraft ? "" : initialSelectedBatchId.trim());
+  const [loadedBatchAccess, setLoadedBatchAccess] = useState<{
+    id: string;
+    priceUpdateManaged: boolean;
+    priceUpdateCanPrint: boolean;
+  } | null>(null);
+  // Block stale async price responses immediately, before the next render/effect.
+  const batchEditsBlockedRef = useRef(!initialPriceUpdateDraft && Boolean(initialSelectedBatchId.trim()));
+  const isBatchLoading = Boolean(selectedBatchId && loadedBatchAccess?.id !== selectedBatchId);
+  const priceUpdateManaged = loadedBatchAccess?.id === selectedBatchId &&
+    loadedBatchAccess.priceUpdateManaged;
+  const batchItemsReadOnly = priceUpdateDraft ? saving : managedOnly || isBatchLoading || priceUpdateManaged;
+  const batchHeaderReadOnly = batchItemsReadOnly;
+  const autoPricesDisabled = Boolean(priceUpdateDraft) || batchItemsReadOnly;
+  const [selectedLocationId, setSelectedLocationId] = useState(initialPriceUpdateDraft?.companyLocationId ?? "");
   const [rowsToAdd, setRowsToAdd] = useState("");
   const [historyRows, setHistoryRows] = useState<BatchHistoryRow[]>(initialHistoryRows);
   const [rows, setRows] = useState<ItemRow[]>([]);
   const [activeRowId, setActiveRowId] = useState<string | null>(null);
   const [isPreviewLifted, setIsPreviewLifted] = useState(false);
-  const [saving, setSaving] = useState(false);
   const [savingItems, setSavingItems] = useState(false);
+  const [checkingPrint, setCheckingPrint] = useState(false);
   const [lwkPriceBySku, setLwkPriceBySku] = useState(initialLwkPriceBySku);
   const [standardSellingBySku, setStandardSellingBySku] = useState(
     initialStandardSellingBySku
@@ -329,14 +356,27 @@ export function StickerBatchClient({
   const hasRestoredDraftRef = useRef(false);
   const initialBatchAppliedRef = useRef(false);
   const skipNextDraftPersistRef = useRef(false);
-  const skipNextBatchReloadRef = useRef(false);
+  const restoreDraftBatchIdRef = useRef<string | null>(null);
   const [batchLoadNonce, setBatchLoadNonce] = useState(0);
   const canSaveBatch = supplierId.trim() !== "" && batchName.trim() !== "";
-  const canAddRows = selectedBatchId.trim() !== "";
+  const canAddRows = (Boolean(priceUpdateDraft) || selectedBatchId.trim() !== "") && !batchItemsReadOnly;
   const canSaveFilledRows = useMemo(
     () => stickerBatchRowsAllowSave(rows),
     [rows]
   );
+  const priceUpdateLinkedQuantity = priceUpdateDraft ? rows.reduce((total, row) => {
+    const quantity = Number(row.quantity);
+    const matchesSource = row.locationId === priceUpdateDraft.companyLocationId &&
+      row.itemCode.trim().toUpperCase() === priceUpdateDraft.sku.trim().toUpperCase() &&
+      Number(row.unitPrice) === priceUpdateDraft.unitPrice;
+    return matchesSource && Number.isInteger(quantity) && quantity > 0 ? total + quantity : total;
+  }, 0) : 0;
+
+  const showPrintControls = !priceUpdateDraft && !isBatchLoading &&
+    (!priceUpdateManaged || (canPrintManaged && loadedBatchAccess?.priceUpdateCanPrint === true));
+  const canPrintRows = showPrintControls && (priceUpdateManaged
+    ? rows.some((row) => row.itemCode.trim() && row.itemName.trim() && Number(row.quantity) > 0)
+    : canSaveFilledRows);
 
   const locationItems = useMemo(() => {
     if (!selectedLocationId) return [];
@@ -411,7 +451,9 @@ export function StickerBatchClient({
 
   // On open / after ERP maps refresh: fill blank or zero unit prices from latest sources.
   useEffect(() => {
+    if (autoPricesDisabled || batchEditsBlockedRef.current) return;
     setRows((prev) => {
+      if (batchEditsBlockedRef.current) return prev;
       let changed = false;
       const next = prev.map((row) => {
         const sku = row.itemCode.trim();
@@ -431,6 +473,7 @@ export function StickerBatchClient({
     // matchItem / resolveUnitPriceForItem close over latest maps + catalog
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refresh when price sources change
   }, [
+    autoPricesDisabled,
     lwkPriceBySku,
     standardSellingBySku,
     gccPriceBySku,
@@ -441,6 +484,7 @@ export function StickerBatchClient({
   ]);
 
   useEffect(() => {
+    if (autoPricesDisabled || batchEditsBlockedRef.current) return;
     const usingLwk =
       isLwkLocation(
         selectedLocation?.locationReference,
@@ -476,12 +520,12 @@ export function StickerBatchClient({
         return (await res.json()) as { prices?: Record<string, string> };
       })
       .then((data) => {
-        if (cancelled || !data?.prices) return;
+        if (cancelled || batchEditsBlockedRef.current || !data?.prices) return;
         const prices = data.prices;
         if (Object.keys(prices).length === 0) return;
         setLwkPriceBySku((prev) => ({ ...prev, ...prices }));
         setRows((prev) =>
-          prev.map((row) => {
+          batchEditsBlockedRef.current ? prev : prev.map((row) => {
             const locationId = row.locationId.trim() || selectedLocationId;
             if (!lwkLocationIds.has(locationId)) return row;
             const sku = row.itemCode.trim();
@@ -499,6 +543,8 @@ export function StickerBatchClient({
       cancelled = true;
     };
   }, [
+    autoPricesDisabled,
+    selectedBatchId,
     rows,
     lwkLocationIds,
     lwkPriceBySku,
@@ -507,6 +553,7 @@ export function StickerBatchClient({
   ]);
 
   useEffect(() => {
+    if (autoPricesDisabled || batchEditsBlockedRef.current) return;
     const usingNonLwk = rows.some((row) => {
       const locationId = row.locationId.trim() || selectedLocationId;
       return !locationId || !lwkLocationIds.has(locationId);
@@ -549,12 +596,12 @@ export function StickerBatchClient({
         return (await res.json()) as { prices?: Record<string, string> };
       })
       .then((data) => {
-        if (cancelled || !data?.prices) return;
+        if (cancelled || batchEditsBlockedRef.current || !data?.prices) return;
         const prices = data.prices;
         if (Object.keys(prices).length === 0) return;
         setStandardSellingBySku((prev) => ({ ...prev, ...prices }));
         setRows((prev) =>
-          prev.map((row) => {
+          batchEditsBlockedRef.current ? prev : prev.map((row) => {
             const locationId = row.locationId.trim() || selectedLocationId;
             if (locationId && lwkLocationIds.has(locationId)) return row;
             if (
@@ -578,9 +625,10 @@ export function StickerBatchClient({
     return () => {
       cancelled = true;
     };
-  }, [rows, lwkLocationIds, chamiLocationIds, chamiChannel, standardSellingBySku, selectedLocationId]);
+  }, [autoPricesDisabled, selectedBatchId, rows, lwkLocationIds, chamiLocationIds, chamiChannel, standardSellingBySku, selectedLocationId]);
 
   useEffect(() => {
+    if (autoPricesDisabled || batchEditsBlockedRef.current) return;
     if (chamiChannel !== "shop") return;
     const usingChami =
       isChamiLocation(selectedLocation?.locationReference, selectedLocation?.name) ||
@@ -615,13 +663,13 @@ export function StickerBatchClient({
         return (await res.json()) as { prices?: Record<string, string> };
       })
       .then((data) => {
-        if (cancelled || !data?.prices) return;
+        if (cancelled || batchEditsBlockedRef.current || !data?.prices) return;
         const prices = data.prices;
         if (Object.keys(prices).length === 0) return;
         setGccPriceBySku((prev) => ({ ...prev, ...prices }));
         if (!chamiChannelTouchedRef.current) return;
         setRows((prev) =>
-          prev.map((row) => {
+          batchEditsBlockedRef.current ? prev : prev.map((row) => {
             const locationId = row.locationId.trim() || selectedLocationId;
             if (!chamiLocationIds.has(locationId)) return row;
             const sku = row.itemCode.trim();
@@ -639,6 +687,8 @@ export function StickerBatchClient({
       cancelled = true;
     };
   }, [
+    autoPricesDisabled,
+    selectedBatchId,
     rows,
     chamiLocationIds,
     chamiChannel,
@@ -648,8 +698,10 @@ export function StickerBatchClient({
   ]);
 
   useEffect(() => {
+    if (autoPricesDisabled || batchEditsBlockedRef.current) return;
     if (!chamiChannelTouchedRef.current) return;
     setRows((prev) => {
+      if (batchEditsBlockedRef.current) return prev;
       let changed = false;
       const next = prev.map((row) => {
         const locationId = row.locationId.trim() || selectedLocationId;
@@ -664,7 +716,7 @@ export function StickerBatchClient({
       return changed ? next : prev;
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- reprice Chami rows when shop/online changes
-  }, [chamiChannel, gccPriceBySku, standardSellingBySku, chamiLocationIds, selectedLocationId]);
+  }, [autoPricesDisabled, chamiChannel, gccPriceBySku, standardSellingBySku, chamiLocationIds, selectedLocationId]);
 
   function resolveLocationPhone(locationId?: string | null): string {
     const fromRow = locationId
@@ -722,7 +774,7 @@ export function StickerBatchClient({
   }
 
   function persistItemsDraft(batchId: string, currentRows: ItemRow[]) {
-    if (typeof window === "undefined") return;
+    if (priceUpdateDraft || batchItemsReadOnly || batchEditsBlockedRef.current || typeof window === "undefined") return;
     const id = batchId.trim();
     if (!id) return;
     try {
@@ -743,6 +795,9 @@ export function StickerBatchClient({
   }
 
   function resetStickerItemWorkspace() {
+    batchEditsBlockedRef.current = true;
+    setLoadedBatchAccess(null);
+    restoreDraftBatchIdRef.current = null;
     skipNextDraftPersistRef.current = true;
     nextRowIdRef.current = 1;
     setLoadedSnapshot(null);
@@ -762,20 +817,31 @@ export function StickerBatchClient({
   }
 
   function handleSelectBatch(nextId: string) {
+    if (priceUpdateDraft || checkingPrint) return;
     const id = nextId.trim();
     if (!id) return;
+    if (reloadWorkspaceOnChange && id !== selectedBatchId) {
+      window.location.assign(`/dashboard/sticker-batch?batchId=${encodeURIComponent(id)}`);
+      return;
+    }
     if (id === selectedBatchId) {
-      skipNextBatchReloadRef.current = false;
+      batchEditsBlockedRef.current = true;
+      setLoadedBatchAccess(null);
+      restoreDraftBatchIdRef.current = null;
       setBatchLoadNonce((n) => n + 1);
       return;
     }
     persistItemsDraft(selectedBatchId, rows);
     resetStickerItemWorkspace();
-    skipNextBatchReloadRef.current = false;
     setSelectedBatchId(id);
   }
 
   async function handlePrintCosmeticsLogoChange(checked: boolean) {
+    if (priceUpdateDraft) {
+      if (!saving) setPrintCosmeticsLogo(checked);
+      return;
+    }
+    if (batchItemsReadOnly || batchEditsBlockedRef.current) return;
     setPrintCosmeticsLogo(checked);
     if (!selectedBatchId.trim()) return;
     try {
@@ -795,7 +861,138 @@ export function StickerBatchClient({
     }
   }
 
+  async function handleCreatePriceUpdateBatch() {
+    if (!priceUpdateDraft || priceUpdateSavePendingRef.current) return;
+    const trimmedName = batchName.trim();
+    if (!suppliers.some((supplier) => supplier.id === supplierId)) {
+      notify.error("Select a supplier");
+      return;
+    }
+    if (!trimmedName) {
+      notify.error("Batch name is required");
+      return;
+    }
+    if (!parseDDMMYYYY(batchDate)) {
+      notify.error("Enter a valid batch date");
+      return;
+    }
+    if (rows.some((row) => !isManufactureDateAllowed(row.manufactureDate))) {
+      notify.error(MANUFACTURE_DATE_TOO_OLD_MESSAGE);
+      return;
+    }
+    const validRows = getValidRowsForSave();
+    const hasDateOnlyRow = rows.some((row) => isBlankStickerBatchRow(row) &&
+      (row.manufactureDate.trim() || row.expireDate.trim()));
+    if (!stickerBatchRowsAllowSave(rows) || validRows.length === 0 || hasDateOnlyRow) {
+      notify.error("Complete every used row, including location, SKU, item name, price, quantity, and valid dates. Empty rows are skipped.");
+      return;
+    }
+    if (validRows.some((row) => !/^\d+(\.\d{1,2})?$/.test(row.unitPrice.trim()) ||
+      !Number.isFinite(Number(row.unitPrice)) || !/^\d+$/.test(row.quantity.trim()) ||
+      !Number.isSafeInteger(Number(row.quantity)) || Number(row.quantity) <= 0 || Number(row.quantity) > 100000)) {
+      notify.error("Use valid prices with at most two decimals and whole quantities from 1 to 100000.");
+      return;
+    }
+    if (validRows.some((row) => row.locationId !== priceUpdateDraft.companyLocationId)) {
+      notify.error("Every row must use the source task location.");
+      return;
+    }
+    const sourceRows = validRows.filter((row) => row.locationId === priceUpdateDraft.companyLocationId &&
+      row.itemCode.trim().toUpperCase() === priceUpdateDraft.sku.trim().toUpperCase());
+    if (sourceRows.length === 0 || sourceRows.some((row) => Number(row.unitPrice) !== priceUpdateDraft.unitPrice)) {
+      notify.error(`Keep at least one ${priceUpdateDraft.sku} row at ${priceUpdateDraft.locationName}. All matching rows must use the approved price ${priceUpdateDraft.unitPrice.toFixed(2)}.`);
+      return;
+    }
+    if (priceUpdateLinkedQuantity > priceUpdateDraft.quantity) {
+      notify.error(`Matching rows cannot exceed the ${priceUpdateDraft.quantity} stickers remaining for this price update.`);
+      return;
+    }
+    const items = validRows.map((row) => ({
+      locationId: row.locationId.trim(),
+      itemCode: row.itemCode.trim(),
+      itemName: row.itemName.trim(),
+      unitPrice: row.unitPrice.trim(),
+      quantity: Number(row.quantity),
+      manufactureDate: row.manufactureDate.trim(),
+      expireDate: row.expireDate.trim(),
+    }));
+    let created = false;
+    priceUpdateSavePendingRef.current = true;
+    batchEditsBlockedRef.current = true;
+    setSaving(true);
+    try {
+      const res = await fetch(`/api/admin/purchasing/price-updates/${priceUpdateDraft.requestId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "batch",
+          taskId: priceUpdateDraft.taskId,
+          batchName: trimmedName,
+          supplierId,
+          batchDate: batchDate.trim(),
+          items,
+          remark,
+          printCosmeticsLogo,
+          quantity: priceUpdateDraft.quantity,
+          allocatedQuantity: priceUpdateDraft.allocatedQuantity,
+          note: "",
+        }),
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        batchId?: string;
+        batchName?: string;
+        createdAt?: string;
+        remark?: string | null;
+      };
+      if (!res.ok || data.ok === false || !data.batchId || !data.batchName) {
+        notify.error(data.error ?? "Failed to create the price-update sticker batch");
+        return;
+      }
+      const createdId = data.batchId;
+      const createdName = data.batchName;
+      created = true;
+      const mode: BatchOption["mode"] = new Set(items.map((item) => item.locationId)).size > 1 ? "multiple" : "single";
+      setBatches((prev) => [
+        { id: createdId, batchName: createdName, mode },
+        ...prev.filter((batch) => batch.id !== createdId),
+      ]);
+      setHistoryRows((prev) => [{
+        id: createdId,
+        batchName: createdName,
+        remark: data.remark ?? (remark.trim() || null),
+        createdAt: data.createdAt ?? new Date().toISOString(),
+        supplierName: suppliers.find((supplier) => supplier.id === supplierId)?.name ?? "",
+        itemCount: validRows.length,
+      }, ...prev.filter((batch) => batch.id !== createdId)]);
+      resetStickerItemWorkspace();
+      setPriceUpdateDraft(null);
+      setSelectedBatchId(createdId);
+      setSupplierId("");
+      setBatchName("");
+      setRemark("");
+      window.history.replaceState(
+        window.history.state,
+        "",
+        `/dashboard/sticker-batch?batchId=${encodeURIComponent(createdId)}`,
+      );
+      notify.success("Price-update sticker batch saved.");
+    } catch {
+      notify.error("Failed to create the price-update sticker batch");
+    } finally {
+      if (!created) batchEditsBlockedRef.current = false;
+      priceUpdateSavePendingRef.current = false;
+      setSaving(false);
+    }
+  }
+
   async function handleCreateBatch() {
+    if (priceUpdateDraft) {
+      await handleCreatePriceUpdateBatch();
+      return;
+    }
+    if (batchItemsReadOnly || batchEditsBlockedRef.current) return;
     const trimmed = batchName.trim();
     if (!supplierId) {
       notify.error("Supplier is required");
@@ -874,6 +1071,7 @@ export function StickerBatchClient({
   async function saveBatchItems(options?: {
     silentSuccess?: boolean;
   }): Promise<{ ok: boolean; count: number }> {
+    if (batchItemsReadOnly || batchEditsBlockedRef.current) return { ok: false, count: 0 };
     if (!selectedBatchId) {
       notify.error("Select batch name");
       return { ok: false, count: 0 };
@@ -965,6 +1163,10 @@ export function StickerBatchClient({
   }
 
   async function handleSaveBatchItems() {
+    if (priceUpdateDraft) {
+      await handleCreatePriceUpdateBatch();
+      return;
+    }
     await saveBatchItems();
   }
 
@@ -975,25 +1177,26 @@ export function StickerBatchClient({
   }
 
   function handleAddRows() {
-    if (!canAddRows) return;
+    if (!canAddRows || batchEditsBlockedRef.current) return;
     const count = getRowsToAddCount();
     const start = nextRowIdRef.current;
     const newRows = Array.from({ length: count }, (_, index) => ({
       ...createEmptyRow(String(start + index)),
-      locationId: selectedLocationId,
+      locationId: priceUpdateDraft?.companyLocationId ?? selectedLocationId,
     }));
     nextRowIdRef.current = start + count;
     setRows((prev) => [...prev, ...newRows]);
   }
 
   async function handleRemoveAllRows() {
+    if (batchItemsReadOnly || batchEditsBlockedRef.current) return;
     const confirmed = await confirm({
       title: "Remove all rows?",
       description: "This will clear all sticker batch item rows currently in the table.",
       confirmLabel: "Remove All",
       variant: "destructive",
     });
-    if (!confirmed) return;
+    if (!confirmed || batchEditsBlockedRef.current) return;
     nextRowIdRef.current = 1;
     setRows([]);
     setActiveRowId(null);
@@ -1001,6 +1204,11 @@ export function StickerBatchClient({
   }
 
   function clearLoadedBatchItems() {
+    if (priceUpdateDraft || checkingPrint) return;
+    if (reloadWorkspaceOnChange) {
+      window.location.assign("/dashboard/sticker-batch");
+      return;
+    }
     resetStickerItemWorkspace();
     setSelectedBatchId("");
     setRowsToAdd("");
@@ -1011,13 +1219,14 @@ export function StickerBatchClient({
   }
 
   async function handleRemoveRow(rowId: string) {
+    if (batchItemsReadOnly || batchEditsBlockedRef.current) return;
     const confirmed = await confirm({
       title: "Remove row?",
       description: "This sticker batch row will be removed.",
       confirmLabel: "Remove",
       variant: "destructive",
     });
-    if (!confirmed) return;
+    if (!confirmed || batchEditsBlockedRef.current) return;
     setRows((prev) => {
       const removedIndex = prev.findIndex((row) => row.id === rowId);
       const nextRows = prev.filter((row) => row.id !== rowId);
@@ -1068,6 +1277,11 @@ export function StickerBatchClient({
     locationId: string
   ): string {
     if (!item) return "";
+    if (priceUpdateDraft) {
+      const source = locationId === priceUpdateDraft.companyLocationId &&
+        item.sku?.trim().toUpperCase() === priceUpdateDraft.sku.trim().toUpperCase();
+      return source ? String(priceUpdateDraft.unitPrice) : item.price;
+    }
     const location = locations.find((entry) => entry.id === locationId);
     const isLwk = isLwkLocation(
       location?.locationReference,
@@ -1091,12 +1305,14 @@ export function StickerBatchClient({
   }
 
   function selectChamiChannel(channel: StickerPriceChannel) {
+    if (batchItemsReadOnly || batchEditsBlockedRef.current) return;
     if (channel === chamiChannel) return;
     chamiChannelTouchedRef.current = true;
     setChamiChannel(channel);
   }
 
   function setRow(rowId: string, patch: Partial<ItemRow>) {
+    if (batchItemsReadOnly || batchEditsBlockedRef.current) return;
     setRows((prev) =>
       prev.map((row) => (row.id === rowId ? { ...row, ...patch } : row)),
     );
@@ -1150,6 +1366,7 @@ export function StickerBatchClient({
   }
 
   function handleRowLocationChange(rowId: string, locationId: string) {
+    if (priceUpdateDraft && locationId !== priceUpdateDraft.companyLocationId) return;
     const row = rows.find((entry) => entry.id === rowId);
     if (!row) return;
     const item = matchItem(row.itemCode, locationId || undefined);
@@ -1162,6 +1379,8 @@ export function StickerBatchClient({
   }
 
   function handleLocationChange(locationId: string) {
+    if (priceUpdateDraft && locationId !== priceUpdateDraft.companyLocationId) return;
+    if (batchItemsReadOnly || batchEditsBlockedRef.current) return;
     setSelectedLocationId(locationId);
     const phone =
       locations.find((location) => location.id === locationId)?.invoicePhone?.trim() ??
@@ -1172,6 +1391,7 @@ export function StickerBatchClient({
   }
 
   function applySelectedLocationToAllRows() {
+    if (batchItemsReadOnly || batchEditsBlockedRef.current) return;
     if (!selectedLocationId) {
       notify.error("Select location first");
       return;
@@ -1250,11 +1470,33 @@ export function StickerBatchClient({
   }
 
   async function handlePrintStickers() {
+    if (!showPrintControls || priceUpdateDraft || isBatchLoading || checkingPrint) return;
     if (!selectedBatchId.trim()) {
       notify.error(
         "Select or create a sticker batch before printing so items are saved to history"
       );
       return;
+    }
+
+    if (priceUpdateManaged) {
+      setCheckingPrint(true);
+      try {
+        const res = await fetch(`/api/admin/sticker-batches/${selectedBatchId}?forPrint=1`, { cache: "no-store" });
+        const data = (await res.json()) as BatchDetailsResponse;
+        if (!res.ok || data.priceUpdateManaged !== true || data.priceUpdateCanPrint !== true) {
+          batchEditsBlockedRef.current = true;
+          setLoadedBatchAccess(null);
+          setRows([]);
+          setActiveRowId(null);
+          notify.error(data.error ?? "This price-update batch is no longer available for printing");
+          return;
+        }
+      } catch {
+        notify.error("Could not verify this price-update batch. Retry before printing.");
+        return;
+      } finally {
+        setCheckingPrint(false);
+      }
     }
 
     const printableRows = rows.filter((row) =>
@@ -1269,25 +1511,27 @@ export function StickerBatchClient({
       notify.error("Add complete sticker rows before printing");
       return;
     }
-    if (rows.some((row) => !isManufactureDateAllowed(row.manufactureDate))) {
-      notify.error(MANUFACTURE_DATE_TOO_OLD_MESSAGE);
-      return;
-    }
+    if (!priceUpdateManaged) {
+      if (rows.some((row) => !isManufactureDateAllowed(row.manufactureDate))) {
+        notify.error(MANUFACTURE_DATE_TOO_OLD_MESSAGE);
+        return;
+      }
 
-    const validForSave = getValidRowsForSave();
-    if (!stickerBatchRowsAllowSave(rows) || validForSave.length === 0) {
-      notify.error(
-        "Fill location, price, and quantity on used rows — empty leftover rows are skipped. Items auto-save to history on print."
+      const validForSave = getValidRowsForSave();
+      if (!stickerBatchRowsAllowSave(rows) || validForSave.length === 0) {
+        notify.error(
+          "Fill location, price, and quantity on used rows — empty leftover rows are skipped. Items auto-save to history on print."
+        );
+        return;
+      }
+
+      // Persist before print so history has what was printed even if user forgot Save.
+      const saved = await saveBatchItems({ silentSuccess: true });
+      if (!saved.ok) return;
+      notify.success(
+        `Saved ${saved.count} item(s) to batch history — opening print…`
       );
-      return;
     }
-
-    // Persist before print so history has what was printed even if user forgot Save.
-    const saved = await saveBatchItems({ silentSuccess: true });
-    if (!saved.ok) return;
-    notify.success(
-      `Saved ${saved.count} item(s) to batch history — opening print…`
-    );
 
     const previewSheetEl = document.querySelector<HTMLElement>(
       ".sticker-preview-sheet"
@@ -1335,6 +1579,18 @@ export function StickerBatchClient({
       })
       .join("\n");
 
+    const printedBatchId = selectedBatchId;
+    if (priceUpdateManaged) {
+      void (async () => {
+        try {
+          const response = await fetch(`/api/admin/sticker-batches/${encodeURIComponent(printedBatchId)}/printed`, { method: "POST" });
+          if (!response.ok) throw new Error("Could not save printed status");
+          notify.success("Linked price-update batch marked as printed");
+        } catch {
+          notify.error("Could not save printed status. Use Mark printed in Price Updates to retry.");
+        }
+      })();
+    }
     const printWin = window.open("", "_blank", "width=900,height=600");
     if (!printWin) {
       window.print();
@@ -1367,19 +1623,26 @@ export function StickerBatchClient({
 
   useEffect(() => {
     if (initialBatchAppliedRef.current) return;
+    if (initialPriceUpdateDraft) {
+      initialBatchAppliedRef.current = true;
+      return;
+    }
     const targetBatchId = initialSelectedBatchId.trim();
     if (!targetBatchId) {
       initialBatchAppliedRef.current = true;
       return;
     }
-    const exists = batches.some((batch) => batch.id === targetBatchId);
-    if (!exists) return;
+    batchEditsBlockedRef.current = true;
+    setLoadedBatchAccess(null);
     setSelectedBatchId(targetBatchId);
     initialBatchAppliedRef.current = true;
-  }, [initialSelectedBatchId, batches]);
+  }, [initialSelectedBatchId, initialPriceUpdateDraft, batches]);
 
   useEffect(() => {
+    if (priceUpdateDraft) return;
     if (!selectedBatchId) {
+      batchEditsBlockedRef.current = false;
+      setLoadedBatchAccess(null);
       setRows([]);
       setActiveRowId(null);
       setIsPreviewLifted(false);
@@ -1397,10 +1660,8 @@ export function StickerBatchClient({
       });
       return;
     }
-    if (skipNextBatchReloadRef.current) {
-      skipNextBatchReloadRef.current = false;
-      return;
-    }
+    batchEditsBlockedRef.current = true;
+    setLoadedBatchAccess(null);
 
     // Do not persist leftover rows onto the newly selected batch while it loads.
     skipNextDraftPersistRef.current = true;
@@ -1412,16 +1673,34 @@ export function StickerBatchClient({
         const data = (await res.json()) as BatchDetailsResponse;
         if (!res.ok) {
           if (active) {
+            setRows([]);
+            setActiveRowId(null);
             notify.error(data.error ?? "Failed to load sticker batch items");
           }
           return;
         }
 
         if (!active) return;
+        const managed = data.priceUpdateManaged === true;
+        if (managedOnly && !managed) {
+          setRows([]);
+          setActiveRowId(null);
+          notify.error("This workspace is limited to price-update batches");
+          return;
+        }
+        // Resolve access before installing rows; price effects must never see managed rows as editable.
+        batchEditsBlockedRef.current = managed;
+        setLoadedBatchAccess({ id: selectedBatchId, priceUpdateManaged: managed, priceUpdateCanPrint: data.priceUpdateCanPrint === true });
         setPrintCosmeticsLogo(data.printCosmeticsLogo !== false);
         const items = Array.isArray(data.items) ? data.items : [];
+        const restoreDraft = restoreDraftBatchIdRef.current === selectedBatchId;
+        restoreDraftBatchIdRef.current = null;
+        if (!managed && restoreDraft && items.length > 0) {
+          // Preserve the normal same-day unsaved workspace, after checking server ownership.
+          return;
+        }
         if (items.length === 0) {
-          const draftRows = readDraftRowsForBatch(selectedBatchId);
+          const draftRows = managed ? null : readDraftRowsForBatch(selectedBatchId);
           if (draftRows && draftRows.length > 0) {
             setRows(draftRows);
             setActiveRowId(null);
@@ -1482,7 +1761,7 @@ export function StickerBatchClient({
             rows: [],
           });
           notify.info(
-            "This batch has no saved items. Add rows, then click Save Batch Items."
+            managed ? "This price-update batch has no saved items." : "This batch has no saved items. Add rows, then click Save Batch Items."
           );
           return;
         }
@@ -1541,7 +1820,7 @@ export function StickerBatchClient({
           const savedPrice = formatToTwoDecimals(item.unitPrice ?? "");
           // Prefer the price that was saved with the batch so history reloads
           // match what was printed even if ERP/catalog rates changed later.
-          const catalogItem = matchItem(
+          const catalogItem = managed ? null : matchItem(
             item.itemCode ?? "",
             locationIdForRow || undefined
           );
@@ -1555,7 +1834,7 @@ export function StickerBatchClient({
             locationId: locationIdForRow,
             itemCode: item.itemCode ?? "",
             itemName: cleanStickerItemName(item.itemName ?? ""),
-            unitPrice: resolvedPrice,
+            unitPrice: managed ? item.unitPrice : resolvedPrice,
             quantity: String(item.quantity ?? ""),
             manufactureDate,
             expireDate,
@@ -1581,19 +1860,24 @@ export function StickerBatchClient({
           })),
         });
       } catch {
-        if (active) notify.error("Failed to load sticker batch items");
+        if (active) {
+          setRows([]);
+          setActiveRowId(null);
+          notify.error("Failed to load sticker batch items");
+        }
       }
     })();
 
     return () => {
       active = false;
     };
-  }, [selectedBatchId, locations, batchLoadNonce]);
+  }, [selectedBatchId, locations, batchLoadNonce, managedOnly, priceUpdateDraft]);
 
   // Restore unfinished Sticker Batch Items draft when page is revisited.
   useEffect(() => {
     if (typeof window === "undefined" || hasRestoredDraftRef.current) return;
     hasRestoredDraftRef.current = true;
+    if (initialPriceUpdateDraft || managedOnly || initialSelectedBatchId.trim()) return;
     try {
       const raw = window.localStorage.getItem(ITEMS_DRAFT_STORAGE_KEY);
       if (!raw) return;
@@ -1627,6 +1911,8 @@ export function StickerBatchClient({
         : [];
 
       if (typeof draft.selectedBatchId === "string") {
+        batchEditsBlockedRef.current = Boolean(draft.selectedBatchId.trim());
+        setLoadedBatchAccess(null);
         setSelectedBatchId(draft.selectedBatchId);
       }
       if (typeof draft.selectedLocationId === "string") {
@@ -1647,16 +1933,17 @@ export function StickerBatchClient({
         nextRowIdRef.current = restoredRows.length + 1;
       }
       if ((draft.selectedBatchId ?? "").trim() && restoredRows.length > 0) {
-        // Keep unsaved draft rows instead of overwriting them with batch API data on first mount.
-        skipNextBatchReloadRef.current = true;
+        // Verify managed status before trusting a same-day browser draft.
+        restoreDraftBatchIdRef.current = draft.selectedBatchId!.trim();
       }
     } catch {
       // Ignore malformed local draft.
     }
-  }, []);
+  }, [initialSelectedBatchId, initialPriceUpdateDraft, managedOnly]);
 
   // Persist unfinished Sticker Batch Items draft after each change.
   useEffect(() => {
+    if (priceUpdateDraft || batchItemsReadOnly || batchEditsBlockedRef.current) return;
     if (typeof window === "undefined" || !hasRestoredDraftRef.current) return;
     if (skipNextDraftPersistRef.current) {
       skipNextDraftPersistRef.current = false;
@@ -1675,7 +1962,7 @@ export function StickerBatchClient({
     } catch {
       // Ignore storage failures.
     }
-  }, [selectedBatchId, selectedLocationId, rowsToAdd, rows]);
+  }, [priceUpdateDraft, batchItemsReadOnly, selectedBatchId, selectedLocationId, rowsToAdd, rows]);
 
   return (
     <div className="space-y-6">
@@ -1690,6 +1977,16 @@ export function StickerBatchClient({
         <p className="text-muted-foreground mt-2 max-w-3xl text-sm sm:text-base">
           Create sticker batches, manage item rows, preview labels, and print from one workspace.
         </p>
+        {initialPriceUpdateDraft ? (
+          <a
+            className="mt-3 inline-block text-sm text-primary underline"
+            href="/dashboard/purchasing/price-updates"
+            aria-disabled={saving}
+            onClick={(event) => { if (saving) event.preventDefault(); }}
+          >
+            Back to Price Updates
+          </a>
+        ) : null}
       </section>
 
       <div className="inline-flex rounded-xl border border-border/70 bg-background/70 p-1 shadow-xs">
@@ -1726,10 +2023,11 @@ export function StickerBatchClient({
                 size="sm"
                 className="border-border/70 bg-background/85 hover:bg-secondary/10"
                 onClick={() => void handlePrintStickers()}
-                disabled={!canSaveFilledRows || savingItems}
+                hidden={!showPrintControls}
+                disabled={!canPrintRows || savingItems || checkingPrint}
               >
-                <Printer className="size-4" />
-                {savingItems ? "Saving…" : "Print Stickers"}
+                {checkingPrint ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Printer className="size-4" />}
+                {checkingPrint ? "Checking..." : savingItems ? "Saving..." : "Print Stickers"}
               </Button>
             </div>
           </div>
@@ -1747,6 +2045,7 @@ export function StickerBatchClient({
                     type="button"
                     variant="outline"
                     role="combobox"
+                    disabled={batchItemsReadOnly}
                     aria-expanded={supplierOpen}
                     className={`h-9 w-full justify-between border-border/70 bg-background/90 ${getInlineChangeClass(supplierId)}`}
                   >
@@ -1770,6 +2069,7 @@ export function StickerBatchClient({
                             key={supplier.id}
                             value={`${supplier.name} ${supplier.code}`}
                             onSelect={() => {
+                              if (batchItemsReadOnly) return;
                               setSupplierId(supplier.id);
                               setSupplierOpen(false);
                             }}
@@ -1789,6 +2089,7 @@ export function StickerBatchClient({
             <div className="space-y-2">
               <label className="text-sm font-medium">Batch Name (Unique)</label>
               <Input
+                readOnly={batchHeaderReadOnly || saving}
                 value={batchName}
                 onChange={(e) => setBatchName(e.target.value)}
                 placeholder="Enter unique batch name"
@@ -1796,8 +2097,9 @@ export function StickerBatchClient({
               />
             </div>
             <div className="space-y-2">
-              <label className="text-sm font-medium">Date (Today)</label>
+              <label className="text-sm font-medium">{priceUpdateDraft ? "Batch Date" : "Date (Today)"}</label>
               <Input
+                readOnly={batchHeaderReadOnly || saving}
                 value={batchDate}
                 onChange={(e) => setBatchDate(formatDateTyping(e.target.value))}
                 placeholder="DD/MM/YYYY"
@@ -1812,6 +2114,7 @@ export function StickerBatchClient({
             <Textarea
               className={`${textareaClassName} border-border/70 bg-background/90 ${getInlineChangeClass(remark)}`}
               rows={4}
+              readOnly={batchHeaderReadOnly || saving}
               value={remark}
               onChange={(e) => setRemark(e.target.value)}
             />
@@ -1826,14 +2129,15 @@ export function StickerBatchClient({
                   onChange={(e) =>
                     void handlePrintCosmeticsLogoChange(e.target.checked)
                   }
-                  disabled={saving}
+                  disabled={saving || batchHeaderReadOnly}
                 />
                 cosmetics logo
               </label>
             ) : (
               <span />
             )}
-            <Button type="button" onClick={handleCreateBatch} disabled={saving || !canSaveBatch} className="shadow-[0_10px_24px_-18px_var(--primary)]">
+            <Button type="button" onClick={handleCreateBatch} disabled={saving || batchHeaderReadOnly || !canSaveBatch} className="shadow-[0_10px_24px_-18px_var(--primary)]">
+              {saving ? <Loader2 className="size-4 animate-spin" aria-hidden /> : null}
               {saving ? "Saving..." : "Save"}
             </Button>
           </div>
@@ -1843,6 +2147,19 @@ export function StickerBatchClient({
       <Card id="sticker-batch-items-section" className="overflow-hidden border-border/70 shadow-xs">
         <CardHeader className="space-y-1 border-b border-border/50 bg-[linear-gradient(180deg,color-mix(in_srgb,var(--background)_92%,white),color-mix(in_srgb,var(--secondary)_12%,transparent),color-mix(in_srgb,var(--primary)_8%,transparent))]">
           <CardTitle>Sticker Batch Items</CardTitle>
+          {priceUpdateDraft ? (
+            <p className="text-sm text-muted-foreground">
+              Select a supplier and add item rows for this task location, then Save. You can split the remaining quantity across supplier batches.
+              Only {priceUpdateDraft.sku} rows at {priceUpdateDraft.locationName} count toward {priceUpdateDraft.outletName};
+              those rows must keep the approved price {priceUpdateDraft.unitPrice.toFixed(2)}.
+              Linked quantity: {priceUpdateLinkedQuantity} of {priceUpdateDraft.quantity} remaining. Extra rows do not count.
+            </p>
+          ) : null}
+          {priceUpdateManaged ? (
+            <p className="text-sm text-muted-foreground">
+              Price-update batch: saved prices and quantities are fixed. Stores handles printing and sending.
+            </p>
+          ) : null}
           <p className="text-muted-foreground text-sm">
             Batch item details based on selected batch number and locations.
           </p>
@@ -1854,6 +2171,7 @@ export function StickerBatchClient({
               <Select
                 key={`batch-select-${itemsResetKey}`}
                 value={selectedBatchId || undefined}
+                disabled={Boolean(priceUpdateDraft) || checkingPrint}
                 onValueChange={handleSelectBatch}
               >
                 <SelectTrigger
@@ -1873,10 +2191,11 @@ export function StickerBatchClient({
               </Select>
             </div>
             <div className="w-[120px] min-w-[120px] space-y-2">
-              <label className="text-sm font-medium">Default Location (Optional)</label>
+              <label className="text-sm font-medium">{priceUpdateDraft ? "Task Location" : "Default Location (Optional)"}</label>
               <Select
                 key={`default-location-select-${itemsResetKey}`}
                 value={selectedLocationId || undefined}
+                disabled={batchItemsReadOnly || Boolean(priceUpdateDraft)}
                 onValueChange={(value) => handleLocationChange(value)}
               >
                 <SelectTrigger
@@ -1896,7 +2215,7 @@ export function StickerBatchClient({
                 </SelectContent>
               </Select>
             </div>
-            {chamiPriceActive ? (
+            {chamiPriceActive && !autoPricesDisabled ? (
               <div className="flex items-center gap-3 pb-2">
                 <span className="text-sm font-medium">Chami 005</span>
                 <label className="flex items-center gap-1.5 text-sm">
@@ -1922,6 +2241,7 @@ export function StickerBatchClient({
               <Input
                 type="number"
                 min={1}
+                disabled={batchItemsReadOnly}
                 value={rowsToAdd}
                 onChange={(e) => setRowsToAdd(e.target.value)}
                 className={`border-border/70 bg-background/90 ${getInlineChangeClass(rowsToAdd)}`}
@@ -1938,18 +2258,19 @@ export function StickerBatchClient({
                 onClick={() => void handleSaveBatchItems()}
                 disabled={
                   savingItems ||
+                  (Boolean(priceUpdateDraft) && (saving || !canSaveBatch)) ||
                   !canSaveFilledRows ||
                   !canAddRows ||
                   loadedDataUnchanged
                 }
                 className="shadow-[0_10px_24px_-18px_var(--primary)]"
               >
-                <Save className="size-4" />
-                {savingItems ? "Saving…" : "Save Items"}
+                {priceUpdateDraft && saving ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Save className="size-4" />}
+                {savingItems || (priceUpdateDraft && saving) ? "Saving..." : "Save Items"}
               </Button>
             </div>
             <div className="shrink-0">
-              <Button type="button" variant="outline" onClick={handleRemoveAllRows} className="border-border/70 bg-background/85 hover:bg-secondary/10">
+              <Button type="button" variant="outline" onClick={handleRemoveAllRows} disabled={batchItemsReadOnly} className="border-border/70 bg-background/85 hover:bg-secondary/10">
               Remove All
               </Button>
             </div>
@@ -1959,7 +2280,7 @@ export function StickerBatchClient({
                 variant="outline"
                 className="border-border/70 bg-background/85 hover:bg-secondary/10"
                 onClick={applySelectedLocationToAllRows}
-                disabled={!selectedLocationId || rows.length === 0}
+                disabled={batchItemsReadOnly || !selectedLocationId || rows.length === 0}
               >
                 Apply To All
               </Button>
@@ -1970,7 +2291,7 @@ export function StickerBatchClient({
                 variant="outline"
                 className="border-border/70 bg-background/85 hover:bg-secondary/10"
                 onClick={clearLoadedBatchItems}
-                disabled={!selectedBatchId && rows.length === 0}
+                disabled={Boolean(priceUpdateDraft) || checkingPrint || (!selectedBatchId && rows.length === 0)}
               >
                 Clear
               </Button>
@@ -2010,6 +2331,7 @@ export function StickerBatchClient({
                   >
                     <td className="w-[88px] p-3">
                       <Select
+                        disabled={batchItemsReadOnly || Boolean(priceUpdateDraft)}
                         value={row.locationId || undefined}
                         onValueChange={(value) =>
                           handleRowLocationChange(row.id, value)
@@ -2035,6 +2357,7 @@ export function StickerBatchClient({
                     <td className="min-w-[220px] p-3">
                       <div className="space-y-1">
                         <Input
+                          readOnly={batchItemsReadOnly}
                           value={row.itemCode}
                           list="item-code-options"
                           onChange={(e) =>
@@ -2044,7 +2367,15 @@ export function StickerBatchClient({
                           placeholder="Type code"
                           className={`border-border/70 bg-background/90 ${getInlineChangeClass(row.itemCode)}`}
                         />
-                        {row.itemName.trim() ? (
+                        {priceUpdateDraft ? (
+                          <Input
+                            aria-label="Item name"
+                            value={row.itemName}
+                            readOnly={batchItemsReadOnly}
+                            onChange={(event) => setRow(row.id, { itemName: event.target.value })}
+                            className="border-border/70 bg-background/90"
+                          />
+                        ) : row.itemName.trim() ? (
                           <p
                             className="text-muted-foreground text-xs leading-snug break-words"
                             title={row.itemName}
@@ -2055,13 +2386,20 @@ export function StickerBatchClient({
                       </div>
                     </td>
                     <td className="p-3">
-                      <Input value={row.unitPrice} readOnly className="border-border/70 bg-background/80" />
+                      <Input
+                        value={row.unitPrice}
+                        readOnly={!priceUpdateDraft || batchItemsReadOnly}
+                        onChange={(event) => setRow(row.id, { unitPrice: event.target.value })}
+                        inputMode="decimal"
+                        className="border-border/70 bg-background/80"
+                      />
                     </td>
                     <td className="p-3">
                       <Input
                         type="number"
                         min={0}
                         step="1"
+                        readOnly={batchItemsReadOnly}
                         value={row.quantity}
                         onChange={(e) =>
                           setRow(row.id, { quantity: e.target.value })
@@ -2072,6 +2410,7 @@ export function StickerBatchClient({
                     </td>
                     <td className="p-3">
                       <Input
+                        readOnly={batchItemsReadOnly}
                         value={row.manufactureDate}
                         onChange={(e) =>
                           handleDateChange(
@@ -2088,6 +2427,7 @@ export function StickerBatchClient({
                     </td>
                     <td className="p-3">
                       <Input
+                        readOnly={batchItemsReadOnly}
                         value={row.expireDate}
                         onChange={(e) =>
                           handleDateChange(
@@ -2110,6 +2450,7 @@ export function StickerBatchClient({
                         type="button"
                         variant="outline"
                         className="border-border/70 bg-background/85 hover:bg-secondary/10"
+                        disabled={batchItemsReadOnly}
                         onClick={() => handleRemoveRow(row.id)}
                       >
                         Remove
@@ -2139,7 +2480,7 @@ export function StickerBatchClient({
                 <VaultStickerPreviewCard
                   sku={activeRow.itemCode}
                   itemName={activeRow.itemName}
-                  supplierCode={suppliers.find((s) => s.id === supplierId)?.code ?? previewMeta.supplierCode}
+                  supplierCode={(priceUpdateManaged ? undefined : suppliers.find((s) => s.id === supplierId)?.code) ?? previewMeta.supplierCode}
                   locationRef={
                     activeRowLocation?.locationReference?.trim() ||
                     selectedLocation?.locationReference?.trim() ||
@@ -2159,7 +2500,7 @@ export function StickerBatchClient({
                     previewMeta.locationReference
                   }
                   supplierCode={
-                    suppliers.find((s) => s.id === supplierId)?.code ??
+                    (priceUpdateManaged ? undefined : suppliers.find((s) => s.id === supplierId)?.code) ??
                     previewMeta.supplierCode
                   }
                   companyName={previewMeta.companyName || companyName}
@@ -2191,11 +2532,12 @@ export function StickerBatchClient({
                 <Button
                   type="button"
                   onClick={() => void handlePrintStickers()}
-                  disabled={!canSaveFilledRows || savingItems}
+                  hidden={!showPrintControls}
+                disabled={!canPrintRows || savingItems || checkingPrint}
                   className="shadow-[0_10px_24px_-18px_var(--primary)]"
                 >
-                  <Printer className="size-4" />
-                  {savingItems ? "Saving…" : "Print Stickers"}
+                  {checkingPrint ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Printer className="size-4" />}
+                  {checkingPrint ? "Checking..." : savingItems ? "Saving..." : "Print Stickers"}
                 </Button>
               </div>
               <div className="sticker-preview-sheet flex flex-wrap gap-3">
@@ -2228,7 +2570,7 @@ export function StickerBatchClient({
                           sku={row.itemCode}
                           itemName={row.itemName}
                           supplierCode={
-                            suppliers.find((s) => s.id === supplierId)?.code ??
+                            (priceUpdateManaged ? undefined : suppliers.find((s) => s.id === supplierId)?.code) ??
                             previewMeta.supplierCode
                           }
                           locationRef={locationRef}
@@ -2242,7 +2584,7 @@ export function StickerBatchClient({
                           unitPrice={row.unitPrice}
                           locationReference={locationRef}
                           supplierCode={
-                            suppliers.find((s) => s.id === supplierId)?.code ??
+                            (priceUpdateManaged ? undefined : suppliers.find((s) => s.id === supplierId)?.code) ??
                             previewMeta.supplierCode
                           }
                           companyName={previewMeta.companyName || companyName}
@@ -2285,7 +2627,7 @@ export function StickerBatchClient({
             </div>
             <p className="text-sm text-muted-foreground">
               Open a batch in Sticker Batch Items or print from the batch workspace.
-              History is permanently deleted after 3 days.
+              {isVault ? "History is permanently deleted after 3 days." : "History is permanently deleted after 3 days, except batches linked to active price-update requests."}
             </p>
           </CardHeader>
           <CardContent className="space-y-3">
@@ -2326,7 +2668,7 @@ export function StickerBatchClient({
                       className="border-border/70 bg-background/85 hover:bg-secondary/10"
                       onClick={() => handleLoadBatchFromHistory(row.id)}
                     >
-                      Open & Print
+                      {canPrintManaged ? "Open & Print" : "Open Batch"}
                     </Button>
                   </div>
                 </div>

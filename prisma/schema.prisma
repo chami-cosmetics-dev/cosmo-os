@@ -1991,6 +1991,7 @@ model EmployeeProfileOutlet {
 }
 
 model StickerBatch {
+  priceUpdateDispatches PriceUpdateDispatch[]
   id                 String             @id @default(cuid())
   companyId          String
   supplierId         String
@@ -3786,6 +3787,7 @@ model GrnStorageFolder {
   parent             GrnStorageFolder?  @relation("GrnStorageTree", fields: [parentId], references: [id], onDelete: Restrict)
   children           GrnStorageFolder[] @relation("GrnStorageTree")
   files              GrnStorageFile[]
+  itemRemarks        GrnStorageItemRemark[]
 
   @@unique([sourceErp, erpInvoiceId])
   @@unique([sourceErp, erpStockReturnId])
@@ -3796,6 +3798,18 @@ model GrnStorageFolder {
   @@index([invoiceCreatedAt])
   @@index([scheduledDeleteAt, status])
   @@map("grn_storage_folders")
+}
+
+model GrnStorageItemRemark {
+  id          String @id @default(cuid())
+  folderId    String
+  itemKey     String
+  remark      String
+  updatedById String
+  updatedAt   DateTime @updatedAt
+  folder      GrnStorageFolder @relation(fields: [folderId], references: [id], onDelete: Cascade)
+
+  @@unique([folderId, itemKey])
 }
 
 model GrnStorageFile {
@@ -4903,4 +4917,111 @@ model DiscontinuedItemSetting {
   value     Json
   updatedBy String?
   updatedAt DateTime @updatedAt
+}
+
+
+model PriceUpdateRequest {
+  id String @id @default(cuid())
+  requestNumber Int @unique @default(autoincrement())
+  companyId String
+  title String
+  reason String
+  status String @default("DRAFT")
+  outletIds String[]
+  createdById String
+  createdByName String
+  revisionOfId String?
+  submittedAt DateTime?
+  completedAt DateTime?
+  emailStatus String @default("PENDING")
+  emailError String?
+  busyAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  items PriceUpdateItem[]
+  activities PriceUpdateActivity[]
+  locks PriceUpdateLock[]
+  @@index([companyId, status, createdAt])
+}
+model PriceUpdateItem {
+  id String @id @default(cuid())
+  requestId String
+  sku String
+  itemName String
+  supplierId String?
+  request PriceUpdateRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  prices PriceUpdatePrice[]
+  tasks PriceUpdateTask[]
+  @@unique([requestId, sku])
+}
+model PriceUpdatePrice {
+  id String @id @default(cuid())
+  itemId String
+  slot String
+  priceList String
+  oldRate Decimal? @db.Decimal(12, 2)
+  rate Decimal @db.Decimal(12, 2)
+  status String @default("PENDING")
+  error String?
+  verifiedAt DateTime?
+  item PriceUpdateItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  @@unique([itemId, slot, priceList])
+}
+model PriceUpdateTask {
+  id String @id @default(cuid())
+  itemId String
+  outletId String
+  outletName String
+  companyLocationId String
+  priceList String
+  stockAtSubmission Decimal @db.Decimal(14, 3)
+  currentStock Decimal? @db.Decimal(14, 3)
+  stockCheckedAt DateTime?
+  stockError String?
+  warehouses Json
+  requiredQuantity Int
+  completedQuantity Int?
+  status String @default("PENDING")
+  completedAt DateTime?
+  completedById String?
+  note String?
+  item PriceUpdateItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  dispatches PriceUpdateDispatch[]
+  @@unique([itemId, outletId])
+  @@index([outletId, status])
+}
+model PriceUpdateDispatch {
+  id String @id @default(cuid())
+  taskId String
+  batchId String? @unique
+  batchName String
+  quantity Int
+  unitPrice Decimal @db.Decimal(12, 2)
+  printedAt DateTime?
+  printedById String?
+  sentAt DateTime?
+  sentById String?
+  task PriceUpdateTask @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  batch StickerBatch? @relation(fields: [batchId], references: [id], onDelete: SetNull)
+}
+model PriceUpdateActivity {
+  id String @id @default(cuid())
+  requestId String
+  actorId String
+  actorName String
+  action String
+  detail String
+  createdAt DateTime @default(now())
+  request PriceUpdateRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  @@index([requestId, createdAt])
+}
+model PriceUpdateLock {
+  id String @id @default(cuid())
+  companyId String
+  sku String
+  slot String
+  priceList String
+  requestId String
+  request PriceUpdateRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  @@unique([companyId, sku, slot, priceList])
 }

@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { auth0 } from "@/lib/auth0";
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { isDatabaseUnavailableError } from "@/lib/dbObservability";
 import { DASHBOARD_DATE_TYPE_PERMISSIONS } from "@/lib/dashboard-date-type-permissions";
 import { createPerfLogger } from "@/lib/perf";
@@ -244,6 +245,30 @@ const DEFAULT_PERMISSIONS = [
     description:
       "Add/edit competitor product links and import competitor price spreadsheets",
   },
+  ...(!isVaultOsDeployment() ? [{
+    key: "price_updates.read",
+    description: "Price Updates: Admin Read - view all requests, outlets and stages without editing",
+  },
+  {
+    key: "price_updates.manage",
+    description: "Price Updates: Admin Manage - perform all Price Updates actions",
+  },
+  {
+    key: "price_updates.create",
+    description: "Price Updates: Updates Create - view, create, edit drafts and submit updates",
+  },
+  {
+    key: "price_updates.purchasing",
+    description: "Price Updates: Updates Purchasing - update and verify ERP prices",
+  },
+  {
+    key: "price_updates.stores",
+    description: "Price Updates: Updates Stores - print and dispatch sticker batches",
+  },
+  {
+    key: "price_updates.complete",
+    description: "Price Updates: Updates Merchants - create batches and complete assigned outlet tasks",
+  }] : []),
   {
     key: "purchasing.grn.read",
     description: "View Goods Received Note (GRN) purchasing page",

@@ -60,7 +60,7 @@ export async function POST(request: NextRequest, params: Params) {
     const body = trustShopSubmission.parse(await request.json());
     return await saveTrustShopReview({ companyId: user.companyId!, orderId: item.orderId, lineItemId: item.id, merchantUserId: user.id, config, productId,
       sku: item.productItem.sku, productTitle: item.productItem.productTitle, variantTitle: item.productItem.variantTitle,
-      orderReference: item.order.name ?? item.order.orderNumber, assignedMerchantUserId: item.order.assignedMerchantId, customerName: claimCustomerName(item.order) }, body);
+      orderReference: item.order.name ?? item.order.orderNumber, assignedMerchantUserId: item.order.assignedMerchantId, customerName: claimCustomerName(item.order) }, body, request.headers);
   } catch (error) { return trustShopFailure(error); }
 }
 

@@ -220,7 +220,7 @@ export async function fetchAbandonedOrdersPageData({
   const [rows, total] = await Promise.all([
     prisma.shopifyAbandonedCheckout.findMany({
       where,
-      orderBy: { abandonedAt: "desc" },
+      orderBy: [{ abandonedAt: "desc" }, { id: "desc" }],
       skip,
       take: limit,
       include: {

@@ -6,6 +6,7 @@ import { prisma } from "@/lib/prisma";
 import { listTrustShopReviews, postTrustShopReview, TrustShopRequestError } from "@/lib/trustshop";
 import { completeTrustShopOrderReview } from "@/lib/trustshop-order-completion";
 import { claimFirstNamesMatch } from "@/lib/trustshop-claim-names";
+import { trustShopClientIp } from "@/lib/trustshop-client-ip";
 
 export type TrustShopClaim = { reviewId: string | null; status: string; claimedBy: string | null };
 export const trustShopSubmission = z.discriminatedUnion("action", [
@@ -58,8 +59,10 @@ function optionalDate(value: string | null | undefined) {
   return Number.isNaN(date.getTime()) ? null : date;
 }
 
-export async function saveTrustShopReview(scope: ReviewScope, body: z.infer<typeof trustShopSubmission>) {
+export async function saveTrustShopReview(scope: ReviewScope, body: z.infer<typeof trustShopSubmission>, headers: Headers) {
   const { companyId, orderId, merchantUserId, config, productId } = scope;
+  // Resolve before reserving an item; claiming an existing review needs no IP or provider POST.
+  const clientIp = body.action === "review" ? trustShopClientIp(headers) : null;
   let reviewId: string | null = null;
   let snapshot = body.action === "review" ? {
     title: body.title, content: body.content, rating: body.star, name: body.name, email: body.email as string | null,
@@ -94,7 +97,7 @@ export async function saveTrustShopReview(scope: ReviewScope, body: z.infer<type
       const posted = await postTrustShopReview(config.token, {
         product_id: productId, name: body.name, email: body.email, content: body.content,
         title: body.title, star: body.star, customer_display_name: body.customer_display_name,
-      });
+      }, clientIp!);
       reviewId = posted.id;
       await prisma.$executeRaw`UPDATE "TrustShopReviewClaim" SET "reviewId"=${reviewId}, "status"='submitted',
         "reviewCreatedAt"=${optionalDate(posted.createdAt)}, "providerStatus"=${posted.providerStatus}, "buyerVerified"=${posted.buyerVerified}, "completedAt"=${new Date()} WHERE "id"=${id}`;

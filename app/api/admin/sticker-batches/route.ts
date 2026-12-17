@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { prisma } from "@/lib/prisma";
-import { requireAnyPermission, requirePermission } from "@/lib/rbac";
-import { getStickerBatchRetentionCutoff } from "@/lib/sticker-batch-retention";
+import { getUserOutlets } from "@/lib/outlet-utils";
+import { hasAnyPermission, requireAnyPermission, requirePermission } from "@/lib/rbac";
+import { getStickerBatchListWhere, getStickerBatchRetentionCutoff, STICKER_BATCH_READ_PERMISSIONS } from "@/lib/sticker-batch-retention";
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import {
   isManufactureDateAllowed,
   MANUFACTURE_DATE_TOO_OLD_MESSAGE,
@@ -82,7 +84,8 @@ async function getCompanyId(userId: string): Promise<string | null> {
 }
 
 export async function GET() {
-  const auth = await requireAnyPermission(["stickers.batch.read", "stickers.print.read"]);
+  const vault = isVaultOsDeployment();
+  const auth = await requireAnyPermission([...STICKER_BATCH_READ_PERMISSIONS, ...(!vault ? ["price_updates.read", "price_updates.manage", "price_updates.stores", "price_updates.complete"] : [])]);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -107,11 +110,15 @@ export async function GET() {
 
   try {
     const retentionCutoff = getStickerBatchRetentionCutoff();
+    const managedOnly = !hasAnyPermission(auth.context, STICKER_BATCH_READ_PERMISSIONS);
+    const managedOutletIds = vault || hasAnyPermission(auth.context, ["price_updates.read", "price_updates.manage", "price_updates.stores"])
+      ? undefined : hasAnyPermission(auth.context, ["price_updates.complete"])
+        ? (await getUserOutlets(auth.context!.user!.id, companyId)).map((outlet) => outlet.id) : [];
     const items = await (
       prisma as unknown as {
         stickerBatch: {
           findMany: (args: {
-            where: { companyId: string; createdAt: { gte: Date } };
+            where: ReturnType<typeof getStickerBatchListWhere>;
             orderBy: { createdAt: "desc" };
             select: {
               id: true;
@@ -123,7 +130,7 @@ export async function GET() {
         };
       }
     ).stickerBatch.findMany({
-      where: { companyId, createdAt: { gte: retentionCutoff } },
+      where: getStickerBatchListWhere(companyId, retentionCutoff, { vault, managedOnly, managedOutletIds }),
       orderBy: { createdAt: "desc" },
       select: {
         id: true,
