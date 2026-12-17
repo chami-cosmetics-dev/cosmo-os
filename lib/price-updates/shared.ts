@@ -25,6 +25,7 @@ export const actionSchema = z.object({
     batchName: z.string().trim().min(1).max(150).optional(),
     remark: z.string().trim().max(2000).optional(),
     printCosmeticsLogo: z.boolean().optional(),
+    printSignatureMark: z.boolean().optional(),
     allocatedQuantity: z.number().int().min(0).optional(),
     supplierId: cuidSchema.optional(),
     batchDate: priceUpdateBatchDateSchema.optional(),

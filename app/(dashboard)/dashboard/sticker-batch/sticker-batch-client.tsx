@@ -120,6 +120,7 @@ type BatchDetailsResponse = {
   companyName?: string;
   companyAddress?: string;
   printCosmeticsLogo?: boolean;
+  printSignatureMark?: boolean;
   priceUpdateManaged?: boolean;
   priceUpdateCanPrint?: boolean;
   items?: Array<{
@@ -311,6 +312,7 @@ export function StickerBatchClient({
   const [batchDate, setBatchDate] = useState(today);
   const [remark, setRemark] = useState(initialPriceUpdateDraft?.remark ?? "");
   const [printCosmeticsLogo, setPrintCosmeticsLogo] = useState(initialPriceUpdateDraft?.printCosmeticsLogo ?? true);
+  const [printSignatureMark, setPrintSignatureMark] = useState(false);
   const [batches, setBatches] = useState<BatchOption[]>(initialBatches);
   const [selectedBatchId, setSelectedBatchId] = useState(initialPriceUpdateDraft ? "" : initialSelectedBatchId.trim());
   const [loadedBatchAccess, setLoadedBatchAccess] = useState<{
@@ -861,6 +863,31 @@ export function StickerBatchClient({
     }
   }
 
+  async function handlePrintSignatureMarkChange(checked: boolean) {
+    if (priceUpdateDraft) {
+      if (!saving) setPrintSignatureMark(checked);
+      return;
+    }
+    if (batchItemsReadOnly || batchEditsBlockedRef.current) return;
+    setPrintSignatureMark(checked);
+    if (!selectedBatchId.trim()) return;
+    try {
+      const res = await fetch(`/api/admin/sticker-batches/${selectedBatchId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ printSignatureMark: checked }),
+      });
+      if (!res.ok) {
+        const data = (await res.json()) as { error?: string };
+        notify.error(data.error ?? "Failed to update signature mark setting");
+        setPrintSignatureMark(!checked);
+      }
+    } catch {
+      notify.error("Failed to update signature mark setting");
+      setPrintSignatureMark(!checked);
+    }
+  }
+
   async function handleCreatePriceUpdateBatch() {
     if (!priceUpdateDraft || priceUpdateSavePendingRef.current) return;
     const trimmedName = batchName.trim();
@@ -933,6 +960,7 @@ export function StickerBatchClient({
           items,
           remark,
           printCosmeticsLogo,
+          printSignatureMark,
           quantity: priceUpdateDraft.quantity,
           allocatedQuantity: priceUpdateDraft.allocatedQuantity,
           note: "",
@@ -1010,6 +1038,7 @@ export function StickerBatchClient({
         batchDate,
         remark,
         printCosmeticsLogo,
+        printSignatureMark,
         items: [],
       };
 
@@ -1610,6 +1639,13 @@ export function StickerBatchClient({
         break-inside:avoid!important;
         page-break-inside:avoid!important;
       }
+      .sticker-card.sticker-signature-mark{
+        border:2px solid #000!important;
+      }
+      .sticker-signature-sku{
+        border-bottom:1px dotted #000!important;
+        padding-bottom:1px!important;
+      }
       .no-print{display:none!important}
     </style></head><body>${printSheet.outerHTML}</body></html>`);
     printWin.document.close();
@@ -1649,6 +1685,7 @@ export function StickerBatchClient({
       nextRowIdRef.current = 1;
       setLoadedSnapshot(null);
       setPrintCosmeticsLogo(true);
+      setPrintSignatureMark(false);
       setPreviewMeta({
         supplierName: "",
         supplierCode: "",
@@ -1692,6 +1729,7 @@ export function StickerBatchClient({
         batchEditsBlockedRef.current = managed;
         setLoadedBatchAccess({ id: selectedBatchId, priceUpdateManaged: managed, priceUpdateCanPrint: data.priceUpdateCanPrint === true });
         setPrintCosmeticsLogo(data.printCosmeticsLogo !== false);
+        setPrintSignatureMark(data.printSignatureMark === true);
         const items = Array.isArray(data.items) ? data.items : [];
         const restoreDraft = restoreDraftBatchIdRef.current === selectedBatchId;
         restoreDraftBatchIdRef.current = null;
@@ -2122,17 +2160,30 @@ export function StickerBatchClient({
 
           <div className="flex flex-wrap items-center justify-between gap-3">
             {!isVault ? (
-              <label className="flex items-center gap-2 text-sm font-medium">
-                <input
-                  type="checkbox"
-                  checked={printCosmeticsLogo}
-                  onChange={(e) =>
-                    void handlePrintCosmeticsLogoChange(e.target.checked)
-                  }
-                  disabled={saving || batchHeaderReadOnly}
-                />
-                cosmetics logo
-              </label>
+              <div className="flex flex-wrap items-center gap-4">
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={printCosmeticsLogo}
+                    onChange={(e) =>
+                      void handlePrintCosmeticsLogoChange(e.target.checked)
+                    }
+                    disabled={saving || batchHeaderReadOnly}
+                  />
+                  cosmetics logo
+                </label>
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    checked={printSignatureMark}
+                    onChange={(e) =>
+                      void handlePrintSignatureMarkChange(e.target.checked)
+                    }
+                    disabled={saving || batchHeaderReadOnly}
+                  />
+                  signature (border + SKU line)
+                </label>
+              </div>
             ) : (
               <span />
             )}
@@ -2507,6 +2558,7 @@ export function StickerBatchClient({
                   locationAddress={previewMeta.locationAddress}
                   companyAddress={companyAddress || previewMeta.companyAddress}
                   showCompanyName={printCosmeticsLogo}
+                  showSignatureMark={printSignatureMark}
                   showNmrApproved={isNmrApprovedItemCode(
                     nmrApprovedItemCodeSet,
                     activeRow.itemCode,
@@ -2592,6 +2644,7 @@ export function StickerBatchClient({
                             companyAddress || previewMeta.companyAddress
                           }
                           showCompanyName={printCosmeticsLogo}
+                          showSignatureMark={printSignatureMark}
                           showNmrApproved={isNmrApprovedItemCode(
                             nmrApprovedItemCodeSet,
                             row.itemCode,

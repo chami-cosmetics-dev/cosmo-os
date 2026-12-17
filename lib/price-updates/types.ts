@@ -83,7 +83,7 @@ export type PriceUpdatePageData = {
 export type PriceUpdateBatchDraft = {
     requestId: string; taskId: string;
     supplierId: string; supplierName: string; supplierCode: string;
-    batchName: string; remark: string; printCosmeticsLogo: boolean;
+    batchName: string; remark: string; printCosmeticsLogo: boolean; printSignatureMark?: boolean;
     companyLocationId: string; locationName: string; outletName: string;
     sku: string; itemName: string; unitPrice: number; quantity: number;
     allocatedQuantity: number;

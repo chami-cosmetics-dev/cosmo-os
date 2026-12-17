@@ -1999,6 +1999,7 @@ model StickerBatch {
   batchDate          DateTime
   remark             String?
   printCosmeticsLogo Boolean            @default(true)
+  printSignatureMark Boolean            @default(false)
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
   company            Company            @relation(fields: [companyId], references: [id], onDelete: Cascade)
