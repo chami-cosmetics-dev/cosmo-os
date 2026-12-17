@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 
 import { ContactsPanel } from "@/components/organisms/contacts-panel";
+import { ErrorNumbersReportPanel } from "@/components/organisms/error-numbers-report";
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { PermissionDeniedCard } from "@/components/molecules/permission-denied-card";
 import { fetchContactsPageData } from "@/lib/page-data/contacts";
 import { hasPermission, requireAnyPermission } from "@/lib/rbac";
@@ -52,6 +54,7 @@ export default async function ContactsPage() {
           hasPermission(auth.context!, "contacts.manage")
         }
       />
+      {!isVaultOsDeployment() && <ErrorNumbersReportPanel />}
     </div>
   );
 }
