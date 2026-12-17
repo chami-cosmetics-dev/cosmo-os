@@ -158,6 +158,7 @@ export function AppSidebar({
     [
       "price_updates.read",
       "price_updates.manage",
+      "price_updates.create",
       "price_updates.purchasing",
       "price_updates.stores",
       "price_updates.complete",

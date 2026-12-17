@@ -25,7 +25,7 @@ function request(): PriceUpdateView {
 
 describe("Price Updates team views", () => {
   it.each([
-    ["manage", "admin", "Admin"], ["purchasing", "purchasing", "Purchasing"],
+    ["create", "admin", "Admin"], ["purchasing", "purchasing", "Purchasing"],
     ["stores", "stores", "Stores"], ["complete", "merchant", "Merchant"],
   ] as const)("shows only the %s permission's tab", (permission, view, label) => {
     expect(priceUpdateViewTabs({ ...noPermissions, [permission]: true })).toEqual([
@@ -34,6 +34,8 @@ describe("Price Updates team views", () => {
   });
 
   it("shows every authorized team in workflow order for staff with multiple permissions", () => {
+    expect(priceUpdateViewTabs({ ...noPermissions, read: true, stores: true }).map(tab => tab.view)).toEqual(["admin", "purchasing", "stores", "merchant"]);
+    expect(priceUpdateViewTabs({ ...noPermissions, manage: true }).map(tab => tab.view)).toEqual(["admin", "purchasing", "stores", "merchant"]);
     expect(priceUpdateViewTabs({ manage: true, purchasing: true, stores: true, complete: true }).map(tab => tab.view))
       .toEqual(["admin", "purchasing", "stores", "merchant"]);
     expect(priceUpdateViewTabs({ ...noPermissions, stores: true, complete: true }).map(tab => tab.view))

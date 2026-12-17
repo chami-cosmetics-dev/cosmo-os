@@ -5,7 +5,7 @@ import { priceUpdateError } from "@/lib/price-updates/http";
 export async function GET(request: Request) {
     try {
         const a = await priceUpdateAccess();
-        if (!a.permissions.manage)
+        if (!a.permissions.manage && !a.permissions.create)
             throw new Error("FORBIDDEN");
         const q = new URL(request.url).searchParams.get("q")?.trim().slice(0, 120) ?? "";
         if (!q)

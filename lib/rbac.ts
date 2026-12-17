@@ -247,23 +247,27 @@ const DEFAULT_PERMISSIONS = [
   },
   ...(!isVaultOsDeployment() ? [{
     key: "price_updates.read",
-    description: "View Purchasing Price Updates requests and status",
+    description: "Price Updates: Admin Read - view all requests, outlets and stages without editing",
   },
   {
     key: "price_updates.manage",
-    description: "Create and manage Purchasing Price Updates requests",
+    description: "Price Updates: Admin Manage - perform all Price Updates actions",
+  },
+  {
+    key: "price_updates.create",
+    description: "Price Updates: Updates Create - view, create, edit drafts and submit updates",
   },
   {
     key: "price_updates.purchasing",
-    description: "Manage the purchasing stage of Price Updates",
+    description: "Price Updates: Updates Purchasing - update and verify ERP prices",
   },
   {
     key: "price_updates.stores",
-    description: "Print and dispatch Price Updates sticker batches",
+    description: "Price Updates: Updates Stores - print and dispatch sticker batches",
   },
   {
     key: "price_updates.complete",
-    description: "Create sticker batches and complete assigned outlet Price Updates tasks",
+    description: "Price Updates: Updates Merchants - create batches and complete assigned outlet tasks",
   }] : []),
   {
     key: "purchasing.grn.read",

@@ -70,6 +70,8 @@ export type PriceUpdatePageData = {
         name: string;
     }[];
     permissions: {
+        read?: boolean;
+        create?: boolean;
         manage: boolean;
         purchasing: boolean;
         stores: boolean;

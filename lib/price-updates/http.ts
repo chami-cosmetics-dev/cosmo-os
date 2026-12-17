@@ -6,6 +6,10 @@ export function priceUpdateError(error: unknown, inlineFields = true) {
     if (error instanceof ZodError)
         return NextResponse.json(priceUpdateValidation(error, inlineFields), { status: 400 });
     const message = error instanceof Error ? error.message : "Price update failed";
+    if (message === "NOT_AUTHENTICATED")
+        return NextResponse.json({ error: "Your session has expired. Sign in again." }, { status: 401 });
+    if (message === "ACCESS_UNAVAILABLE")
+        return NextResponse.json({ error: "Unable to load your access permissions. Please retry." }, { status: 503 });
     if (message === "NOT_FOUND")
         return NextResponse.json({ error: "Not found" }, { status: 404 });
     if (message === "FORBIDDEN")

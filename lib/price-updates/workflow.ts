@@ -34,7 +34,7 @@ export async function getPriceUpdateBatchDraft(a: PriceUpdateAccess, requestId: 
     const item = request.items.find(i => i.tasks.some(t => t.id === taskId));
     const task = item?.tasks.find(t => t.id === taskId);
     if (!task || !item || taskComplete(task.status)) throw new Error("This outlet task is unavailable or already complete");
-    if (!isPriceUpdateAdmin(a.context) && !a.assignedOutletIds.includes(task.outletId)) throw new Error("FORBIDDEN");
+    if (!a.permissions.manage && !isPriceUpdateAdmin(a.context) && !a.assignedOutletIds.includes(task.outletId)) throw new Error("FORBIDDEN");
     if (!allPricesVerified(request.items)) throw new Error("Purchasing must verify all prices before preparing stickers");
     const allocatedQuantity = task.dispatches.reduce((sum, dispatch) => sum + dispatch.quantity, 0);
     const quantity = task.requiredQuantity - allocatedQuantity;
@@ -61,15 +61,6 @@ export async function verifyPriceUpdateBatchForPrint(companyId: string, batchId:
         throw new Error("Only active price updates can print stickers");
     if (!allPricesVerified(dispatch.task.item.request.items))
         throw new Error("Purchasing must verify all prices before printing");
-    const slots = await resolveTransferSlots(companyId);
-    await Promise.all(dispatch.task.item.prices.map(async (price) => {
-        const instance = slots[price.slot as "erp1" | "erp2"];
-        if (!instance)
-            throw new Error("ERP is not configured");
-        const [live, item] = await Promise.all([readItemPrices(instance.cfg, dispatch.task.item.sku, price.priceList), readPriceUpdateItem(instance.cfg, dispatch.task.item.sku)]);
-        if (!live || Number(live.price_list_rate) !== Number(price.rate) || (live.uom && live.uom !== item.stock_uom))
-            throw new Error("ERP price or unit changed. Ask purchasing to verify it before printing.");
-    }));
 }
 export async function loadPriceUpdates(a: PriceUpdateAccess) {
     const requests = await prisma.priceUpdateRequest.findMany({
@@ -80,11 +71,11 @@ export async function loadPriceUpdates(a: PriceUpdateAccess) {
 }
 export async function loadPriceUpdatePageData(a: PriceUpdateAccess) {
     const requests = await loadPriceUpdates(a);
-    return { requests, suppliers: [], outlets: a.outlets.map(o => ({ id: o.id, name: o.name })), permissions: a.permissions, assignedOutletIds: a.assignedOutletIds, adminMerchantView: isPriceUpdateAdmin(a.context) };
+    return { requests, suppliers: [], outlets: a.outlets.map(o => ({ id: o.id, name: o.name })), permissions: a.permissions, assignedOutletIds: a.assignedOutletIds, adminMerchantView: a.permissions.manage || isPriceUpdateAdmin(a.context) };
 }
 export async function savePriceUpdate(a: PriceUpdateAccess, input: PriceUpdateDraft, id?: string) {
     if (isVaultOsDeployment()) throw new Error("NOT_FOUND");
-    if (!a.permissions.manage)
+    if (!a.permissions.manage && !a.permissions.create)
         throw new Error("FORBIDDEN");
     // Validate tenant ownership without issuing ERP writes.
     const outlets = await prisma.outlet.count({ where: { companyId: a.companyId, id: { in: input.outletIds } } });
@@ -106,8 +97,12 @@ export async function savePriceUpdate(a: PriceUpdateAccess, input: PriceUpdateDr
 }
 export async function actOnPriceUpdate(a: PriceUpdateAccess, id: string, input: PriceUpdateAction) {
     if (isVaultOsDeployment()) throw new Error("NOT_FOUND");
-    const manage = ["submit", "email", "cancel", "revise"].includes(input.action);
+    const manage = ["cancel", "revise"].includes(input.action);
     if (manage && !a.permissions.manage)
+        throw new Error("FORBIDDEN");
+    if (["submit", "email"].includes(input.action) && !a.permissions.manage && !a.permissions.create)
+        throw new Error("FORBIDDEN");
+    if (input.action === "refresh_stock" && !a.permissions.stores && !a.permissions.complete)
         throw new Error("FORBIDDEN");
     if (input.action === "prices" && !a.permissions.purchasing)
         throw new Error("FORBIDDEN");
@@ -140,15 +135,17 @@ export async function actOnPriceUpdate(a: PriceUpdateAccess, id: string, input: 
         const dispatch = r.items.flatMap(i => i.tasks.flatMap(t => t.dispatches.map(d => ({ ...d, task: t })))).find(d => d.id === input.dispatchId);
         if (!a.fullAccess && (!task || !a.outlets.some(o => o.id === task.outletId)))
             throw new Error("FORBIDDEN");
-        if (["prepare", "batch", "complete", "no_stock"].includes(input.action) && (!task || (!isPriceUpdateAdmin(a.context) && !a.assignedOutletIds.includes(task.outletId))))
+        if (input.action === "refresh_stock" && !a.permissions.manage && !a.permissions.stores && (!task || !a.assignedOutletIds.includes(task.outletId)))
+            throw new Error("FORBIDDEN");
+        if (["prepare", "batch", "complete", "no_stock"].includes(input.action) && (!task || (!a.permissions.manage && !isPriceUpdateAdmin(a.context) && !a.assignedOutletIds.includes(task.outletId))))
             throw new Error("FORBIDDEN");
         if (["submit"].includes(input.action) && r.status !== "DRAFT")
             throw new Error("Request has already been submitted");
         if (!["submit", "cancel", "revise"].includes(input.action) && r.status !== "ACTIVE")
             throw new Error("Request is not active");
-        // Previously verified prices can be changed by someone in ERP. Recheck the
-        // relevant SKU before producing or dispatching physical labels.
-        if (["batch", "printed", "sent", "complete", "no_stock"].includes(input.action)) {
+        // Batch creation and dispatch use Purchasing's saved verification.
+        // Retain the existing live verification only for no-stock completion.
+        if (input.action === "no_stock") {
             const item = task?.item ?? r.items.find(i => i.tasks.some(t => t.id === dispatch?.task.id));
             if (!item)
                 throw new Error("Select an outlet task or batch");
@@ -161,7 +158,7 @@ export async function actOnPriceUpdate(a: PriceUpdateAccess, id: string, input: 
                 if (!live || Number(live.price_list_rate) !== Number(price.rate) || (live.uom && live.uom !== identity.stock_uom)) {
                     await prisma.priceUpdatePrice.update({ where: { id: price.id }, data: { status: "FAILED", verifiedAt: null, error: "ERP price changed after verification. Purchasing must verify it again." } });
                     await prisma.$transaction(tx => audit(tx, a, id, "PRICE_CHANGED", `${item.sku} / ${price.slot} / ${price.priceList}: sticker action blocked`));
-                    throw new Error("ERP price changed. Ask purchasing to verify prices before printing or sending stickers.");
+                    throw new Error("ERP price changed. Ask purchasing to verify prices again.");
                 }
             }
         }
@@ -298,6 +295,27 @@ export async function actOnPriceUpdate(a: PriceUpdateAccess, id: string, input: 
             });
         }
         else if (input.action === "printed" || input.action === "sent") {
+            if (input.dispatchIds) {
+                if (!task || !allPricesVerified(r.items))
+                    throw new Error("Select an outlet task with verified prices");
+                const ids = [...new Set(input.dispatchIds)];
+                const selected = task.dispatches.filter(d => ids.includes(d.id));
+                if (selected.length !== ids.length)
+                    throw new Error("Every selected batch must belong to this outlet task");
+                if (input.action === "sent" && selected.some(d => !d.printedAt))
+                    throw new Error("Mark all selected batches printed before sending");
+                const pending = selected.filter(d => input.action === "printed" ? !d.printedAt && !d.sentAt : !d.sentAt);
+                if (!pending.length) return;
+                const now = new Date();
+                await prisma.$transaction(async (tx) => {
+                    await tx.priceUpdateDispatch.updateMany({
+                        where: { taskId: task.id, id: { in: pending.map(d => d.id) } },
+                        data: input.action === "printed" ? { printedAt: now, printedById: a.userId } : { sentAt: now, sentById: a.userId },
+                    });
+                    await audit(tx, a, id, input.action.toUpperCase(), `${task.outletName}: ${pending.map(d => `${d.batchName} (${d.quantity})`).join(", ")}`);
+                });
+                return;
+            }
             if (!dispatch || !allPricesVerified(r.items))
                 throw new Error("Batch is unavailable or pricing is incomplete");
             if (input.action === "sent" && !dispatch.printedAt)
@@ -309,16 +327,18 @@ export async function actOnPriceUpdate(a: PriceUpdateAccess, id: string, input: 
         else if (input.action === "complete" || input.action === "no_stock") {
             if (!task || taskComplete(task.status) || !allPricesVerified(r.items))
                 throw new Error("Task already completed or purchasing still pending");
-            if (!isPriceUpdateAdmin(a.context) && !a.assignedOutletIds.includes(task.outletId))
+            if (!a.permissions.manage && !isPriceUpdateAdmin(a.context) && !a.assignedOutletIds.includes(task.outletId))
                 throw new Error("FORBIDDEN");
             const sent = task.dispatches.filter(d => d.sentAt).reduce((sum, d) => sum + d.quantity, 0);
-            const liveStock = await readTaskStock(a.companyId, task.item.sku, task.warehouses as StockWarehouse[]);
-            task.currentStock = new Prisma.Decimal(liveStock);
-            await prisma.priceUpdateTask.update({ where: { id: task.id }, data: { currentStock: liveStock, stockCheckedAt: new Date(), stockError: null } });
+            if (input.action === "no_stock") {
+                const liveStock = await readTaskStock(a.companyId, task.item.sku, task.warehouses as StockWarehouse[]);
+                task.currentStock = new Prisma.Decimal(liveStock);
+                await prisma.priceUpdateTask.update({ where: { id: task.id }, data: { currentStock: liveStock, stockCheckedAt: new Date(), stockError: null } });
+            }
             if (input.action === "no_stock" && (Number(task.currentStock) > 0 || !input.note))
                 throw new Error("No stock requires zero current stock and an explanation");
-            if (input.action === "complete" && (input.quantity === undefined || input.quantity > sent || input.quantity < Math.max(0, Number(task.currentStock))))
-                throw new Error("Confirm the stock updated; it must cover current stock and cannot exceed stickers sent");
+            if (input.action === "complete" && (input.quantity === undefined || input.quantity > sent))
+                throw new Error("Enter the quantity updated; it cannot exceed stickers sent");
             if (input.action === "complete" && input.quantity !== task.requiredQuantity && !input.note)
                 throw new Error("Explain the quantity difference");
             await prisma.$transaction(async (tx) => { await tx.priceUpdateTask.update({ where: { id: task.id }, data: { status: input.action === "no_stock" ? "NO_STOCK" : "COMPLETED", completedAt: new Date(), completedById: a.userId, completedQuantity: input.action === "no_stock" ? 0 : input.quantity, note: input.note } }); await audit(tx, a, id, input.action.toUpperCase(), `${task.outletName} / ${task.item.sku}: ${input.quantity ?? 0}. ${input.note}`); });

@@ -11,7 +11,7 @@ const TEAM_TABS = [
 export function priceUpdateViewTabs(permissions: PriceUpdatePageData["permissions"]): Array<{
   view: PriceUpdateTeamView; label: string; description: string;
 }> {
-  const tabs = TEAM_TABS.filter((tab) => permissions[tab.permission]);
+  const tabs = TEAM_TABS.filter((tab) => permissions.read || permissions.manage || permissions[tab.permission] || (tab.view === "admin" && permissions.create));
   return tabs.length ? tabs : [{ view: "overview", label: "Overview", description: "View request progress" }];
 }
 

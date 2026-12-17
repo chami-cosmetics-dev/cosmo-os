@@ -7,7 +7,7 @@ export const maxDuration = 300;
 export async function POST(request: Request) {
     try {
         const a = await priceUpdateAccess();
-        if (!a.permissions.manage)
+        if (!a.permissions.manage && !a.permissions.create)
             throw new Error("FORBIDDEN");
         return NextResponse.json({ items: await previewPriceUpdate(a.companyId, draftSchema.parse(await request.json())) });
     }

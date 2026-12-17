@@ -4,7 +4,7 @@ import type { PriceUpdateAccess } from "./access";
 const mocks = vi.hoisted(() => ({
   request: { findFirst: vi.fn(), updateMany: vi.fn(), findUniqueOrThrow: vi.fn(), findMany: vi.fn(), update: vi.fn(), create: vi.fn() },
   supplier: { findFirst: vi.fn() }, location: { findFirst: vi.fn(), findMany: vi.fn() },
-  price: { update: vi.fn() }, task: { update: vi.fn(), create: vi.fn() }, dispatch: { create: vi.fn(), update: vi.fn(), findFirst: vi.fn() },
+  price: { update: vi.fn() }, task: { update: vi.fn(), create: vi.fn() }, dispatch: { create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn() },
   activity: { create: vi.fn() }, lock: { create: vi.fn(), deleteMany: vi.fn() }, batch: { create: vi.fn() },
   upsert: vi.fn(), readPrice: vi.fn(), readItem: vi.fn(), readStock: vi.fn(), preview: vi.fn(), send: vi.fn(), slots: vi.fn(),
 }));
@@ -41,6 +41,96 @@ beforeEach(() => {
   mocks.batch.create.mockResolvedValue({ id: "batch2", batchName: "PU-2" });
 });
 describe("price update workflow boundaries", () => {
+  it("Updates Create can reach submission without Admin Manage", async () => {
+    const a = actor();
+    a.permissions = { read: false, create: true, manage: false, purchasing: false, stores: false, complete: false };
+    const r = fixture(); r.status = "DRAFT";
+    mocks.request.findUniqueOrThrow.mockResolvedValue(r);
+    mocks.preview.mockResolvedValue([{ prices: [{ error: "Preview validation" }], tasks: [] }]);
+    await expect(actOnPriceUpdate(a, "request", { action: "submit", note: "" })).rejects.toThrow("Preview validation");
+    expect(mocks.preview).toHaveBeenCalled();
+  });
+  it.each(["prices", "printed", "complete", "cancel"] as const)("Updates Create cannot perform %s", async action => {
+    const a = actor();
+    a.permissions = { read: false, create: true, manage: false, purchasing: false, stores: false, complete: false };
+    await expect(actOnPriceUpdate(a, "request", { action, taskId: "task", note: "test" })).rejects.toThrow("FORBIDDEN");
+    expect(mocks.request.updateMany).not.toHaveBeenCalled();
+  });
+  it.each(["submit", "prices", "printed", "sent", "prepare", "batch", "complete", "no_stock", "refresh_stock", "cancel", "revise", "email"] as const)("Admin Read cannot perform %s", async action => {
+    const a = actor();
+    a.permissions = { read: true, create: false, manage: false, purchasing: false, stores: false, complete: false };
+    await expect(actOnPriceUpdate(a, "request", { action, taskId: "task", note: "test" })).rejects.toThrow("FORBIDDEN");
+    expect(mocks.request.updateMany).not.toHaveBeenCalled();
+  });
+  it("Admin Manage can complete an unassigned outlet without an admin role", async () => {
+    const a = actor(); a.assignedOutletIds = []; a.context.roleNames = [];
+    await actOnPriceUpdate(a, "request", { action: "complete", taskId: "task", quantity: 5, note: "" });
+    expect(mocks.task.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "COMPLETED" }) }));
+  });
+  it("Admin Read plus Merchants does not allow refreshing another outlet", async () => {
+    const a = actor(); a.assignedOutletIds = [];
+    a.permissions = { read: true, create: false, manage: false, purchasing: false, stores: false, complete: true };
+    await expect(actOnPriceUpdate(a, "request", { action: "refresh_stock", taskId: "task", note: "" })).rejects.toThrow("FORBIDDEN");
+    expect(mocks.readStock).not.toHaveBeenCalled();
+  });
+  it.each(["printed", "sent"] as const)("marks outlet batches %s in one write without ERP", async action => {
+    const r = fixture();
+    const first = r.items[0].tasks[0].dispatches[0];
+    first.sentAt = null; first.printedAt = action === "printed" ? null : new Date();
+    r.items[0].tasks[0].dispatches.push({ ...first, id: "second", batchName: "Second" });
+    mocks.request.findUniqueOrThrow.mockResolvedValue(r);
+    mocks.slots.mockRejectedValue(new Error("ERP unavailable"));
+    await actOnPriceUpdate(actor(), "request", { action, taskId: "task", dispatchIds: ["dispatch", "second"], note: "" });
+    expect(mocks.dispatch.updateMany).toHaveBeenCalledTimes(1);
+    expect(mocks.dispatch.updateMany).toHaveBeenCalledWith({ where: { taskId: "task", id: { in: ["dispatch", "second"] } }, data: action === "printed" ? { printedAt: expect.any(Date), printedById: "user" } : { sentAt: expect.any(Date), sentById: "user" } });
+    expect(mocks.slots).not.toHaveBeenCalled();
+  });
+  it("rejects batches outside the selected outlet task without partial updates", async () => {
+    await expect(actOnPriceUpdate(actor(), "request", { action: "sent", taskId: "task", dispatchIds: ["dispatch", "foreign"], note: "" })).rejects.toThrow("belong to this outlet task");
+    expect(mocks.dispatch.updateMany).not.toHaveBeenCalled();
+  });
+  it("rejects bulk sending when any selected batch is unprinted", async () => {
+    const r = fixture(); r.items[0].tasks[0].dispatches[0].printedAt = null;
+    mocks.request.findUniqueOrThrow.mockResolvedValue(r);
+    await expect(actOnPriceUpdate(actor(), "request", { action: "sent", taskId: "task", dispatchIds: ["dispatch"], note: "" })).rejects.toThrow("printed before sending");
+    expect(mocks.dispatch.updateMany).not.toHaveBeenCalled();
+  });
+  it("requires Stores permission for bulk dispatch", async () => {
+    const a = actor(); a.permissions.stores = false;
+    await expect(actOnPriceUpdate(a, "request", { action: "sent", taskId: "task", dispatchIds: ["dispatch"], note: "" })).rejects.toThrow("FORBIDDEN");
+    expect(mocks.dispatch.updateMany).not.toHaveBeenCalled();
+  });
+  it("does not overwrite timestamps for already sent batches", async () => {
+    await actOnPriceUpdate(actor(), "request", { action: "sent", taskId: "task", dispatchIds: ["dispatch"], note: "" });
+    expect(mocks.dispatch.updateMany).not.toHaveBeenCalled();
+  });
+  it("marks a batch printed using saved verification without ERP calls", async () => {
+    const r = fixture(); r.items[0].tasks[0].dispatches[0].printedAt = null;
+    mocks.request.findUniqueOrThrow.mockResolvedValue(r);
+    mocks.slots.mockRejectedValue(new Error("ERP unavailable"));
+    await actOnPriceUpdate(actor(), "request", { action: "printed", dispatchId: "dispatch", note: "" });
+    expect(mocks.dispatch.update).toHaveBeenCalledWith(expect.objectContaining({ data: { printedAt: expect.any(Date), printedById: "user" } }));
+    expect(mocks.slots).not.toHaveBeenCalled();
+    expect(mocks.readItem).not.toHaveBeenCalled();
+    expect(mocks.readPrice).not.toHaveBeenCalled();
+  });
+  it("allows Stores-only staff to mark a printed batch sent without an outlet assignment", async () => {
+    const a = actor();
+    a.permissions = { read: false, create: false, manage: false, purchasing: false, stores: true, complete: false };
+    a.assignedOutletIds = [];
+    const request = fixture();
+    request.items[0].tasks[0].dispatches[0].sentAt = null;
+    mocks.request.findUniqueOrThrow.mockResolvedValue(request);
+    await actOnPriceUpdate(a, "request", { action: "sent", dispatchId: "dispatch", note: "" });
+    expect(mocks.dispatch.update).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: "dispatch" }, data: { sentAt: expect.any(Date), sentById: a.userId },
+    }));
+  });
+  it("rejects marking a batch sent without Stores permission", async () => {
+    const a = actor(); a.permissions.stores = false;
+    await expect(actOnPriceUpdate(a, "request", { action: "sent", dispatchId: "dispatch", note: "" })).rejects.toThrow("FORBIDDEN");
+    expect(mocks.dispatch.update).not.toHaveBeenCalled();
+  });
   it("denies purchasing writes before acquiring a lock for read-only users", async () => {
     const a = actor(); a.permissions.purchasing = false;
     await expect(actOnPriceUpdate(a, "request", { action: "prices", priceId: "price", note: "" })).rejects.toThrow("FORBIDDEN");
@@ -86,14 +176,22 @@ describe("price update workflow boundaries", () => {
     expect(mocks.readPrice).not.toHaveBeenCalled();
   });
   it("does not allow full-access staff to complete another outlet's task", async () => {
-    const a = actor(); a.assignedOutletIds = [];
+    const a = actor(); a.permissions.manage = false; a.assignedOutletIds = [];
     await expect(actOnPriceUpdate(a, "request", { action: "complete", taskId: "task", quantity: 5, note: "" })).rejects.toThrow("FORBIDDEN");
     expect(mocks.task.update).not.toHaveBeenCalled();
   });
-  it("rechecks stock and blocks completion when stock has increased beyond stickers sent", async () => {
-    mocks.readStock.mockResolvedValue(8);
-    await expect(actOnPriceUpdate(actor(), "request", { action: "complete", taskId: "task", quantity: 5, note: "" })).rejects.toThrow("cover current stock");
-    expect(mocks.task.update.mock.calls.some(([arg]) => arg.data.status === "COMPLETED")).toBe(false);
+  it("accepts manual completion without any ERP lookup even when ERP is unavailable", async () => {
+    mocks.readStock.mockRejectedValue(new Error("Unable to find item TEST-123 (404)"));
+    mocks.readItem.mockRejectedValue(new Error("ERP unavailable"));
+    mocks.readPrice.mockRejectedValue(new Error("ERP unavailable"));
+    const request = fixture();
+    request.items[0].tasks[0].currentStock = new Prisma.Decimal(9);
+    mocks.request.findUniqueOrThrow.mockResolvedValue(request);
+    await actOnPriceUpdate(actor(), "request", { action: "complete", taskId: "task", quantity: 5, note: "" });
+    expect(mocks.task.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "COMPLETED", completedQuantity: 5 }) }));
+    expect(mocks.readStock).not.toHaveBeenCalled();
+    expect(mocks.readItem).not.toHaveBeenCalled();
+    expect(mocks.readPrice).not.toHaveBeenCalled();
   });
   it("does not convert an unavailable stock lookup into no stock", async () => {
     mocks.readStock.mockRejectedValue(new Error("Stock unavailable"));
@@ -105,11 +203,17 @@ describe("price update workflow boundaries", () => {
     await actOnPriceUpdate(actor(), "request", { action: "no_stock", taskId: "task", note: "All units sold" });
     expect(mocks.task.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "NO_STOCK", completedQuantity: 0 }) }));
   });
-  it("blocks dispatch when the ERP price changed after verification", async () => {
-    mocks.readPrice.mockResolvedValue({ price_list_rate: 120 });
-    await expect(actOnPriceUpdate(actor(), "request", { action: "sent", dispatchId: "dispatch", note: "" })).rejects.toThrow("ERP price changed");
-    expect(mocks.dispatch.update).not.toHaveBeenCalled();
-    expect(mocks.price.update.mock.calls[0][0].data.status).toBe("FAILED");
+  it("marks a printed batch sent without any ERP calls", async () => {
+    const r = fixture(); r.items[0].tasks[0].dispatches[0].sentAt = null;
+    mocks.request.findUniqueOrThrow.mockResolvedValue(r);
+    mocks.slots.mockRejectedValue(new Error("ERP unavailable"));
+    await actOnPriceUpdate(actor(), "request", { action: "sent", dispatchId: "dispatch", note: "" });
+    expect(mocks.dispatch.update).toHaveBeenCalledWith(expect.objectContaining({ data: { sentAt: expect.any(Date), sentById: "user" } }));
+    expect(mocks.slots).not.toHaveBeenCalled();
+    expect(mocks.readItem).not.toHaveBeenCalled();
+    expect(mocks.readPrice).not.toHaveBeenCalled();
+    expect(mocks.readStock).not.toHaveBeenCalled();
+    expect(mocks.price.update).not.toHaveBeenCalled();
   });
   it("blocks sending an unprinted batch", async () => {
     const r = fixture(); r.items[0].tasks[0].dispatches[0].printedAt = null as unknown as Date;
@@ -212,11 +316,19 @@ describe("actual print verification", () => {
     await expect(verifyPriceUpdateBatchForPrint("company-a", "batch")).rejects.toThrow("Only active");
     expect(mocks.readPrice).not.toHaveBeenCalled();
   });
-  it("rejects a stale ERP price even if stored verification says UPDATED", async () => {
+  it("prints using saved Purchasing verification without contacting ERP", async () => {
     mocks.dispatch.findFirst.mockResolvedValue(dispatch());
-    mocks.readPrice.mockResolvedValue({ price_list_rate: 90 });
-    await expect(verifyPriceUpdateBatchForPrint("company-a", "batch")).rejects.toThrow("price or unit changed");
+    mocks.slots.mockRejectedValue(new Error("ERP unavailable"));
+    await verifyPriceUpdateBatchForPrint("company-a", "batch");
+    expect(mocks.slots).not.toHaveBeenCalled();
+    expect(mocks.readItem).not.toHaveBeenCalled();
+    expect(mocks.readPrice).not.toHaveBeenCalled();
     expect(mocks.upsert).not.toHaveBeenCalled();
+  });
+  it("still blocks printing when Purchasing has not verified all prices", async () => {
+    const d = dispatch(); d.task.item.request.items[0].prices[0].status = "PENDING";
+    mocks.dispatch.findFirst.mockResolvedValue(d);
+    await expect(verifyPriceUpdateBatchForPrint("company-a", "batch")).rejects.toThrow("Purchasing must verify");
   });
   it("scopes the batch to its owning company and verifies without writing", async () => {
     mocks.dispatch.findFirst.mockResolvedValue(dispatch());
@@ -228,6 +340,15 @@ describe("actual print verification", () => {
 
 
 describe("sticker batch form handoff", () => {
+  it("creates a verified batch without contacting ERP", async () => {
+    mocks.slots.mockRejectedValue(new Error("ERP unavailable"));
+    await actOnPriceUpdate(actor(), "request", { action: "batch", taskId: "task", supplierId: "supplier", items: [batchRow()], batchName: "Verified batch", quantity: 3, allocatedQuantity: 5, note: "" });
+    expect(mocks.batch.create).toHaveBeenCalledTimes(1);
+    expect(mocks.slots).not.toHaveBeenCalled();
+    expect(mocks.readItem).not.toHaveBeenCalled();
+    expect(mocks.readPrice).not.toHaveBeenCalled();
+    expect(mocks.readStock).not.toHaveBeenCalled();
+  });
   beforeEach(() => {
     const request = fixture(); request.items[0].tasks[0].requiredQuantity = 8;
     mocks.request.findFirst.mockResolvedValue(request);
@@ -302,7 +423,7 @@ describe("sticker batch form handoff", () => {
 describe("merchant batch ownership and supplier splits", () => {
   const merchant = () => {
     const a = actor(); a.fullAccess = false;
-    a.permissions = { manage: false, purchasing: false, stores: false, complete: true };
+    a.permissions = { read: false, create: false, manage: false, purchasing: false, stores: false, complete: true };
     return a;
   };
   it("allocates required five as supplier A three then supplier B two, blocking a third", async () => {
@@ -330,13 +451,13 @@ describe("merchant batch ownership and supplier splits", () => {
     expect(mocks.request.updateMany).not.toHaveBeenCalled();
   });
   it.each(["batch", "prepare"] as const)("rejects mixed full-access staff's unassigned %s", async action => {
-    const a = actor(); a.assignedOutletIds = [];
+    const a = actor(); a.permissions.manage = false; a.assignedOutletIds = [];
     await expect(actOnPriceUpdate(a, "request", { action, taskId: "task", note: "adjust", quantity: 8 })).rejects.toThrow("FORBIDDEN");
     expect(mocks.batch.create).not.toHaveBeenCalled(); expect(mocks.task.update).not.toHaveBeenCalled();
   });
   it("checks assigned outlets for batch draft access even with fullAccess", async () => {
     mocks.request.findFirst.mockResolvedValue(fixture());
-    const a = actor(); a.assignedOutletIds = [];
+    const a = actor(); a.permissions.manage = false; a.assignedOutletIds = [];
     await expect(getPriceUpdateBatchDraft(a, "request", "task")).rejects.toThrow("FORBIDDEN");
   });
   it("allows assigned merchants to adjust required quantity", async () => {
@@ -373,10 +494,11 @@ describe("administrator outlet actions", () => {
     await actOnPriceUpdate(a, "request", { action: "complete", taskId: "task", quantity: 5, note: "" });
     expect(mocks.task.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: "COMPLETED", completedById: "user" }) }));
   });
-  it("still blocks admin completion when stock exceeds sent stickers", async () => {
+  it("still blocks admin completion quantities exceeding sent stickers", async () => {
     const a = actor(); a.context.roleNames = ["admin"]; a.assignedOutletIds = [];
     mocks.readStock.mockResolvedValue(9);
-    await expect(actOnPriceUpdate(a, "request", { action: "complete", taskId: "task", quantity: 5, note: "" })).rejects.toThrow("cover current stock");
+    await expect(actOnPriceUpdate(a, "request", { action: "complete", taskId: "task", quantity: 6, note: "" })).rejects.toThrow("cannot exceed stickers sent");
+    expect(mocks.readStock).not.toHaveBeenCalled();
   });
 });
 

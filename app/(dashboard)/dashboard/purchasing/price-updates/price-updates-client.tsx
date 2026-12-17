@@ -148,8 +148,8 @@ export function PriceUpdatesClient({ initialData }: {
     }
     const tabs = priceUpdateViewTabs(data?.permissions ?? { manage: false, purchasing: false, stores: false, complete: false });
     const activeView = tabs.find(tab => tab.view === view)?.view ?? tabs[0].view;
-    const viewRequests = priceUpdateRequestsForView(data?.requests ?? [], activeView, data?.assignedOutletIds ?? [], data?.adminMerchantView ?? false);
-    const viewOutlets = data?.outlets.filter(o => activeView !== "merchant" || data.adminMerchantView || data.assignedOutletIds.includes(o.id)) ?? [];
+    const viewRequests = priceUpdateRequestsForView(data?.requests ?? [], activeView, data?.assignedOutletIds ?? [], Boolean(data?.permissions.read || data?.adminMerchantView));
+    const viewOutlets = data?.outlets.filter(o => activeView !== "merchant" || data.permissions.read || data.adminMerchantView || data.assignedOutletIds.includes(o.id)) ?? [];
     const current = viewRequests.find(r => r.id === selected);
     const visible = viewRequests.filter(r => (status === "ALL" || status === "OPEN" ? status === "ALL" || ["DRAFT", "ACTIVE"].includes(r.status) : r.status === status) &&
         (!from || r.createdAt.slice(0, 10) >= from) && (!to || r.createdAt.slice(0, 10) <= to) &&
@@ -160,7 +160,7 @@ export function PriceUpdatesClient({ initialData }: {
     return <div className="space-y-5">
     <div className="flex flex-wrap items-center justify-between gap-3"><div><h1 className="text-2xl font-semibold">Price Updates</h1><p className="text-sm text-muted-foreground">ERP prices, store sticker batches and outlet completion in one request.</p></div><div className="flex gap-2">
       <Button variant="outline" disabled={!!busy} onClick={() => void run("Refreshing", async () => { await load(); })}><RefreshCw /> Refresh</Button>
-      {activeView === "admin" && data.permissions.manage && <Button disabled={!!busy} onClick={() => { setCatalog(null); setFieldErrors({}); setError(""); setDraftId(undefined); setDraft({ title: "", reason: "", outletIds: data.outlets.map(o => o.id), items: [newItem()] }); setPreview(null); }}><Plus /> New price update</Button>}
+      {activeView === "admin" && (data.permissions.manage || data.permissions.create) && <Button disabled={!!busy} onClick={() => { setCatalog(null); setFieldErrors({}); setError(""); setDraftId(undefined); setDraft({ title: "", reason: "", outletIds: data.outlets.map(o => o.id), items: [newItem()] }); setPreview(null); }}><Plus /> New price update</Button>}
     </div></div>
     <Tabs value={activeView} onValueChange={value => {
         const next = tabs.find(tab => tab.view === value);
@@ -173,7 +173,7 @@ export function PriceUpdatesClient({ initialData }: {
       <TabsContent value={activeView} className="space-y-5">
     {busy && <p role="status" className="flex items-center gap-2 text-sm"><Loader2 size={16} className="animate-spin"/>{busy}…</p>}
     {error && <p role="alert" className="rounded-md border border-destructive p-3 text-destructive">{error}</p>}
-    {activeView === "admin" && data.permissions.manage && draft && <section className={`${box} space-y-4`} aria-label="Price update draft">
+    {activeView === "admin" && (data.permissions.manage || data.permissions.create) && draft && <section className={`${box} space-y-4`} aria-label="Price update draft">
       <h2 className="text-lg font-semibold">{draftId ? "Edit draft" : "New request"}</h2>{fieldError("form")}{fieldError("items")}
       <fieldset disabled={!!busy} className="space-y-4 disabled:opacity-70">
         <label className="block">Title<Input {...fieldProps("title")} value={draft.title} onChange={e => changeDraft({ ...draft, title: e.target.value })} maxLength={120}/>{fieldError("title")}</label>
@@ -231,13 +231,14 @@ function RequestDetails({ request: r, view, data, busy, edit, run, act }: {
     const active = r.status === "ACTIVE";
     const verified = allPricesVerified(data.requests.find(request => request.id === r.id)?.items ?? []);
     const canAdmin = view === "admin" && (Boolean(data.adminMerchantView) || data.permissions.manage);
+    const canCreate = view === "admin" && (data.permissions.create || data.permissions.manage);
     const canPurchase = view === "purchasing" && (Boolean(data.adminMerchantView) || data.permissions.purchasing);
     const perform = (action: PriceUpdateAction) => void run(action.action.replaceAll("_", " "), () => act(r.id, action));
     return <section className={`${box} space-y-4`} aria-label="Request details">
     <div><h2 className="text-xl font-semibold">{r.title} <span className="text-sm text-muted-foreground">{r.status}</span></h2><p>{r.reason}</p><p className="mt-1 text-xs text-muted-foreground">Price Update ID: {priceUpdateId(r.requestNumber)}</p></div>
-    <div className="flex flex-wrap gap-2">{canAdmin && r.status === "DRAFT" && <><Button disabled={!!busy} variant="outline" onClick={() => edit(r)}>Edit draft</Button><Button disabled={!!busy} onClick={() => perform({ action: "submit", note: "" })}>{busy === "submit" ? <><Loader2 className="animate-spin"/> Submitting…</> : "Submit request and notify recipients"}</Button></>}
-      {canAdmin && <><span className="self-center text-sm">Email: {r.emailStatus}</span>{active && r.emailStatus !== "SENT" && <Button disabled={!!busy} variant="outline" onClick={() => perform({ action: "email", note: "" })}>Retry email</Button>}</>}
-    </div>{canAdmin && r.emailError && <p className="text-destructive">{r.emailError}</p>}
+    <div className="flex flex-wrap gap-2">{canCreate && r.status === "DRAFT" && <><Button disabled={!!busy} variant="outline" onClick={() => edit(r)}>Edit draft</Button><Button disabled={!!busy} onClick={() => perform({ action: "submit", note: "" })}>{busy === "submit" ? <><Loader2 className="animate-spin"/> Submitting…</> : "Submit request and notify recipients"}</Button></>}
+      {(canAdmin || canCreate || data.permissions.read) && <><span className="self-center text-sm">Email: {r.emailStatus}</span>{(canAdmin || canCreate) && active && r.emailStatus !== "SENT" && <Button disabled={!!busy} variant="outline" onClick={() => perform({ action: "email", note: "" })}>Retry email</Button>}</>}
+    </div>{(canAdmin || data.permissions.read) && r.emailError && <p className="text-destructive">{r.emailError}</p>}
     {(view === "admin" || view === "purchasing" || view === "overview") && <><h3 className="font-semibold">Purchasing · ERP price updates</h3>
     <div className="overflow-x-auto"><table className="w-full text-left text-sm"><thead className="border-b text-muted-foreground"><tr><th className="p-2">SKU</th><th>ERP / Price list</th><th>Old price</th><th>New price</th><th>Status</th><th>Action</th></tr></thead><tbody>{r.items.flatMap(i => i.prices.map(p => <tr key={p.id} className="border-b"><td className="p-2">{active && canPurchase && p.status !== "UPDATED" && <input aria-label={`Select ${i.sku} ${p.slot} ${p.priceList}`} className="mr-2" type="checkbox" disabled={!!busy} checked={chosen.includes(p.id)} onChange={e => setChosen(e.target.checked ? [...chosen, p.id] : chosen.filter(id => id !== p.id))}/>}{i.sku}</td><td>{p.slot.toUpperCase()} / {p.priceList}</td><td>{money(p.oldRate)}</td><td>{money(p.rate)}</td><td className="max-w-xs py-2">{p.status}{p.error && <p className="text-destructive">{p.error}</p>}</td><td>{active && canPurchase && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => perform({ action: "prices", priceId: p.id, note: "" })}>{p.status === "UPDATED" ? "Reapply price" : p.status === "FAILED" ? "Retry" : "Update price"}</Button>}</td></tr>))}</tbody></table></div>
     {active && canPurchase && <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={!!busy} onClick={() => setChosen(prices.filter(p => p.status !== "UPDATED").map(p => p.id))}>Select pending prices</Button><Button disabled={!!busy || !chosen.some(id => prices.some(p => p.id === id && p.status !== "UPDATED"))} onClick={() => void run("Updating selected prices individually", async () => { for (const p of prices.filter(p => chosen.includes(p.id) && p.status !== "UPDATED"))
@@ -262,6 +263,16 @@ function OutletTask({ task: t, requestId, view, active, verified, data, busy, pe
 }) {
     const [quantity, setQuantity] = useState(t.requiredQuantity);
     const [note, setNote] = useState("");
+    const [selectedBatches, setSelectedBatches] = useState<string[]>([]);
+    const availableBatches = t.dispatches.filter(d => !d.sentAt);
+    const selected = availableBatches.filter(d => selectedBatches.includes(d.id));
+    const awaitingPrint = selected.filter(d => !d.printedAt);
+    const awaitingSend = selected.filter(d => d.printedAt);
+    function markSelected(action: "printed" | "sent") {
+        const batches = action === "printed" ? awaitingPrint : awaitingSend;
+        perform({ action, taskId: t.id, dispatchIds: batches.map(d => d.id), note: "" });
+        setSelectedBatches([]);
+    }
     const done = taskComplete(t.status);
     const sent = t.dispatches.filter(d => d.sentAt).reduce((s, d) => s + d.quantity, 0);
     const canStore = view === "stores" && (Boolean(data.adminMerchantView) || data.permissions.stores);
@@ -270,7 +281,13 @@ function OutletTask({ task: t, requestId, view, active, verified, data, busy, pe
     return <div className="space-y-3 rounded-lg border p-3"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{t.outletName} <span className="text-sm font-normal">· {t.status}</span></strong>{active && (canStore || canComplete) && <Button size="sm" variant="outline" disabled={!!busy} onClick={() => perform({ action: "refresh_stock", taskId: t.id, note: "" })}>Refresh stock</Button>}</div>
     <div className="grid gap-2 text-sm sm:grid-cols-4"><p>Stock at submission: <strong>{Number(t.stockAtSubmission)}</strong></p><p>Current stock: <strong>{t.currentStock === null ? "Unavailable" : Number(t.currentStock)}</strong></p><p>Stickers required: <strong>{t.requiredQuantity}</strong></p><p>Stickers sent: <strong>{sent}</strong></p></div>
     {t.stockError && <p className="text-destructive">{t.stockError}</p>}<p className="text-xs text-muted-foreground">{t.priceList} · Stock checked: {t.stockCheckedAt ? new Date(t.stockCheckedAt).toLocaleString() : "Not available"}. Refreshing does not change sticker quantities.</p>
-    {t.dispatches.map(d => <div className="flex flex-wrap items-center gap-3 rounded border p-2 text-sm" key={d.id}><span>{d.batchName} · {d.quantity} stickers at {money(d.unitPrice)}</span><span>{d.sentAt ? "Sent" : d.printedAt ? "Printed" : "Awaiting print"}</span>{active && (canStore || canComplete) && <>{d.batchId && <Link className="text-primary underline" href={`/dashboard/sticker-batch?batchId=${encodeURIComponent(d.batchId)}`}>Open sticker batch</Link>}{canStore && !d.printedAt && <Button size="sm" variant="outline" disabled={!!busy || !verified} onClick={() => perform({ action: "printed", dispatchId: d.id, note: "" })}>Mark printed</Button>}{canStore && d.printedAt && !d.sentAt && <Button size="sm" variant="outline" disabled={!!busy || !verified} onClick={() => perform({ action: "sent", dispatchId: d.id, note: "" })}>Mark sent</Button>}</>}</div>)}
+    {active && canStore && availableBatches.length > 0 && <div className="flex flex-wrap items-center gap-3 rounded border p-3 text-sm">
+      <label className="flex items-center gap-2"><input type="checkbox" aria-label={`Select all batches for ${t.outletName}`} disabled={!!busy || !verified} checked={selected.length === availableBatches.length} ref={element => { if (element) element.indeterminate = selected.length > 0 && selected.length < availableBatches.length; }} onChange={e => setSelectedBatches(e.target.checked ? availableBatches.map(d => d.id) : [])}/>Select all · {t.outletName}</label>
+      <span>{selected.length} selected</span>
+      <Button size="sm" variant="outline" disabled={!!busy || !verified || !awaitingPrint.length} onClick={() => markSelected("printed")}>Mark selected printed ({awaitingPrint.length})</Button>
+      <Button size="sm" variant="outline" disabled={!!busy || !verified || !awaitingSend.length} onClick={() => markSelected("sent")}>Mark selected sent ({awaitingSend.length})</Button>
+    </div>}
+    {t.dispatches.map(d => <div className="flex flex-wrap items-center gap-3 rounded border p-2 text-sm" key={d.id}>{active && canStore && !d.sentAt && <input type="checkbox" aria-label={`Select batch ${d.batchName}`} disabled={!!busy || !verified} checked={selectedBatches.includes(d.id)} onChange={e => setSelectedBatches(previous => e.target.checked ? [...previous, d.id] : previous.filter(id => id !== d.id))}/>}<span>{d.batchName} · {d.quantity} stickers at {money(d.unitPrice)}</span><span>{d.sentAt ? "Sent" : d.printedAt ? "Printed" : "Awaiting print"}</span>{active && (canStore || canComplete || data.permissions.read) && <>{d.batchId && <Link className="text-primary underline" href={`/dashboard/sticker-batch?batchId=${encodeURIComponent(d.batchId)}`}>Open sticker batch</Link>}{canStore && !d.printedAt && <Button size="sm" variant="outline" disabled={!!busy || !verified} onClick={() => perform({ action: "printed", dispatchId: d.id, note: "" })}>Mark printed</Button>}{canStore && d.printedAt && !d.sentAt && <Button size="sm" variant="outline" disabled={!!busy || !verified} onClick={() => perform({ action: "sent", dispatchId: d.id, note: "" })}>Mark sent</Button>}</>}</div>)}
     {active && !done && canComplete && <div className="flex flex-wrap items-end gap-2"><label className="text-sm">Quantity<Input type="number" className="w-28" min={0} max={100000} value={quantity} disabled={!!busy} onChange={e => setQuantity(Number(e.target.value))}/></label><label className="min-w-52 flex-1 text-sm">Notes / reason<Input value={note} disabled={!!busy} onChange={e => setNote(e.target.value)}/></label>{canComplete && <><Button size="sm" variant="outline" disabled={!!busy || !note.trim()} onClick={() => perform({ action: "prepare", taskId: t.id, quantity, note })}>Adjust required quantity</Button>{canCreateBatch ? <Button size="sm" asChild><Link href={priceUpdateStickerBatchHref(requestId, t.id)}>Create sticker batch</Link></Button> : <Button size="sm" disabled>Create sticker batch</Button>}</>}{canComplete && <><Button size="sm" disabled={!!busy || !verified || sent === 0} onClick={() => perform({ action: "complete", taskId: t.id, quantity, note })}>Mark items updated</Button><Button size="sm" variant="outline" disabled={!!busy || !verified || !note.trim() || t.currentStock === null || Number(t.currentStock) > 0} onClick={() => perform({ action: "no_stock", taskId: t.id, note })}>No stock · complete</Button></>}</div>}
     {done && <p className="text-sm text-muted-foreground">Updated quantity: {t.completedQuantity} · {t.note}</p>}
   </div>;

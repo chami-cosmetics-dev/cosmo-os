@@ -17,6 +17,8 @@ const routeMocks = vi.hoisted(() => ({
   vault: false,
   stickerAccess: true,
   stores: true,
+  adminRead: false,
+  adminManage: false,
   complete: false,
   outletIds: ["outlet-a"],
   linked: true,
@@ -37,7 +39,7 @@ vi.mock("@/lib/rbac", () => {
   const context = { user: { id: "user", companyId: "tenant-a" } };
   const allowed = () => ({ ok: true, context });
   const denied = () => ({ ok: false, status: 403, error: "Forbidden" });
-  const has = (keys: string[]) => keys.some(key => key === "price_updates.stores" ? routeMocks.stores : key === "price_updates.complete" ? routeMocks.complete : routeMocks.stickerAccess);
+  const has = (keys: string[]) => keys.some(key => key === "price_updates.read" ? routeMocks.adminRead : key === "price_updates.manage" ? routeMocks.adminManage : key === "price_updates.stores" ? routeMocks.stores : key === "price_updates.complete" ? routeMocks.complete : routeMocks.stickerAccess);
   return {
     hasAnyPermission: (_context: unknown, keys: string[]) => has(keys),
     requireAnyPermission: async (keys: string[]) => has(keys) ? allowed() : denied(),
@@ -164,6 +166,8 @@ describe("sticker batch route integration", () => {
   const request = (forPrint = false) => new NextRequest(`https://example.test/api/admin/sticker-batches/${id}${forPrint ? "?forPrint=1" : ""}`);
 
   beforeEach(() => {
+    routeMocks.adminRead = false;
+    routeMocks.adminManage = false;
     vi.clearAllMocks();
     routeMocks.vault = false;
     routeMocks.stickerAccess = true;
@@ -204,7 +208,7 @@ describe("sticker batch route integration", () => {
     expect(routeMocks.verify).not.toHaveBeenCalled();
   });
 
-  it("verifies tenant and batch against live pricing only on the actual print request", async () => {
+  it("checks saved price-update eligibility only on the actual print request", async () => {
     const response = await GET(request(true), params);
     expect(response.status).toBe(200);
     expect(routeMocks.verify).toHaveBeenCalledExactlyOnceWith("tenant-a", id);
@@ -279,6 +283,22 @@ describe("sticker batch route integration", () => {
     expect(routeMocks.verify).not.toHaveBeenCalled();
     routeMocks.linked = false;
     expect((await GET(request(true), params)).status).toBe(200);
+  });
+  it("Admin Read sees linked batches across outlets without print permission", async () => {
+    routeMocks.stickerAccess = false; routeMocks.stores = false;
+    routeMocks.adminRead = true; routeMocks.outletIds = [];
+    const response = await GET(request(), params);
+    expect(response.status).toBe(200);
+    expect((await response.json()).priceUpdateCanPrint).toBe(false);
+    expect((await GET(request(true), params)).status).toBe(403);
+  });
+  it("Admin Manage can print without a separate Stores permission", async () => {
+    routeMocks.stickerAccess = false; routeMocks.stores = false;
+    routeMocks.adminManage = true; routeMocks.outletIds = [];
+    const response = await GET(request(true), params);
+    expect(response.status).toBe(200);
+    expect((await response.json()).priceUpdateCanPrint).toBe(true);
+    expect(routeMocks.verify).toHaveBeenCalled();
   });
 
   it("guards ordinary Cosmo PATCH with an empty-dispatch predicate", async () => {

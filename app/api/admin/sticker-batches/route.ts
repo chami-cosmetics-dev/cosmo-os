@@ -85,7 +85,7 @@ async function getCompanyId(userId: string): Promise<string | null> {
 
 export async function GET() {
   const vault = isVaultOsDeployment();
-  const auth = await requireAnyPermission([...STICKER_BATCH_READ_PERMISSIONS, ...(!vault ? ["price_updates.stores", "price_updates.complete"] : [])]);
+  const auth = await requireAnyPermission([...STICKER_BATCH_READ_PERMISSIONS, ...(!vault ? ["price_updates.read", "price_updates.manage", "price_updates.stores", "price_updates.complete"] : [])]);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -111,7 +111,7 @@ export async function GET() {
   try {
     const retentionCutoff = getStickerBatchRetentionCutoff();
     const managedOnly = !hasAnyPermission(auth.context, STICKER_BATCH_READ_PERMISSIONS);
-    const managedOutletIds = vault || hasAnyPermission(auth.context, ["price_updates.stores"])
+    const managedOutletIds = vault || hasAnyPermission(auth.context, ["price_updates.read", "price_updates.manage", "price_updates.stores"])
       ? undefined : hasAnyPermission(auth.context, ["price_updates.complete"])
         ? (await getUserOutlets(auth.context!.user!.id, companyId)).map((outlet) => outlet.id) : [];
     const items = await (

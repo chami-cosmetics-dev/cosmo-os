@@ -1,6 +1,6 @@
 import { z, cuidSchema } from "@/lib/validation";
 import { priceUpdateBatchDateSchema, priceUpdateBatchRowSchema } from "./sticker-draft";
-export const PRICE_UPDATE_PERMISSIONS = ["price_updates.read", "price_updates.manage", "price_updates.purchasing", "price_updates.stores", "price_updates.complete"] as const;
+export const PRICE_UPDATE_PERMISSIONS = ["price_updates.read", "price_updates.manage", "price_updates.create", "price_updates.purchasing", "price_updates.stores", "price_updates.complete"] as const;
 export const PRICE_LISTS = ["Standard Selling", "OGF Price List", "GCC PRICE LIST"] as const;
 export const draftSchema = z.object({
     title: z.string().trim().min(1).max(120), reason: z.string().trim().min(1).max(2000),
@@ -19,6 +19,7 @@ export const draftSchema = z.object({
 export const actionSchema = z.object({
     action: z.enum(["submit", "prices", "email", "refresh_stock", "prepare", "batch", "printed", "sent", "complete", "no_stock", "cancel", "revise"]),
     priceId: cuidSchema.optional(), taskId: cuidSchema.optional(), dispatchId: cuidSchema.optional(),
+    dispatchIds: z.array(cuidSchema).min(1).max(500).optional(),
     quantity: z.number().int().min(0).max(100000).optional(),
     note: z.string().trim().max(2000).default(""),
     batchName: z.string().trim().min(1).max(150).optional(),

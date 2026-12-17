@@ -47,7 +47,7 @@ export default async function StickerBatchPage({
   const vault = isVaultOsDeployment();
   const auth = await requireAnyPermission([
     ...STICKER_BATCH_READ_PERMISSIONS,
-    ...(!vault ? ["price_updates.stores"] : []),
+    ...(!vault ? ["price_updates.read", "price_updates.manage", "price_updates.stores"] : []),
     ...(!vault && (hasPriceUpdateDraft || initialSelectedBatchId) ? ["price_updates.complete"] : []),
   ]);
   if (!auth.ok) {
@@ -56,8 +56,8 @@ export default async function StickerBatchPage({
   }
   const companyId = auth.context!.user!.companyId;
   if (!companyId) return <PermissionDeniedCard />;
-  const canPrintManaged = !vault && hasAnyPermission(auth.context, ["price_updates.stores"]);
-  const managedOutletIds = vault || canPrintManaged ? undefined
+  const canPrintManaged = !vault && hasAnyPermission(auth.context, ["price_updates.manage", "price_updates.stores"]);
+  const managedOutletIds = vault || canPrintManaged || hasAnyPermission(auth.context, ["price_updates.read"]) ? undefined
     : hasAnyPermission(auth.context, ["price_updates.complete"])
       ? (await getUserOutlets(auth.context!.user!.id, companyId)).map((outlet) => outlet.id) : [];
   let initialPriceUpdateDraft: PriceUpdateBatchDraft | undefined;

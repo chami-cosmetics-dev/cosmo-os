@@ -30,7 +30,7 @@ export async function GET(
   { params }: { params: Promise<{ id: string }> }
 ) {
   const vault = isVaultOsDeployment();
-  const auth = await requireAnyPermission([...STICKER_BATCH_READ_PERMISSIONS, ...(!vault ? ["price_updates.stores", "price_updates.complete"] : [])]);
+  const auth = await requireAnyPermission([...STICKER_BATCH_READ_PERMISSIONS, ...(!vault ? ["price_updates.read", "price_updates.manage", "price_updates.stores", "price_updates.complete"] : [])]);
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
   }
@@ -97,7 +97,7 @@ export async function GET(
   }
 
   const priceUpdateManaged = !vault && (batch.priceUpdateDispatches?.length ?? 0) > 0;
-  const canPrintManaged = !vault && hasAnyPermission(auth.context, ["price_updates.stores"]);
+  const canPrintManaged = !vault && hasAnyPermission(auth.context, ["price_updates.manage", "price_updates.stores"]);
   if (!hasAnyPermission(auth.context, STICKER_BATCH_READ_PERMISSIONS) && !priceUpdateManaged) {
     return NextResponse.json({ error: "Sticker batch not found" }, { status: 404 });
   }
@@ -110,7 +110,7 @@ export async function GET(
   if (priceUpdateManaged && !canPrintManaged) {
     const outlets = hasAnyPermission(auth.context, ["price_updates.complete"])
       ? await getUserOutlets(auth.context!.user!.id, companyId) : [];
-    if (!canReadManagedStickerBatch(batch.priceUpdateDispatches ?? [], companyId, outlets.map((outlet) => outlet.id))) {
+    if (!canReadManagedStickerBatch(batch.priceUpdateDispatches ?? [], companyId, hasAnyPermission(auth.context, ["price_updates.read"]) ? undefined : outlets.map((outlet) => outlet.id))) {
       return NextResponse.json({ error: "Sticker batch not found" }, { status: 404 });
     }
     if (request.nextUrl.searchParams.get("forPrint") === "1") {
@@ -123,7 +123,7 @@ export async function GET(
       await verifyPriceUpdateBatchForPrint(companyId, batch.id);
     } catch {
       return NextResponse.json(
-        { error: "This batch cannot be printed. The price-update request must be active and ERP prices must match the saved labels." },
+        { error: "This batch cannot be printed. The price-update request must be active and Purchasing must have verified all prices." },
         { status: 409 }
       );
     }

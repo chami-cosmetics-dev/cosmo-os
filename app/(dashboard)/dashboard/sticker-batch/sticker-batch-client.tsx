@@ -1579,6 +1579,18 @@ export function StickerBatchClient({
       })
       .join("\n");
 
+    const printedBatchId = selectedBatchId;
+    if (priceUpdateManaged) {
+      void (async () => {
+        try {
+          const response = await fetch(`/api/admin/sticker-batches/${encodeURIComponent(printedBatchId)}/printed`, { method: "POST" });
+          if (!response.ok) throw new Error("Could not save printed status");
+          notify.success("Linked price-update batch marked as printed");
+        } catch {
+          notify.error("Could not save printed status. Use Mark printed in Price Updates to retry.");
+        }
+      })();
+    }
     const printWin = window.open("", "_blank", "width=900,height=600");
     if (!printWin) {
       window.print();
