@@ -17,6 +17,8 @@ interface StickerPreviewCardProps {
   showNmrApproved?: boolean;
   /** When false, hide company name (e.g. Cosmetics.lk) on the label. */
   showCompanyName?: boolean;
+  /** When true, thicker border + dotted line under SKU for batch identification. */
+  showSignatureMark?: boolean;
   className?: string;
 }
 
@@ -92,6 +94,7 @@ export function StickerPreviewCard({
   companyAddress,
   showNmrApproved = false,
   showCompanyName = true,
+  showSignatureMark = false,
   className,
 }: StickerPreviewCardProps) {
   const mfdDisplay = formatDateValue(manufactureDate);
@@ -102,6 +105,7 @@ export function StickerPreviewCard({
       style={{ fontFamily: '"Aptos", "Segoe UI", Arial, sans-serif' }}
       className={cn(
         "sticker-card relative h-[1in] w-[2in] overflow-hidden rounded-md border border-black/30 bg-yellow-300 p-2 text-black shadow-sm",
+        showSignatureMark && "sticker-signature-mark border-2 border-black",
         className
       )}
     >
@@ -124,7 +128,12 @@ export function StickerPreviewCard({
           <div >
             <span>Ref:</span> {getLocationRefNumber(locationReference)}
           </div>
-          <div className="text-[10px] font-semibold leading-[1.05]">
+          <div
+            className={cn(
+              "text-[10px] font-semibold leading-[1.05]",
+              showSignatureMark && "sticker-signature-sku border-b border-dotted border-black pb-px"
+            )}
+          >
             <span>Code:</span> {itemCode?.trim() || "-"}
           </div>
         </div>

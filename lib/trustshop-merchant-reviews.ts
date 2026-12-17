@@ -17,6 +17,10 @@ export const trustShopSubmission = z.discriminatedUnion("action", [
 ]);
 
 export function trustShopFailure(error: unknown) {
+  if (error instanceof TrustShopRequestError) return NextResponse.json({
+    error: error.message, provider: "TrustShop", providerStatus: error.status,
+    providerCode: error.providerCode, requestId: error.requestId,
+  }, { status: error.status });
   if (error instanceof z.ZodError) return NextResponse.json({ error: error.issues[0]?.message || "Invalid review details." }, { status: 400 });
   return NextResponse.json({ error: error instanceof Error && !("code" in error) ? error.message : "Unable to save the review. Confirm the TrustShop migrations have been deployed." }, { status: 400 });
 }

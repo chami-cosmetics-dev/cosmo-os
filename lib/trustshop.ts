@@ -15,9 +15,22 @@ const providerReview = providerMetadata.extend({
   customer: z.object({ name: z.string().nullish(), email: z.string().nullish(), md5_email: z.string().nullish() }).nullish(),
 });
 export class TrustShopRequestError extends Error {
-  constructor(public readonly status: number) {
-    super(`TrustShop request failed (${status}).`);
+  constructor(public readonly status: number, public readonly providerMessage?: string, public readonly providerCode?: string, public readonly requestId?: string) {
+    super(`TrustShop request failed (${status}).${providerCode ? ` [${providerCode}]` : ""}${providerMessage ? ` ${providerMessage}` : ""}${requestId ? ` Reference: ${requestId}` : ""}`);
   }
+}
+async function providerFailure(response: Response, token: string) {
+  // Only expose diagnostic fields, never the raw response, request payload or headers.
+  const clean = (value: unknown) => typeof value === "string" ? value
+    .split(token).join("[redacted]")
+    .replace(/Bearer\s+[^\s,;]+/gi, "Bearer [redacted]")
+    .replace(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/gi, "[email redacted]")
+    .replace(/<[^>]*>/g, "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 500) || undefined : undefined;
+  const json = await response.json().catch(() => null);
+  const error = json && typeof json.error === "object" && json.error !== null ? json.error : null;
+  return new TrustShopRequestError(response.status,
+    clean(error?.message ?? json?.message ?? (typeof json?.error === "string" ? json.error : undefined)),
+    clean(error?.code ?? json?.code), clean(response.headers.get("x-request-id") ?? response.headers.get("cf-ray")));
 }
 export async function trustShopConfig(companyId: string) {
   const token = process.env.TRUSTSHOP_INTEGRATION_KEY;
@@ -47,7 +60,7 @@ async function request(token: string, query: string, body?: unknown, signal?: Ab
       ...(clientIp ? { "CF-IPCountry": "LK", "CF-Connecting-IP": clientIp } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
   });
-  if (!response.ok) throw new TrustShopRequestError(response.status);
+  if (!response.ok) throw await providerFailure(response, token);
   const json = await response.json();
   if (!json || typeof json !== "object" || json.success === false) throw new Error("TrustShop returned an unsuccessful response.");
   return json;
