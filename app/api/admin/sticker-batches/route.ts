@@ -24,6 +24,7 @@ const createStickerBatchSchema = z.object({
     .or(z.literal(""))
     .transform((v) => (v && v.trim() ? v.trim() : null)),
   printCosmeticsLogo: z.boolean().optional().default(true),
+  printSignatureMark: z.boolean().optional().default(false),
   locationId: z.string().min(1).optional(),
   items: z
     .array(
@@ -262,6 +263,7 @@ export async function POST(request: NextRequest) {
                 batchDate: Date;
                 remark: string | null;
                 printCosmeticsLogo: boolean;
+                printSignatureMark: boolean;
               };
               select: {
                 id: true;
@@ -269,6 +271,7 @@ export async function POST(request: NextRequest) {
                 batchDate: true;
                 remark: true;
                 printCosmeticsLogo: true;
+                printSignatureMark: true;
                 createdAt: true;
               };
             }) => Promise<{
@@ -277,6 +280,7 @@ export async function POST(request: NextRequest) {
               batchDate: Date;
               remark: string | null;
               printCosmeticsLogo: boolean;
+              printSignatureMark: boolean;
               createdAt: Date;
             }>;
           };
@@ -289,6 +293,7 @@ export async function POST(request: NextRequest) {
           batchDate,
           remark: parsed.data.remark,
           printCosmeticsLogo: parsed.data.printCosmeticsLogo,
+          printSignatureMark: parsed.data.printSignatureMark,
         },
         select: {
           id: true,
@@ -296,6 +301,7 @@ export async function POST(request: NextRequest) {
           batchDate: true,
           remark: true,
           printCosmeticsLogo: true,
+          printSignatureMark: true,
           createdAt: true,
         },
       });
