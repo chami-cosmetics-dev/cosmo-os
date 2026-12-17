@@ -1,3 +1,4 @@
+import { grnInvoiceReceiptKey, loadGrnLinkedInvoiceKeys } from "@/lib/grn-linked-invoices";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
@@ -57,8 +58,10 @@ export async function POST(request: NextRequest) {
     ? (await prisma.companyLocation.findMany({ where: { companyId: input.companyId }, select: { supplierPrefix: true } }))
         .map((location) => location.supplierPrefix?.trim()).filter((prefix): prefix is string => Boolean(prefix))
     : [];
-  if (!receipt || !isGrnReadyForDownstream(receipt, isIntercompanyPurchaseSupplier(receipt.supplier, receipt.supplierName, supplierPrefixes))) {
-    return NextResponse.json({ error: "Only active GRN-received purchase receipts can be approved for payment" }, { status: 409 });
+  const invoiceReceipt = { companyId: input.companyId, name: input.purchaseReceiptName, isBackfill: input.purchaseReceiptIsBackfill };
+  const linkedInvoiceKeys = receipt ? await loadGrnLinkedInvoiceKeys([invoiceReceipt]) : new Set<string>();
+  if (!receipt || !isGrnReadyForDownstream({ ...receipt, hasLinkedPurchaseInvoice: linkedInvoiceKeys.has(grnInvoiceReceiptKey(invoiceReceipt)) }, isIntercompanyPurchaseSupplier(receipt.supplier, receipt.supplierName, supplierPrefixes))) {
+    return NextResponse.json({ error: isVaultOsDeployment() ? "Only active GRN-received purchase receipts can be approved for payment" : "Only active GRN-received purchase receipts can be approved for payment" }, { status: 409 });
   }
 
   if (!canManage) {

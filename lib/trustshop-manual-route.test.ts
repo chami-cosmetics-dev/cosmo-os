@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({ permission: vi.fn(), order: vi.fn(), product: vi.fn(), products: vi.fn(), query: vi.fn(), execute: vi.fn(), config: vi.fn(), list: vi.fn(), post: vi.fn(), vault: vi.fn(), complete: vi.fn() }));
@@ -14,8 +14,9 @@ const productItemId = "cl123456789012345678901236";
 const params = () => ({ params: Promise.resolve({ id: orderId }) });
 const url = `https://cosmo.test/reviews?productItemId=${productItemId}`;
 const review = { action: "review", name: "Customer", email: "customer@example.com", title: "", content: "Good product", star: 4, customer_display_name: "first_name" };
-const request = (body: unknown, target = url) => new NextRequest(target, { method: "POST", body: JSON.stringify(body) });
+const request = (body: unknown, target = url) => new NextRequest(target, { method: "POST", headers: { "x-vercel-forwarded-for": "203.0.113.42" }, body: JSON.stringify(body) });
 beforeEach(() => {
+  vi.stubEnv("VERCEL", "1");
   vi.resetAllMocks();
   mocks.permission.mockResolvedValue({ ok: true, context: { user: { id: "merchant", companyId: "company" } } });
   mocks.order.mockResolvedValue({ id: orderId, name: "INV-123", orderNumber: "123", assignedMerchantId: "assigned-merchant", shippingAddress: { name: "Customer Test" } });
@@ -27,6 +28,8 @@ beforeEach(() => {
   mocks.list.mockResolvedValue({ reviews: [{ id: "50", name: "Customer", title: "Title", content: "Review content", star: 4, page: 1 }, { id: "51", name: "Another customer", page: 1 }], hasMore: false });
   mocks.post.mockResolvedValue({ id: "52", createdAt: "2026-12-11T10:00:00Z", providerStatus: "approve", buyerVerified: false });
 });
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe("Review and Claim for a SKU outside the invoice", () => {
   it("also sends mismatched manual-SKU claims for approval", async () => {
@@ -105,7 +108,7 @@ describe("Review and Claim for a SKU outside the invoice", () => {
   it("posts for the selected product and records a null invoice item plus the SKU", async () => {
     const response = await POST(request(review), params());
     expect(await response!.json()).toEqual({ reviewId: "52", status: "submitted" });
-    expect(mocks.post).toHaveBeenCalledWith("key", expect.objectContaining({ product_id: 987, content: "Good product" }));
+    expect(mocks.post).toHaveBeenCalledWith("key", expect.objectContaining({ product_id: 987, content: "Good product" }), "203.0.113.42");
     expect(mocks.complete).not.toHaveBeenCalled();
     const insert = mocks.execute.mock.calls[0];
     expect(insert[5]).toBeNull();
@@ -129,7 +132,7 @@ describe("Review and Claim for a SKU outside the invoice", () => {
   it("allows edited reviewer details for another SKU with full-name display", async () => {
     const response = await POST(request({ ...review, name: "Another Reviewer", email: "another@example.com", customer_display_name: "first_name_last_name" }), params());
     expect(response?.status).toBe(200);
-    expect(mocks.post).toHaveBeenCalledWith("key", expect.objectContaining({ name: "Another Reviewer", email: "another@example.com", customer_display_name: "first_name_last_name" }));
+    expect(mocks.post).toHaveBeenCalledWith("key", expect.objectContaining({ name: "Another Reviewer", email: "another@example.com", customer_display_name: "first_name_last_name" }), "203.0.113.42");
   });
 
   it("shows reviews already claimed through either workflow with their claimant", async () => {

@@ -27,11 +27,11 @@ export function buildInventoryAgeingWorkbook(report: Report): Buffer {
   add('Ageing Summary', [
     ['Item Code', 'Barcode', 'Description', 'Brand', 'Selling Rate', 'Eligible PR Stock', 'Total Cost', 'Pending Cost Qty', 'Unallocated Qty', ...labels.flatMap((label) => [label, null]), 'Cost Status'],
     [null, null, null, null, null, null, null, null, null, ...labels.flatMap(() => ['Qty', 'Cost']), null],
-    ...report.items.map((row) => [row.itemCode, row.barcode, row.description, row.brand, row.sellingRate, row.totalStockLeft, row.totalCost, row.unpricedQty, row.unallocatedQty, ...bucketValues(row.buckets), row.costStatus]),
+    ...[...report.items].sort((a, b) => b.totalStockLeft - a.totalStockLeft || a.itemCode.localeCompare(b.itemCode)).map((row) => [row.itemCode, row.barcode, row.description, row.brand, row.sellingRate, row.totalStockLeft, row.totalCost, row.unpricedQty, row.unallocatedQty, ...bucketValues(row.buckets), row.costStatus]),
   ], true);
   add('Brand Summary', [
     ['Brand', 'Currency', 'UOM', 'Stock', 'Confirmed Cost', 'Pending Cost Qty', 'Unallocated Qty', ...labels.flatMap((label) => [`${label} Qty`, `${label} Cost`]), 'Cost Status'],
-    ...report.brandSummary.map((row) => [row.brand, row.currency, row.stockUom, row.totalStock, row.totalCost, row.unpricedQty, row.unallocatedQty, ...bucketValues(row.buckets), row.costStatus]),
+    ...[...report.brandSummary].sort((a, b) => b.totalStock - a.totalStock || a.brand.localeCompare(b.brand)).map((row) => [row.brand, row.currency, row.stockUom, row.totalStock, row.totalCost, row.unpricedQty, row.unallocatedQty, ...bucketValues(row.buckets), row.costStatus]),
   ]);
   add('Grand Total', [
     ['Currency', 'UOM', 'Stock', 'Confirmed Cost', 'Pending Cost Qty', 'Unallocated Qty', ...labels.flatMap((label) => [`${label} Qty`, `${label} Cost`]), 'Cost Status'],
@@ -55,7 +55,7 @@ export function brandSummaryHtml(report: Report): string {
   const values = (row: Report['brandSummary'][number] | (Report['grandTotal'][number] & { brand: string })) => [row.brand, numeric(row.totalStock), numeric(row.totalCost), ...AGE_BUCKETS.flatMap((bucket) => [numeric(row.buckets[bucket].qty), numeric(row.buckets[bucket].cost)])];
   const totals = report.grandTotal.map((row) => ({ ...row, brand: `Grand Total (${row.currency ?? 'Unknown'} / ${row.stockUom || 'Unknown UOM'})` }));
   const header = ['Brand', 'Total Stock', 'Total Cost', ...labels.flatMap((label) => [`${label} Qty`, `${label} Cost`])];
-  return `<table style="border-collapse:collapse;font-size:12px;"><thead><tr style="background:#254A78;color:#fff;">${header.map((name) => `<th style="border:1px solid #b8c7d9;padding:6px;">${escapeEmailHtml(name)}</th>`).join('')}</tr></thead><tbody>${report.brandSummary.map((row) => `<tr>${values(row).map(cell).join('')}</tr>`).join('')}${totals.map((total) => `<tr style="background:#e2f0d9;font-weight:bold;">${values(total).map(cell).join('')}</tr>`).join('')}</tbody></table>`;
+  return `<table style="border-collapse:collapse;font-size:12px;"><thead><tr style="background:#254A78;color:#fff;">${header.map((name) => `<th style="border:1px solid #b8c7d9;padding:6px;">${escapeEmailHtml(name)}</th>`).join('')}</tr></thead><tbody>${[...report.brandSummary].sort((a, b) => b.totalStock - a.totalStock || a.brand.localeCompare(b.brand)).map((row) => `<tr>${values(row).map(cell).join('')}</tr>`).join('')}${totals.map((total) => `<tr style="background:#e2f0d9;font-weight:bold;">${values(total).map(cell).join('')}</tr>`).join('')}</tbody></table>`;
 }
 
 export function inventoryAgeingWarningHtml(report: Report): string {

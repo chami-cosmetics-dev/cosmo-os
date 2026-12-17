@@ -153,6 +153,16 @@ export function AppSidebar({
   const canViewMarketPrices =
     hasSidebarPermission("purchasing.market_prices.read") ||
     hasSidebarPermission("purchasing.market_prices.manage");
+  const canViewPriceUpdates =
+    !isVaultOsDeployment() &&
+    [
+      "price_updates.read",
+      "price_updates.manage",
+      "price_updates.create",
+      "price_updates.purchasing",
+      "price_updates.stores",
+      "price_updates.complete",
+    ].some(hasSidebarPermission);
   const canViewGrn = hasSidebarPermission("purchasing.grn.read");
   const canViewGrnStorage = [
     "purchasing.grn_storage.read", "purchasing.grn_storage.read_all", "purchasing.grn_storage.manage",
@@ -169,6 +179,7 @@ export function AppSidebar({
     canViewHighRisk ||
     canViewItemTrends ||
     canViewMarketPrices ||
+    canViewPriceUpdates ||
     canViewGrn ||
     canViewGrnStorage ||
     canAdminNewItemRequests;
@@ -815,6 +826,14 @@ export function AppSidebar({
                   icon={Scale}
                   label="Market Prices"
                   isActive={pathname === "/dashboard/purchasing/market-prices"}
+                />
+              )}
+              {canViewPriceUpdates && (
+                <NavItem
+                  href="/dashboard/purchasing/price-updates"
+                  icon={Tags}
+                  label="Price Updates"
+                  isActive={pathname.startsWith("/dashboard/purchasing/price-updates")}
                 />
               )}
               {canViewGrn && (

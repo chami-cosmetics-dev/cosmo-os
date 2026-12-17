@@ -56,6 +56,25 @@ export const RECEIVABLE_OPERATIONS_SUMMARY_DAILY_KEY = "receivable_operations_su
 export const SUPPLIER_PAYABLE_OUTSTANDING_DAILY_KEY = "supplier_payable_outstanding_daily";
 export const MARGIN_ISSUES_DAILY_KEY = "margin_issues_daily";
 export const INVENTORY_AGEING_DAILY_KEY = "inventory_ageing_daily";
+export const PRICE_UPDATE_ANNOUNCEMENT_KEY = "price_update_announcement";
+export const PRICE_UPDATE_ANNOUNCEMENT_TEMPLATE: EmailTemplateDefinition = {
+  key: PRICE_UPDATE_ANNOUNCEMENT_KEY,
+  name: "Purchasing — Price Updates",
+  subject: "Price update: {{requestTitle}} — {{companyName}}",
+  bodyHtml: `<p>A price update has been submitted for <strong>{{companyName}}</strong>.</p>
+<p><strong>{{requestTitle}}</strong> ({{requestId}})</p>
+<p>Submitted by {{submittedBy}} on {{submittedAt}}.</p>
+<p>Reason: {{reason}}</p>
+{{summaryTableHtml}}
+<p><strong>Selected outlets</strong></p>
+{{outletsTableHtml}}
+<p>Purchasing must verify the ERP prices. Merchants then create supplier-specific sticker batches for their outlets, and Stores prints and sends them. Merchants confirm completion in Purchasing → Price Updates.</p>`,
+  recipients: "",
+  ccRecipients: "",
+  placeholders: ["companyName", "requestTitle", "requestId", "submittedBy", "submittedAt", "reason", "itemCount", "outletCount", "summaryTableHtml", "outletsTableHtml"],
+  builtin: true,
+  automated: true,
+};
 
 const STOCK_PRICE_MISSING_PLACEHOLDERS = [
   "companyName",
@@ -197,6 +216,7 @@ export function stockPriceMissingBuiltinTemplate(): EmailTemplateDefinition {
 }
 
 export const BUILTIN_EMAIL_TEMPLATES: EmailTemplateDefinition[] = [
+  ...(!isVaultOsDeployment() ? [PRICE_UPDATE_ANNOUNCEMENT_TEMPLATE] : []),
   MERCHANT_REVIEW_REPORT_TEMPLATE,
   {
     key: INVENTORY_AGEING_DAILY_KEY,
@@ -322,6 +342,7 @@ export const BUILTIN_EMAIL_TEMPLATES: EmailTemplateDefinition[] = [
 ];
 
 export function builtinTemplateByKey(key: string): EmailTemplateDefinition | undefined {
+  if (key === PRICE_UPDATE_ANNOUNCEMENT_KEY && isVaultOsDeployment()) return undefined;
   if (key === STOCK_PRICE_MISSING_DAILY_KEY) return stockPriceMissingBuiltinTemplate();
   return BUILTIN_EMAIL_TEMPLATES.find((t) => t.key === key);
 }

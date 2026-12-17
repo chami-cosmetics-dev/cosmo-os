@@ -1,3 +1,4 @@
+import { grnInvoiceReceiptKey, loadGrnLinkedInvoiceKeys } from "@/lib/grn-linked-invoices";
 import { NextRequest, NextResponse } from "next/server";
 
 import { resolveViewerFinanceLocationIds } from "@/lib/approval-workflow";
@@ -163,7 +164,7 @@ export async function GET(request: NextRequest) {
         : { companyLocationId: { in: financeLocationIds } }
       : {};
   const stageVisibilityScope =
-    shouldShowOnlyValuedForReceived
+    !isVaultOsDeployment() ? {} : shouldShowOnlyValuedForReceived
       ? !isVaultOsDeployment()
         ? {
             valuedAt: { not: null },
@@ -440,7 +441,8 @@ export async function GET(request: NextRequest) {
   const isIntercompanyPurchaseReceipt = (row: { supplier: string; supplierName: string | null }) =>
     isIntercompanyPurchaseSupplier(row.supplier, row.supplierName, intercompanySupplierPrefixes);
   type ReadyReceipt = Parameters<typeof isGrnReadyForDownstream>[0] & { supplier: string; supplierName: string | null };
-  const isReady = (row: ReadyReceipt) => isGrnReadyForDownstream(row, isIntercompanyPurchaseReceipt(row));
+  const linkedInvoiceKeys = await loadGrnLinkedInvoiceKeys([...purchaseReceipts.map((row) => ({ ...row, isBackfill: false })), ...backfillPurchaseReceipts.map((row) => ({ ...row, isBackfill: true }))]);
+  const isReady = (row: ReadyReceipt & { companyId: string; name: string }, isBackfill: boolean) => isGrnReadyForDownstream({ ...row, hasLinkedPurchaseInvoice: linkedInvoiceKeys.has(grnInvoiceReceiptKey({ ...row, isBackfill })) }, isIntercompanyPurchaseReceipt(row));
   const marginApprovals = receiptNamesForMarginApproval.length === 0
     ? []
     : await prisma.grnMarginApproval.findMany({
@@ -482,7 +484,7 @@ export async function GET(request: NextRequest) {
     row: ReadyReceipt & { companyId: string; name: string; items: Array<{ itemCode: string }> },
     isBackfill: boolean,
   ) => {
-    if (!isReady(row)) return null;
+    if (!isReady(row, isBackfill)) return null;
     const itemCodes = [...new Set(row.items.map((item) => item.itemCode))];
     if (itemCodes.length === 0) return null;
     const approvals = itemCodes.map((itemCode) =>
@@ -515,13 +517,13 @@ export async function GET(request: NextRequest) {
   const paymentApprovedAtForReceipt = (
     row: ReadyReceipt & { companyId: string; name: string },
     isBackfill: boolean,
-  ) => isReady(row)
+  ) => isReady(row, isBackfill)
     ? paymentApprovalByReceipt.get(`${row.companyId}:${row.name}:${isBackfill}`) ?? null
     : null;
   const paymentPaidAtForReceipt = (
     row: ReadyReceipt & { companyId: string; name: string },
     isBackfill: boolean,
-  ) => isReady(row)
+  ) => isReady(row, isBackfill)
     ? paymentPaidByReceipt.get(`${row.companyId}:${row.name}:${isBackfill}`) ?? null
     : null;
   const paymentEntryForReceipt = (row: { companyId: string; name: string }, isBackfill: boolean) =>
@@ -1259,6 +1261,7 @@ export async function GET(request: NextRequest) {
           : null,
         tallyIssueItems: tally.issueItems,
         tallyIssues,
+        hasLinkedPurchaseInvoice: linkedInvoiceKeys.has(grnInvoiceReceiptKey({ ...row, isBackfill: false })),
         purchaseInvoice: purchaseInvoices[0] ?? null,
         purchaseInvoices,
         supplierStockReturnPurchaseInvoice: supplierStockReturnPurchaseInvoices[0] ?? null,
@@ -1427,6 +1430,7 @@ export async function GET(request: NextRequest) {
           : null,
         tallyIssueItems: tally.issueItems,
         tallyIssues,
+        hasLinkedPurchaseInvoice: linkedInvoiceKeys.has(grnInvoiceReceiptKey({ ...row, isBackfill: true })),
         purchaseInvoice: purchaseInvoices[0] ?? null,
         purchaseInvoices,
         supplierStockReturnPurchaseInvoice: supplierStockReturnPurchaseInvoices[0] ?? null,

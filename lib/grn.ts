@@ -592,7 +592,7 @@ export async function ingestSupplierStockReturnFromWebhook(
           });
         }
 
-        if (linkedPurchaseReceipt.handoverAt && !linkedPurchaseReceipt.valuedAt) {
+        if ((!isVaultOsDeployment() || linkedPurchaseReceipt.handoverAt) && !linkedPurchaseReceipt.valuedAt) {
             const [prInvoice, ssrInvoice] = await Promise.all([
               tx.grnPurchaseInvoice.findFirst({
                 where: {
@@ -983,7 +983,7 @@ export async function ingestPurchaseInvoiceFromWebhook(
       });
     }
 
-    if (!purchaseReceipt.handoverAt) return;
+    if (isVaultOsDeployment() && !purchaseReceipt.handoverAt) return;
 
     if (!supplierStockReturnName) {
       if (!purchaseReceipt.valuedAt) {
