@@ -21,6 +21,7 @@ export function TrustShopItemActions({ orderId, itemId, title, customerName, ema
   const [busyAction, setBusyAction] = useState<"products" | "status" | "reviews" | "submitting" | "claiming" | null>(null);
   const [claimingReviewId, setClaimingReviewId] = useState<string | null>(null);
   const [claimReason, setClaimReason] = useState("");
+  const [submissionError, setSubmissionError] = useState("");
   const busy = busyAction !== null;
   const busyLabel = busyAction === "products" ? "Searching products…" : busyAction === "status" ? "Checking review status…"
     : busyAction === "reviews" ? "Loading reviews…" : busyAction === "claiming" ? "Claiming review…" : "Submitting review…";
@@ -68,12 +69,14 @@ export function TrustShopItemActions({ orderId, itemId, title, customerName, ema
     finally { setBusyAction(null); }
   }
   function open(value: "review" | "claim") {
+    setSubmissionError("");
     setClaimReason("");
     setMode(value); setReady(false); setSearch(""); setReviews([]); setNextPage(null); setCurrent(null);
     if (itemId) void load(value, 1, "");
     else { setSelectedProduct(null); setSkuSearch(""); setProducts([]); setProductsSearched(false); setProductsTruncated(false); }
   }
   function chooseProduct(product: ProductChoice) {
+    setSubmissionError("");
     setClaimReason("");
     setSelectedProduct(product); setCurrent(null); setReady(false); setReviews([]); setSearch(""); setNextPage(null);
     setForm({ name: customerName, email, title: "", content: "", star: 5 });
@@ -82,6 +85,7 @@ export function TrustShopItemActions({ orderId, itemId, title, customerName, ema
   async function submit(body: { action: "review"; name: string; email: string; title: string; content: string; star: number; customer_display_name: string }
     | { action: "claim"; reviewId: string; page: number; reason: string }) {
     if (!hasProduct || busy || !ready) return;
+    setSubmissionError("");
     setBusyAction(body.action === "review" ? "submitting" : "claiming");
     setClaimingReviewId(body.action === "claim" ? body.reviewId : null);
     try {
@@ -97,7 +101,11 @@ export function TrustShopItemActions({ orderId, itemId, title, customerName, ema
         notify.success("All invoice items reviewed. Order marked as Reviewed.");
       }
       if (data.orderReviewWarning) notify.error(data.orderReviewWarning);
-    } catch (error) { setReady(false); notify.error(error instanceof Error ? error.message : "Could not save review"); }
+    } catch (error) {
+      setReady(false);
+      const message = error instanceof Error ? error.message : "Could not save review";
+      setSubmissionError(message); notify.error(message);
+    }
     finally { setBusyAction(null); setClaimingReviewId(null); }
   }
   return <>
@@ -108,6 +116,7 @@ export function TrustShopItemActions({ orderId, itemId, title, customerName, ema
     <Dialog open={mode !== null} onOpenChange={(open) => { if (!open && !busy) setMode(null); }}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader><DialogTitle>{mode === "review" ? "Write a product review" : "Claim a product review"}</DialogTitle><DialogDescription>{title}</DialogDescription></DialogHeader>
+        {submissionError && <p role="alert" className="rounded border border-destructive p-3 text-sm text-destructive">{submissionError}</p>}
         {busy && <p role="status" className="flex items-center gap-2 text-sm"><Loader2 aria-hidden className="size-4 animate-spin" />{busyLabel}</p>}
         {!itemId && <div className="space-y-3 rounded border p-3">
           {selectedProduct ? <>

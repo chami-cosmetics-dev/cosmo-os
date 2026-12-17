@@ -8,6 +8,25 @@ beforeEach(() => { vi.resetAllMocks(); });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
 describe("TrustShop API adapter", () => {
+  it("preserves structured provider diagnostics without exposing credentials or unrelated fields", async () => {
+    const fetcher = vi.fn().mockResolvedValue(Response.json({ error: { code: "PERMISSION_DENIED", message: "Denied Bearer secret-token for person@example.com", payload: "private payload" } }, { status: 403, headers: { "cf-ray": "request-123" } }));
+    vi.stubGlobal("fetch", fetcher);
+    const error = await postTrustShopReview("secret-token", {}, "203.0.113.42").catch(e => e);
+    expect(error).toMatchObject({ status: 403, providerCode: "PERMISSION_DENIED", requestId: "request-123" });
+    expect(error.message).toContain("PERMISSION_DENIED");
+    expect(error.message).toContain("Denied");
+    expect(error.message).not.toContain("secret-token");
+    expect(error.message).not.toContain("person@example.com");
+    expect(JSON.stringify(error)).not.toContain("private payload");
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+  it("handles HTML and empty error bodies without hiding the upstream status", async () => {
+    const fetcher = vi.fn().mockResolvedValueOnce(new Response("<html>private proxy details</html>", { status: 403 }))
+      .mockResolvedValueOnce(new Response(null, { status: 502 }));
+    vi.stubGlobal("fetch", fetcher);
+    await expect(listTrustShopReviews("key", 123, 1)).rejects.toThrow("TrustShop request failed (403).");
+    await expect(listTrustShopReviews("key", 123, 1)).rejects.toThrow("TrustShop request failed (502).");
+  });
   it("returns only IDs and posting dates for counting, discarding customer fields and media", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ data: [{ id: 123, created_at: "2026-11-10T00:00:00Z", customer: { email: "private@example.test" }, content: "private", medias: ["image"] }] })));
     expect(await listTrustShopReviewDates("key", 456, 1)).toEqual([{ id: "123", createdAt: "2026-11-10T00:00:00Z" }]);

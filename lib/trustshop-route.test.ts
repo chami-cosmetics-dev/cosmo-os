@@ -203,9 +203,13 @@ describe("TrustShop review authorization and claims", () => {
   });
 
   it("releases a reservation after a definite provider rejection", async () => {
-    mocks.post.mockRejectedValue(new TrustShopRequestError(403));
+    mocks.post.mockRejectedValue(new TrustShopRequestError(403, "Missing bearer token", "PERMISSION_DENIED", "ref-123"));
     const response = await POST(request(reviewBody), params());
-    expect((await response!.json()).error).toBe("TrustShop request failed (403).");
+    expect(response!.status).toBe(403);
+    expect(await response!.json()).toMatchObject({
+      error: "TrustShop request failed (403). [PERMISSION_DENIED] Missing bearer token Reference: ref-123",
+      providerStatus: 403, providerCode: "PERMISSION_DENIED", requestId: "ref-123",
+    });
     expect(mocks.post).toHaveBeenCalledTimes(1);
     expect(mocks.execute.mock.calls[1][0].join("")).toContain("DELETE FROM");
   });

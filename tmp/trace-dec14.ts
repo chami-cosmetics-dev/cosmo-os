@@ -1,0 +1,16 @@
+import fs from 'node:fs';import path from 'node:path';import XLSX from 'xlsx';
+import {resolveCustomerPhone,resolveShippingPhone} from '../lib/order-sms-resolvers';import {errorNumberPhone} from '../lib/reports/error-numbers';import {formatAppIsoDate} from '../lib/format-datetime';
+const {orderRows:orders,contactRows:contacts}=JSON.parse(fs.readFileSync(path.join(process.env.TEMP!,'cosmo-dec14-trace.json'),'utf8'));
+const wb=XLSX.readFile('C:/Users/pc/Downloads/2026- December (1).xlsx');const manual:any[]=XLSX.utils.sheet_to_json(wb.Sheets['order-invoice-last-90 (73)'],{raw:false});
+const inRange=(r:any)=>r.INVOICE_DATE!=='12/15/26';const valid=(r:any)=>!['voided','Returned to Store'].includes(r.STATUS);
+const dbKey=new Map();for(const o of orders)for(const key of [o.name,o.erpnextInvoiceId,String(o.orderNumber||'')])if(key)dbKey.set(key,o);
+const manualKeys=new Set(manual.filter(inRange).flatMap(r=>[r.INVOICE_NO,r.ERP_INVOICE_ID]));
+const phoneContacts=new Map<string,any>();for(const c of contacts)for(const p of [c.phoneNumber,...c.phones.map((p:any)=>p.phoneNumber)]){const n=errorNumberPhone(p);const old=phoneContacts.get(n);if(!old||c.createdAt<old.createdAt)phoneContacts.set(n,c)}
+const discrepancies:any={missing:[],changedStatus:[],phoneChanged:[],classification:{},unassignedManualMerchants:{},extra:[],foreignDifferences:[]};const distinctChanges=new Set();
+for(const r of manual.filter(inRange)){const o=dbKey.get(r.ERP_INVOICE_ID)||dbKey.get(r.INVOICE_NO);if(!o){discrepancies.missing.push(r.ERP_INVOICE_ID||r.INVOICE_NO);continue;}const phone=errorNumberPhone(resolveCustomerPhone(o)||resolveShippingPhone(o));const dbvalid=o.financialStatus?.toLowerCase()!=='voided'&&o.fulfillmentStage?.toLowerCase()!=='returned_to_store';if(valid(r)!==dbvalid)discrepancies.changedStatus.push({invoice:r.ERP_INVOICE_ID,manual:r.STATUS,app:o.financialStatus+'/'+o.fulfillmentStage});if(phone!==String(r['New tel number']))discrepancies.phoneChanged.push({invoice:r.ERP_INVOICE_ID});if(String(r['New tel number'])==='123455555' && (phone!=='123455555'||!dbvalid))discrepancies.foreignDifferences.push({invoice:r.ERP_INVOICE_ID,manualStatus:r.STATUS,appStatus:o.financialStatus+'/'+o.fulfillmentStage,samePhone:phone==='123455555'});
+if(!valid(r)||!dbvalid)continue;
+if(!o.assignedMerchant){discrepancies.unassignedManualMerchants[r.MERCHANT]=(discrepancies.unassignedManualMerchants[r.MERCHANT]||0)+1;}
+const c=phoneContacts.get(phone);const dates=[c?.createdAt,o.customer?.createdAt].filter(Boolean).map((d:string)=>formatAppIsoDate(new Date(d))).sort();const cls=dates[0]<'2026-12-01'?'Existing Customer':dates[0]<='2026-12-14'?'New Customer':'Unmatched';if(!['123455555','123456789'].includes(phone)&&cls!==r['New Status']){const key=(r.POS_SALE==='1'?'outlet':'online')+':'+r['New Status']+' -> '+cls;const unique=key+':'+phone;if(!distinctChanges.has(unique)){discrepancies.classification[key]=(discrepancies.classification[key]||0)+1;distinctChanges.add(unique);}}
+}
+for(const o of orders)if(!manualKeys.has(o.name)&&!manualKeys.has(o.erpnextInvoiceId))discrepancies.extra.push({invoice:o.erpnextInvoiceId||o.name,status:o.financialStatus+'/'+o.fulfillmentStage});
+console.log(JSON.stringify({manualInvoices:manual.filter(inRange).length,appInvoices:orders.length,...discrepancies}));
