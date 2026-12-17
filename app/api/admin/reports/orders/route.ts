@@ -1095,7 +1095,7 @@ async function buildSavedItemDumps(request: NextRequest) {
 const SAVED_DUMP_BUDGET_MS = 45_000;
 
 /** The saved report, brought up to date with what changed since it was built. */
-async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, to: Date, headers: string[]): Promise<NextResponse | { csv: string; total: number; builtAt: Date }> {
+async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, to: Date, headers: string[], columns: string[]): Promise<NextResponse | { csv: string; total: number; builtAt: Date }> {
   const startedAt = Date.now();
   const unavailable = (reason: string) => {
     console.warn(`[report-snapshot] ${kind} not used: ${reason}`);
@@ -1142,7 +1142,7 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
   const lastPurchaseColumn = headers.indexOf("last_purchase_date");
   const merchantColumn = headers.indexOf("allocated_merchant");
 
-  const lines = [formatCsvHeaderLine(headers)];
+  const lines = [formatCsvHeaderLine(columns)];
   let total = 0;
   for (const id of ids) {
     const fresh = rebuilt.get(id);
@@ -1155,7 +1155,7 @@ async function savedItemDump(companyId: string, kind: SnapshotKind, from: Date, 
         cells[merchantColumn] = contact.allocatedMerchant;
         cells[lastPurchaseColumn] = contact.lastPurchaseDate;
       }
-      lines.push(formatCsvDataLine(headers, Object.fromEntries(headers.map((header, i) => [header, cells[i]]))));
+      lines.push(formatCsvDataLine(columns, Object.fromEntries(headers.map((header, i) => [header, cells[i]]))));
       total += 1;
     }
   }
@@ -1252,13 +1252,15 @@ async function handleGet(request: NextRequest) {
       : `order-invoice-${label}.csv`;
 
   if (source === "saved") {
-    const savedKind: SnapshotKind | null = omitCustomerPhone ? null
-      : report === "invoice-item" && range === "warehouse-360" ? "item-360"
+    const savedKind: SnapshotKind | null =
+      report === "invoice-item" && range === "warehouse-360" ? "item-360"
       : report === "invoice-item" && range === "last-90" ? "item-90"
       : report === "invoice" && range === "last-90" ? "invoice-90" : null;
     if (!savedKind) {
       return NextResponse.json({ error: "No saved copy of this report" }, { status: 400 });
     }
+    // The copy holds every column; utility dumps only get their allowed ones out of it.
+    const savedHeaders = report === "invoice-item" ? getOrderInvoiceItemCsvHeaders() : getOrderInvoiceCsvHeaders();
     try {
       // A stuck step must not eat the 300s route limit: give up and let the button start the live download.
       let timer: ReturnType<typeof setTimeout> | undefined;
@@ -1268,9 +1270,9 @@ async function handleGet(request: NextRequest) {
           resolve(NextResponse.json({ error: "The saved report took too long. Use the full live download." }, { status: 409 }));
         }, SAVED_DUMP_BUDGET_MS);
       });
-      const result = await Promise.race([savedItemDump(companyId, savedKind, from, to, csvHeaders), timedOut]).finally(() => clearTimeout(timer));
+      const result = await Promise.race([savedItemDump(companyId, savedKind, from, to, savedHeaders, csvHeaders), timedOut]).finally(() => clearTimeout(timer));
       if (result instanceof NextResponse) return result;
-      const savedName = `order-invoice-${report === "invoice-item" ? "item-" : ""}${label}-saved-${result.builtAt.toISOString().slice(0, 10)}.csv`;
+      const savedName = `${omitCustomerPhone ? "utility-" : ""}order-invoice-${report === "invoice-item" ? "item-" : ""}${label}-saved-${result.builtAt.toISOString().slice(0, 10)}.csv`;
       await logReportDownload({
         companyId,
         userId: auth.context?.user?.id,

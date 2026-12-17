@@ -1,5 +1,7 @@
 # Feature Specification: OSF VAT Variants
 
+> **Changed 2026-12-15**: VAT OSF Total ROP is now Cosmetics.lk ROP + shop ROPs (sum of the VAT ROP columns). This replaces the "Cosmetics.lk ROP only" rule below (FR-005, FR-008, SC-003).
+
 **Feature Branch**: `056-osf-vat-variants`
 
 **Created**: 2026-09-16
