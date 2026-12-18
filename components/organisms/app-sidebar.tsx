@@ -585,7 +585,6 @@ export function AppSidebar({
             </SidebarGroupContent>
           </SidebarGroup>
         )}
-        {(canViewMetaAds || canViewReports || canViewUtilityDumps || canViewAudit || canViewFailedWebhooks || canViewStockComparer || canViewCallFollowUpLogs) && (
         {canViewCustomerMap && (
           <SidebarGroup>
             <SidebarGroupLabel>Customer Analysis</SidebarGroupLabel>
@@ -599,7 +598,7 @@ export function AppSidebar({
             </SidebarGroupContent>
           </SidebarGroup>
         )}
-        {(canViewReports || canViewUtilityDumps || canViewAudit || canViewFailedWebhooks || canViewStockComparer || canViewCallFollowUpLogs) && (
+        {(canViewMetaAds || canViewReports || canViewUtilityDumps || canViewAudit || canViewFailedWebhooks || canViewStockComparer || canViewCallFollowUpLogs) && (
           <SidebarGroup>
             <SidebarGroupLabel>Reports</SidebarGroupLabel>
             <SidebarGroupContent>
