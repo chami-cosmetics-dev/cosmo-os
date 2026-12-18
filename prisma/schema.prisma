@@ -4830,3 +4830,49 @@ model DiscontinuedItemSetting {
   updatedBy String?
   updatedAt DateTime @updatedAt
 }
+
+/// Customer Map snapshot: one row per counted sale and where it belongs. Rebuilt from orders
+/// and Adapt history by the nightly sync, so the map reads this instead of every order.
+model CustomerMapSale {
+  id             String   @id @default(cuid())
+  companyId      String
+  /// "order" or "adapt".
+  source         String
+  /// Order id or AdaptPurchaseHistory id.
+  sourceId       String
+  /// contact:<id>, phone:<n>, email:<e> or customer:<id>; null when the sale has no customer.
+  customerKey    String?
+  /// "online" or "shop".
+  channel        String
+  district       String?
+  /// Town on the map, for the city-level heatmap (online sales only).
+  city           String?
+  shopKey        String?
+  /// Why no district, for the fix-up list.
+  unmatchedLabel String?
+  /// Order date: order createdAt, or the Adapt invoice date.
+  saleDate       DateTime
+  syncedAt       DateTime @default(now())
+
+  @@unique([companyId, source, sourceId])
+  @@index([companyId, saleDate])
+  @@index([companyId, syncedAt])
+}
+
+/// Where the Customer Map sync has got to for a company (what it has already read).
+model CustomerMapSyncState {
+  companyId          String    @id
+  ordersUpdatedAt    DateTime?
+  ordersAfterId      String?
+  returnsUpdatedAt   DateTime?
+  returnsAfterId     String?
+  adaptUpdatedAt     DateTime?
+  adaptAfterId       String?
+  /// Set while a full rebuild is in progress; rows not touched since are removed when it ends.
+  fullBuildStartedAt DateTime?
+  lastFullBuildAt    DateTime?
+  lastSyncAt         DateTime?
+  /// Set while a sync is running, so two never run at once.
+  lockedUntil        DateTime?
+  updatedAt          DateTime  @updatedAt
+}

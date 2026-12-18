@@ -48,6 +48,7 @@ import {
   Target,
   HeartPulse,
   Stethoscope,
+  MapPinned,
 } from "lucide-react";
 import { usePathname, useSearchParams } from "next/navigation";
 import {
@@ -232,6 +233,7 @@ export function AppSidebar({
   const canReadBookNotes = hasSidebarPermission("book_notes.read");
   const canViewCustomerInsight = hasSidebarPermission("contacts.insight.read");
   const canRegisterUsers = hasSidebarPermission("contacts.register");
+  const canViewCustomerMap = hasSidebarPermission("contacts.customer_map.read");
   const fulfillmentLinks = [
     {
       href: "/dashboard/fulfillment/sample-free-issue",
@@ -568,6 +570,19 @@ export function AppSidebar({
                   isActive={pathname === "/dashboard/consultation-insights"}
                 />
               )}
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+        {canViewCustomerMap && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Customer Analysis</SidebarGroupLabel>
+            <SidebarGroupContent>
+              <NavItem
+                href="/dashboard/customer-analysis/customer-map"
+                icon={MapPinned}
+                label="Customer Map"
+                isActive={pathname === "/dashboard/customer-analysis/customer-map"}
+              />
             </SidebarGroupContent>
           </SidebarGroup>
         )}
