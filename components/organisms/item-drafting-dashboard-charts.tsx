@@ -383,7 +383,7 @@ export function ItemDraftingDashboardCharts({
         <button
           type="button"
           onClick={() => setHeldOpen(true)}
-          title="Items waiting out their one month before Purchasing Approval"
+          title="Items waiting out their 4 days before Purchasing Approval"
           className="rounded-2xl border border-dashed border-border bg-card px-4 py-3 text-left shadow-xs transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md"
         >
           <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
@@ -398,7 +398,7 @@ export function ItemDraftingDashboardCharts({
           <DialogHeader>
             <DialogTitle>On hold ({formatNumber(held.length)})</DialogTitle>
             <DialogDescription>
-              Out of stock less than a month ago: each item appears in Purchasing Approval as Waiting on its hold-until
+              Out of stock less than 4 days ago: each item appears in Purchasing Approval as Waiting on its hold-until
               date if its stock is still 0 (checked every night). Read only.
             </DialogDescription>
           </DialogHeader>

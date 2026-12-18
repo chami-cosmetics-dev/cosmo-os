@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  addCalendarMonth,
+  addHoldPeriod,
   colomboDateOf,
   colomboMidnight,
   HOLD_EVENTS,
@@ -20,15 +20,15 @@ const move = (postingDate: string, qty: number, time = "10:00:00"): LedgerMove =
   qty,
 });
 
-describe("calendar month", () => {
-  it("adds one calendar month", () => {
-    expect(addCalendarMonth("2026-12-09")).toBe("2027-01-09");
-    expect(addCalendarMonth("2026-11-30")).toBe("2026-12-30");
+describe("hold period", () => {
+  it("adds 4 days after the final piece sold out", () => {
+    expect(addHoldPeriod("2026-12-09")).toBe("2026-12-13");
+    expect(addHoldPeriod("2026-11-28")).toBe("2026-12-02");
   });
-  it("clamps to the month's last day", () => {
-    expect(addCalendarMonth("2027-01-31")).toBe("2027-02-28");
-    expect(addCalendarMonth("2028-01-31")).toBe("2028-02-29");
-    expect(addCalendarMonth("2026-08-31")).toBe("2026-09-30");
+  it("crosses month and year ends, and leap days", () => {
+    expect(addHoldPeriod("2026-12-29")).toBe("2027-01-02");
+    expect(addHoldPeriod("2027-02-26")).toBe("2027-03-02");
+    expect(addHoldPeriod("2028-02-26")).toBe("2028-03-01");
   });
   it("Sri Lanka midnight round-trips; reached on the day itself", () => {
     expect(colomboDateOf(colomboMidnight("2027-01-09"))).toBe("2027-01-09");
@@ -99,15 +99,15 @@ describe("hold decisions", () => {
 });
 
 describe("settle with the stock-out date", () => {
-  it("one-time check: < 1 month → hold; ≥ 1 month → stay Waiting; none → needs review", () => {
-    expect(settleWithStockout("backfillHold", "2026-11-20", "2026-12-10")).toEqual({
+  it("one-time check: < 4 days → hold; ≥ 4 days → stay Waiting; none → needs review", () => {
+    expect(settleWithStockout("backfillHold", "2026-12-08", "2026-12-10")).toEqual({
       decision: "backfillHold",
-      stockoutDate: "2026-11-20",
-      holdUntil: "2026-12-20",
+      stockoutDate: "2026-12-08",
+      holdUntil: "2026-12-12",
       onHold: true,
     });
-    expect(settleWithStockout("backfillHold", "2026-11-10", "2026-12-10").decision).toBe("backfillStay");
-    expect(settleWithStockout("backfillHold", "2026-11-10", "2026-12-10").onHold).toBe(false);
+    expect(settleWithStockout("backfillHold", "2026-12-06", "2026-12-10").decision).toBe("backfillStay");
+    expect(settleWithStockout("backfillHold", "2026-12-06", "2026-12-10").onHold).toBe(false);
     expect(settleWithStockout("backfillHold", null, "2026-12-10")).toEqual({
       decision: "backfillReview",
       stockoutDate: null,
@@ -119,7 +119,7 @@ describe("settle with the stock-out date", () => {
     expect(settleWithStockout("newLine", null, "2026-12-10")).toEqual({
       decision: "newLine",
       stockoutDate: "2026-12-10",
-      holdUntil: "2027-01-10",
+      holdUntil: "2026-12-14",
       onHold: true,
     });
   });

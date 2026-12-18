@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Pagination } from "@/components/ui/pagination";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { WEEKLY_REMINDER_SKIPPED_REASON } from "@/lib/discontinued-items/weekly-reminder";
 import { formatAppDate, formatAppDateTimeShort } from "@/lib/format-datetime";
 import { NIGHTLY_LOGS_DEFAULT_LIMIT, type NightlyLogsPagination } from "@/lib/nightly-logs";
 import { notify } from "@/lib/notify";
@@ -30,6 +31,7 @@ const PART_TONE: Record<PurchasingMailPart, string> = {
   newly_added_review: "bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200",
   newly_added_follow_up: "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/40 dark:text-indigo-200",
   active_again: "bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200",
+  discontinued_weekly_reminder: "bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200",
 };
 
 /** When each mail goes out, shown under its name in the summary. */
@@ -39,6 +41,7 @@ const PART_SCHEDULE: Record<PurchasingMailPart, string> = {
   newly_added_review: "Monthly, first Tuesday 9:00 AM",
   newly_added_follow_up: "Monthly, 15th 9:00 AM (weekend → Monday)",
   active_again: "Item Drafting schedule",
+  discontinued_weekly_reminder: "Mondays 10:00 AM (only when work is pending)",
 };
 
 const MONTHS = [
@@ -54,6 +57,10 @@ function mailDateLabel(log: StockHealthMailLogDto): string {
   }
   if (log.part === "active_again") {
     return `Batch from ${formatAppDateTimeShort(`${log.mailDate.replace(" ", "T")}+05:30`)}`;
+  }
+  if (log.part === "discontinued_weekly_reminder") {
+    const [y, m, d] = log.mailDate.split("-");
+    return `Monday ${d}.${m}.${y}`;
   }
   return `Mail date ${formatAppDate(`${log.mailDate}T12:00:00+05:30`)}`;
 }
@@ -290,6 +297,9 @@ export function StockHealthMailLogsPanel({ initialLogs, initialPagination, initi
                       <p className="truncate text-sm text-muted-foreground" title={log.recipients}>
                         {log.recipients || "No recipients"}
                       </p>
+                      {log.status === "skipped" ? (
+                        <p className="text-xs text-amber-700 dark:text-amber-400">{WEEKLY_REMINDER_SKIPPED_REASON}</p>
+                      ) : null}
                       {log.status === "sending" ? (
                         <p className="text-xs text-muted-foreground">Sending now…</p>
                       ) : null}

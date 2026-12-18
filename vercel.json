@@ -150,6 +150,10 @@
       "schedule": "15 * * * *"
     },
     {
+      "path": "/api/cron/discontinued-items-weekly-reminder",
+      "schedule": "30 4 * * 1"
+    },
+    {
       "path": "/api/cron/discontinued-items-verify",
       "schedule": "0 12 * * *"
     },

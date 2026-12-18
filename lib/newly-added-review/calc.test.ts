@@ -247,3 +247,14 @@ describe("send day: first Tuesday of the month, November 2026 on the 24th", () =
     expect(newlyAddedReviewSendDate("2027-11")).toBe("2027-11-02");
   });
 });
+
+describe("keepFirstMailDecisionItems", () => {
+  it("keeps only changes to items created M-4 or earlier (the first mail's decision list)", async () => {
+    const { keepFirstMailDecisionItems } = await import("@/lib/newly-added-review/changes");
+    const item = (sku: string) => ({ sku, productTitle: sku, now: "Top" as const });
+    const changes = { firstMailDate: "2026-12-01", items: [item("AUG"), item("SEP"), item("NONE")] };
+    const created = new Map<string, string | null>([["AUG", "2026-08-30"], ["SEP", "2026-09-01"], ["NONE", null]]);
+    expect(keepFirstMailDecisionItems(changes, created, "2026-12")?.items.map((i) => i.sku)).toEqual(["AUG"]);
+    expect(keepFirstMailDecisionItems(null, created, "2026-12")).toBeNull();
+  });
+});
