@@ -9,6 +9,7 @@ describe("shared merchant emails", () => {
     expect(isSharedMerchantEmail("info@lmj.lk")).toBe(true);
     expect(isSharedMerchantEmail("nirukshi.cosmetics@outlook.com")).toBe(true);
     expect(isSharedMerchantEmail("hpg.inoka@gmail.com")).toBe(true);
+    expect(isSharedMerchantEmail("mnktrading24@gmail.com")).toBe(true);
     expect(isSharedMerchantEmail("oshadhisakya@gmail.com")).toBe(false);
   });
 

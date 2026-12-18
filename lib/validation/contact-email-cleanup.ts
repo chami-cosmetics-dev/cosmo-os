@@ -2,7 +2,11 @@ import { z } from "zod";
 
 import { cuidSchema } from "@/lib/validation";
 
-export const contactEmailCleanupReasonSchema = z.enum(["invalid", "cosmetics_pattern"]);
+export const contactEmailCleanupReasonSchema = z.enum([
+  "invalid",
+  "cosmetics_pattern",
+  "shared_merchant",
+]);
 
 export const contactEmailCleanupListQuerySchema = z.object({
   reason: contactEmailCleanupReasonSchema,

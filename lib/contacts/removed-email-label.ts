@@ -7,5 +7,6 @@ export function formatRemovedEmailLabel(
 ): string {
   const quoted = `'${email}'`;
   if (reason === "cosmetics_pattern") return `cosmetic mail - ${quoted}`;
+  if (reason === "shared_merchant") return `company mail - ${quoted}`;
   return `invalid mail - ${quoted}`;
 }

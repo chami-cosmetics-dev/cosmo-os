@@ -14,6 +14,7 @@ describe("isBlockedAbandonedCheckoutEmail", () => {
     expect(isBlockedAbandonedCheckoutEmail("sales@cosmetics.lk", new Set())).toBe(true);
     expect(isBlockedAbandonedCheckoutEmail("someone@cosmetics.lk", new Set())).toBe(true);
     expect(isBlockedAbandonedCheckoutEmail("hpg.inoka@gmail.com", new Set())).toBe(true);
+    expect(isBlockedAbandonedCheckoutEmail("mnktrading24@gmail.com", new Set())).toBe(true);
   });
 
   it("allows normal customer emails", () => {

@@ -2844,7 +2844,7 @@ model ContactRemovedEmail {
   companyId       String
   contactId       String
   email           String
-  /// invalid | cosmetics_pattern
+  /// invalid | cosmetics_pattern | shared_merchant
   reason          String
   removedAt       DateTime      @default(now())
   removedByUserId String?
