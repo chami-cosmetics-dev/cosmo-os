@@ -9,6 +9,7 @@ datasource db {
 }
 
 model Company {
+  customerReportConfig                CustomerReportConfig?
   id                                  String                               @id @default(cuid())
   name                                String
   employeeSize                        String?
@@ -147,6 +148,13 @@ model Company {
   salesReportConfig                   SalesReportConfig?
   orderAvailabilityPriorityWarehouses OrderAvailabilityPriorityWarehouse[]
   citypakOverdueUpdates               CitypakOverdueUpdate[]
+}
+
+model CustomerReportConfig {
+  companyId String @id
+  merchants String[]
+  updatedAt DateTime @updatedAt
+  company Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
 }
 
 model SalesReportConfig {
