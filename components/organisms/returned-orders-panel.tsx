@@ -255,6 +255,7 @@ export function ReturnedOrdersPanel({
         item.customerEmail,
         item.customerPhone,
         item.merchant,
+        item.merchantCouponCode,
         item.shippingService,
         item.riderName,
         item.returnRemark,
@@ -863,7 +864,7 @@ export function ReturnedOrdersPanel({
           <Input
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search invoice, merchant, customer, phone, remark..."
+            placeholder="Search invoice, MER, merchant, customer, phone, remark..."
             className="pl-9"
             aria-label="Search returned orders"
           />

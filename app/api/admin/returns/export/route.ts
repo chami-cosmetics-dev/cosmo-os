@@ -38,6 +38,7 @@ export async function GET(request: NextRequest) {
         item.customerEmail,
         item.customerPhone,
         item.merchant,
+        item.merchantCouponCode,
         item.shippingService,
         item.riderName,
         item.returnRemark,

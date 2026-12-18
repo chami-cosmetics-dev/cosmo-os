@@ -18,6 +18,8 @@ const SHARED_MERCHANT_EMAILS = new Set([
   "nilmini.cosmetics@gmail.com",
   // Merchant/staff checkout Gmail reused on hundreds of customer Adapt/ERP rows
   "hpg.inoka@gmail.com",
+  // Company / outlet Gmail reused on customer Adapt rows — not a real customer mailbox
+  "mnktrading24@gmail.com",
 ]);
 
 const SHARED_MERCHANT_EMAIL_SUFFIXES = [

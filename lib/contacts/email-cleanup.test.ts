@@ -6,6 +6,7 @@ import {
   emailMatchesReason,
   isInvalidContactEmail,
   matchesCosmeticsPattern,
+  matchesSharedMerchantEmail,
 } from "@/lib/contacts/email-cleanup";
 import { formatRemovedEmailLabel } from "@/lib/contacts/removed-email-label";
 
@@ -67,11 +68,21 @@ describe("email-cleanup helpers", () => {
     });
   });
 
+  describe("matchesSharedMerchantEmail", () => {
+    it("matches known company / shared merchant inboxes", () => {
+      expect(matchesSharedMerchantEmail("mnktrading24@gmail.com")).toBe(true);
+      expect(matchesSharedMerchantEmail("sales@cosmetics.lk")).toBe(true);
+      expect(matchesSharedMerchantEmail("customer@gmail.com")).toBe(false);
+    });
+  });
+
   describe("emailMatchesReason", () => {
     it("respects reason-specific rules", () => {
       expect(emailMatchesReason("not-an-email", "invalid")).toBe(true);
       expect(emailMatchesReason("cosmetics@x.com", "invalid")).toBe(false);
       expect(emailMatchesReason("cosmetics@x.com", "cosmetics_pattern")).toBe(true);
+      expect(emailMatchesReason("mnktrading24@gmail.com", "shared_merchant")).toBe(true);
+      expect(emailMatchesReason("customer@gmail.com", "shared_merchant")).toBe(false);
     });
   });
 
@@ -80,6 +91,9 @@ describe("email-cleanup helpers", () => {
       expect(formatRemovedEmailLabel("invalid", "bad@")).toBe("invalid mail - 'bad@'");
       expect(formatRemovedEmailLabel("cosmetics_pattern", "sales@cosmetics.lk")).toBe(
         "cosmetic mail - 'sales@cosmetics.lk'"
+      );
+      expect(formatRemovedEmailLabel("shared_merchant", "mnktrading24@gmail.com")).toBe(
+        "company mail - 'mnktrading24@gmail.com'"
       );
     });
   });

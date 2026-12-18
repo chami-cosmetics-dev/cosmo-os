@@ -80,7 +80,11 @@ export function serializeContactInsight(input: {
     ),
     removedEmails: (input.removedEmails ?? [])
       .map((row): ContactRemovedEmailDto | null => {
-        if (row.reason !== "cosmetics_pattern" && row.reason !== "invalid") {
+        if (
+          row.reason !== "cosmetics_pattern" &&
+          row.reason !== "invalid" &&
+          row.reason !== "shared_merchant"
+        ) {
           return null;
         }
         return {

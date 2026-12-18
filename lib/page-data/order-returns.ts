@@ -1,6 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { formatInvoiceOrderReference } from "@/lib/fulfillment-order-reference";
-import { resolveOrderMerchantLabel } from "@/lib/order-merchant-coupon";
+import {
+  getMerchantCouponCode,
+  resolveOrderMerchantLabel,
+} from "@/lib/order-merchant-coupon";
 import { reconcilePendingApprovalsForErpResolvedOrders } from "@/lib/approval-workflow";
 import {
   formatAppIsoDate,
@@ -20,6 +23,8 @@ export type ReturnTrackingItem = {
   orderNumber: string | null;
   sourceName: string | null;
   merchant: string | null;
+  /** MER / wholesale coupon code when known (searchable even if merchant column shows name). */
+  merchantCouponCode: string | null;
   customerName: string | null;
   customerEmail: string | null;
   customerPhone: string | null;
@@ -169,7 +174,7 @@ export async function fetchReturnsTrackingData(input: {
         actionDate: true,
         returnedBy: { select: { id: true, name: true, email: true } },
         rider: { select: { id: true, name: true, mobile: true } },
-        merchantUser: { select: { id: true, name: true, email: true } },
+        merchantUser: { select: { id: true, name: true, email: true, couponCodes: true } },
         order: {
           select: {
             orderNumber: true,
@@ -184,6 +189,7 @@ export async function fetchReturnsTrackingData(input: {
             paymentGatewayNames: true,
             sourceName: true,
             discountCodes: true,
+            rawPayload: true,
             shippingAddress: true,
             revertedFromInvoiceCompleteAt: true,
             customer: { select: { firstName: true, lastName: true } },
@@ -217,7 +223,16 @@ export async function fetchReturnsTrackingData(input: {
         assignedMerchant: item.merchantUser ?? item.order.assignedMerchant,
         sourceName: item.order.sourceName,
         discountCodes: item.order.discountCodes,
-        assignedMerchantCouponCodes: item.order.assignedMerchant?.couponCodes ?? null,
+        rawPayload: item.order.rawPayload,
+        assignedMerchantCouponCodes:
+          item.order.assignedMerchant?.couponCodes ?? item.merchantUser?.couponCodes ?? null,
+      }),
+      merchantCouponCode: getMerchantCouponCode({
+        sourceName: item.order.sourceName,
+        discountCodes: item.order.discountCodes,
+        rawPayload: item.order.rawPayload,
+        assignedMerchantCouponCodes:
+          item.order.assignedMerchant?.couponCodes ?? item.merchantUser?.couponCodes ?? null,
       }),
       customerName: pickCustomerName({
         customer: item.order.customer,
