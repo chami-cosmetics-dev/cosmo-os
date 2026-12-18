@@ -4964,6 +4964,7 @@ model CustomerMapSyncState {
   /// Set while a sync is running, so two never run at once.
   lockedUntil        DateTime?
   updatedAt          DateTime  @updatedAt
+}
 
 model PriceUpdateRequest {
   id String @id @default(cuid())
