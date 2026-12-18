@@ -4,6 +4,7 @@ import { ingestParsedErpSalesInvoice } from "@/lib/erp-sales-invoice-ingest";
 import { unwrapErpWebhookPayload } from "@/lib/erpnext-customer-display-name";
 import { prisma } from "@/lib/prisma";
 import { erpnextSalesInvoiceWebhookSchema } from "@/lib/validation/erpnext-sales-invoice";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -56,7 +57,7 @@ async function resolveInstanceSecret(company: string): Promise<{
   };
 }
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const incomingSecret = request.headers.get("x-erpnext-secret") ?? "";
 
   let rawPayload: unknown;
@@ -121,3 +122,5 @@ export async function POST(request: NextRequest) {
   }
   return NextResponse.json(result);
 }
+
+export const POST = timedReport("webhooks/erpnext/sales-invoice", handlePost, { logQuery: false });

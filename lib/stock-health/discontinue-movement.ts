@@ -9,11 +9,11 @@ import type { StockHealthStatus } from "@/lib/stock-health/config";
 export type MovementItem = { commonSku: string; itemName: string | null };
 
 /** Priorities an item can move to / come from (everything except Discontinue). */
-export const DISCONTINUE_MOVE_STATUSES = ["Top", "Low", "Newly Added", "Blank"] as const;
+export const DISCONTINUE_MOVE_STATUSES = ["Top", "Top Priority / WS", "Low", "Newly Added", "Blank"] as const;
 type MoveStatus = (typeof DISCONTINUE_MOVE_STATUSES)[number];
 
 /** Priorities a normal move into Discontinue comes from (Blank / new = system error). */
-export const DISCONTINUE_FROM_STATUSES = ["Top", "Low", "Newly Added"] as const;
+export const DISCONTINUE_FROM_STATUSES = ["Top", "Top Priority / WS", "Low", "Newly Added"] as const;
 type FromStatus = (typeof DISCONTINUE_FROM_STATUSES)[number];
 
 export type DiscontinueMovement = {
@@ -47,10 +47,10 @@ export function buildDiscontinueMovement(
   const currBySku = new Map(current.map((c) => [c.commonSku, c]));
   const movement: DiscontinueMovement = {
     previousCount: 0,
-    movedOut: { Top: [], Low: [], "Newly Added": [], Blank: [] },
+    movedOut: { Top: [], "Top Priority / WS": [], Low: [], "Newly Added": [], Blank: [] },
     noLongerCounted: [],
     stayed: 0,
-    movedIn: { Top: [], Low: [], "Newly Added": [] },
+    movedIn: { Top: [], "Top Priority / WS": [], Low: [], "Newly Added": [] },
     systemErrors: [],
     currentCount: 0,
   };

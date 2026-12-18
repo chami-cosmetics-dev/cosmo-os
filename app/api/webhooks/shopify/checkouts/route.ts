@@ -5,6 +5,7 @@ import { verifyShopifyWebhook } from "@/lib/shopify-webhook";
 import { shopifyCheckoutWebhookSchema } from "@/lib/validation/shopify-checkout";
 import { LIMITS } from "@/lib/validation";
 import { upsertAbandonedCheckoutFromWebhook } from "@/lib/shopify-abandoned-checkout-webhook";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -27,7 +28,7 @@ function getWebhookLogMeta(request: NextRequest) {
  *   Format: JSON
  *   Use the same webhook signing secret already stored in Cosmo/Vault company settings.
  */
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const rawBody = await request.text();
   const hmacHeader = request.headers.get("x-shopify-hmac-sha256");
   const shopifyTopic = request.headers.get("x-shopify-topic") ?? null;
@@ -136,3 +137,5 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Processing failed" }, { status: 500 });
   }
 }
+
+export const POST = timedReport("webhooks/shopify/checkouts", handlePost, { logQuery: false });

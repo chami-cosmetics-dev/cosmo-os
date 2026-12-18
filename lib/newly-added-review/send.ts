@@ -16,7 +16,7 @@ import {
 } from "@/lib/email-logs/mail-log-store";
 import { parseEmailAddressList } from "@/lib/email-templates/render";
 import { formatAppDateTime, formatAppIsoDate, formatAppIsoDateTime } from "@/lib/format-datetime";
-import { loadSkuCatalog } from "@/lib/item-trends/catalog";
+import { loadSkuCatalog, type SkuCatalogEntry } from "@/lib/item-trends/catalog";
 import {
   computeStockTrendMetrics,
   currentStockBySku,
@@ -28,43 +28,55 @@ import { sendStockHealthSummaryEmail } from "@/lib/maileroo";
 import {
   buildNewlyAddedReview,
   monthKeyOf,
+  newlyAddedFollowUpSendDate,
   newlyAddedReviewSendDate,
+  NEWLY_ADDED_MAIL_KINDS,
   NEWLY_ADDED_STATUS,
   unitsByMonth,
+  type NewlyAddedMailKind,
   type NewlyAddedReview,
 } from "@/lib/newly-added-review/calc";
+import type { NewlyAddedChanges } from "@/lib/newly-added-review/changes";
+import { loadChangesSinceFirstMail, saveFirstMailItems } from "@/lib/newly-added-review/changes.server";
 import { buildNewlyAddedReviewMail, newlyAddedReviewPlaceholders } from "@/lib/newly-added-review/mail-html";
-import { NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE } from "@/lib/newly-added-review/mail-templates";
+import { NEWLY_ADDED_MAIL_TEMPLATES } from "@/lib/newly-added-review/mail-templates";
 import { buildNewlyAddedReviewWorkbook } from "@/lib/newly-added-review/workbook";
 import { getAllOsfErpInstances } from "@/lib/osf/erp-stock";
 import { resolveProductPriority } from "@/lib/osf/assist-window";
 import { prisma } from "@/lib/prisma";
-import { normalizeSkuKey } from "@/lib/product-items/erp-priority-sync";
+import { fetchErpProductPriorities, normalizeSkuKey, resolveErpSlots } from "@/lib/product-items/erp-priority-sync";
 import { getSalesBudgetSalesData } from "@/lib/sales-budget/sales-data";
 import { stockHealthStatusOf } from "@/lib/stock-health/calc";
 
 type MailAttachment = { fileName: string; contentType: string; contentBase64: string };
 
 /**
- * The saved Email Template (Settings → Email Templates → "Newly Added Priority Review"):
- * Subject / Body (blank → default) and To / CC (none until someone adds them).
+ * The mail's saved Email Template (Settings → Email Templates; each kind has its own):
+ * Subject / Body (blank → default). To / CC are always the review template's (none until someone
+ * adds them), so the follow-up goes to the same people as the first mail.
  */
-async function loadTemplate(companyId: string) {
-  const [stored, company] = await Promise.all([
+async function loadTemplate(companyId: string, kind: NewlyAddedMailKind) {
+  const builtin = NEWLY_ADDED_MAIL_TEMPLATES[kind];
+  const findTemplate = (key: string) =>
     prisma.emailTemplate.findUnique({
-      where: { companyId_key: { companyId, key: NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE.key } },
+      where: { companyId_key: { companyId, key } },
       select: { name: true, subject: true, bodyHtml: true, recipients: true, ccRecipients: true },
-    }),
+    });
+  const [stored, review, company] = await Promise.all([
+    findTemplate(builtin.key),
+    kind === "review" ? null : findTemplate(NEWLY_ADDED_MAIL_TEMPLATES.review.key),
     prisma.company.findUnique({ where: { id: companyId }, select: { name: true } }),
   ]);
-  const to = parseEmailAddressList(stored?.recipients);
-  const cc = parseEmailAddressList(stored?.ccRecipients).filter((email) => !to.includes(email));
+  const list = kind === "review" ? stored : review;
+  const to = parseEmailAddressList(list?.recipients);
+  const cc = parseEmailAddressList(list?.ccRecipients).filter((email) => !to.includes(email));
   return {
-    name: stored?.name || NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE.name,
+    /** The template whose To / CC are used (named in recipient errors). */
+    recipientsTemplateName: list?.name || NEWLY_ADDED_MAIL_TEMPLATES.review.name,
     subject: stored?.subject ?? null,
     bodyHtml: stored?.bodyHtml ?? null,
     recipients: { to, cc } as MailRecipients,
-    invalidRecipients: invalidEmailEntries(stored?.recipients, stored?.ccRecipients),
+    invalidRecipients: invalidEmailEntries(list?.recipients, list?.ccRecipients),
     companyName: company?.name ?? "",
   };
 }
@@ -74,15 +86,34 @@ function xlsxAttachment({ fileName, buffer }: { fileName: string; buffer: Buffer
 }
 
 /**
- * Send log: the Stock Health mails' table (no new table), part = this, mailDate = "YYYY-MM"
- * (the mail month) — so one send per company per month.
+ * Send log: the Stock Health mails' table (no new table), part = the kind's, mailDate =
+ * "YYYY-MM" (the mail month) — so one send of each kind per company per month.
  */
-export const NEWLY_ADDED_REVIEW_LOG_PART = "newly_added_review";
-const LOG_PART = NEWLY_ADDED_REVIEW_LOG_PART;
+export const NEWLY_ADDED_LOG_PARTS = {
+  review: "newly_added_review",
+  follow_up: "newly_added_follow_up",
+} as const satisfies Record<NewlyAddedMailKind, string>;
+
+/** The kind a log row is for; null = another mail's row. */
+export function newlyAddedMailKindOf(part: string): NewlyAddedMailKind | null {
+  return NEWLY_ADDED_MAIL_KINDS.find((kind) => NEWLY_ADDED_LOG_PARTS[kind] === part) ?? null;
+}
+
+/** The review's Excel; the follow-up's has its own file name so the two are not mixed up. */
+async function buildExcel(
+  { review, changes }: MailData,
+  kind: NewlyAddedMailKind,
+): Promise<{ fileName: string; buffer: Buffer }> {
+  const isFollowUp = kind === "follow_up";
+  const file = await buildNewlyAddedReviewWorkbook(review, formatAppIsoDateTime(new Date()), isFollowUp ? changes : undefined);
+  return isFollowUp ? { ...file, fileName: file.fileName.replace(/\.xlsx$/, "-follow-up.xlsx") } : file;
+}
+
 const XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
 export type NewlyAddedReviewMailResult = {
   companyId: string;
+  kind: NewlyAddedMailKind;
   mailMonth: string;
   status: "sent" | "failed" | "preview" | "skipped_no_recipients" | "skipped_already_sent" | "skipped_wrong_day";
   recipientCount: number;
@@ -93,15 +124,74 @@ export type NewlyAddedReviewMailResult = {
   error?: string;
 };
 
+type CatalogPriority = { entry: SkuCatalogEntry; priority: string | null };
+
+/**
+ * Every catalog item with its priority. `live` reads Product Priority from the ERPs now (read
+ * only) instead of Cosmo's copy, which is synced once a day (afternoon): the follow-up must not
+ * say "no changes" because of a change that has not been synced yet. An ERP error throws; an
+ * ERP that is not set up keeps the saved value (as the sync does).
+ */
+async function loadCatalogPriorities(companyId: string, live: boolean): Promise<CatalogPriority[]> {
+  const entries = [...(await loadSkuCatalog(companyId)).values()];
+  if (!live) {
+    return entries.map((entry) => ({
+      entry,
+      priority: resolveProductPriority(entry.erp1ProductPriority, entry.erp2ProductPriority),
+    }));
+  }
+  const instances = await getAllOsfErpInstances(companyId);
+  const slots = resolveErpSlots(instances);
+  const [erp1, erp2] = await Promise.all(
+    [slots.erp1, slots.erp2].map(async (slot) => {
+      const instance = instances.find((i) => i.id === slot?.id);
+      return instance ? (await fetchErpProductPriorities(instance.cfg)).bySku : null;
+    }),
+  );
+  return entries.map((entry) => {
+    const key = normalizeSkuKey(entry.sku);
+    const priority = resolveProductPriority(
+      erp1 ? erp1.get(key) : entry.erp1ProductPriority,
+      erp2 ? erp2.get(key) : entry.erp2ProductPriority,
+    );
+    return { entry, priority };
+  });
+}
+
+type MailData = {
+  review: NewlyAddedReview;
+  /** Follow-up only: what changed since the first mail; null = cannot be told. */
+  changes: NewlyAddedChanges | null;
+};
+
+async function loadMailData(companyId: string, kind: NewlyAddedMailKind, mailMonth: string): Promise<MailData> {
+  const isFollowUp = kind === "follow_up";
+  const catalog = await loadCatalogPriorities(companyId, isFollowUp);
+  const [review, changes] = await Promise.all([
+    loadNewlyAddedReview(companyId, mailMonth, catalog),
+    isFollowUp
+      ? loadChangesSinceFirstMail(
+          companyId,
+          mailMonth,
+          catalog.map(({ entry, priority }) => ({ sku: entry.sku, brand: entry.brand, priority })),
+        )
+      : null,
+  ]);
+  return { review, changes };
+}
+
 /**
  * Every variant SKU currently Newly Added (Item Trends catalog + priority), with Item Trends'
  * created date (earliest stock-in, every warehouse / ERP) and live stock (every warehouse).
  */
-export async function loadNewlyAddedReview(companyId: string, mailMonth: string): Promise<NewlyAddedReview> {
-  const catalog = await loadSkuCatalog(companyId);
-  const candidates = [...catalog.values()]
-    .map((entry) => ({ entry, priority: resolveProductPriority(entry.erp1ProductPriority, entry.erp2ProductPriority) }))
-    .filter(({ priority }) => stockHealthStatusOf(priority) === NEWLY_ADDED_STATUS);
+export async function loadNewlyAddedReview(
+  companyId: string,
+  mailMonth: string,
+  catalog?: CatalogPriority[],
+): Promise<NewlyAddedReview> {
+  const candidates = (catalog ?? (await loadCatalogPriorities(companyId, false))).filter(
+    ({ priority }) => stockHealthStatusOf(priority) === NEWLY_ADDED_STATUS,
+  );
   if (candidates.length === 0) return buildNewlyAddedReview([], mailMonth);
 
   const instances = await getAllOsfErpInstances(companyId);
@@ -148,38 +238,48 @@ export function currentMailMonth(now = new Date()): string {
 
 async function buildMail(
   companyId: string,
+  kind: NewlyAddedMailKind,
   mailMonth: string,
   template: Awaited<ReturnType<typeof loadTemplate>>,
   options: { test: boolean; attach: boolean },
 ) {
-  const review = await loadNewlyAddedReview(companyId, mailMonth);
+  const data = await loadMailData(companyId, kind, mailMonth);
+  const { review, changes } = data;
   const mail = buildNewlyAddedReviewMail(review, {
+    kind,
+    changes,
     test: options.test,
     template,
     companyName: template.companyName,
     generatedAt: formatAppDateTime(new Date()),
   });
   const attachments = options.attach
-    ? [xlsxAttachment(await buildNewlyAddedReviewWorkbook(review, formatAppIsoDateTime(new Date())))]
+    ? [xlsxAttachment(await buildExcel(data, kind))]
     : [];
   return { review, mail: { ...mail, attachments } };
 }
 
-const logKey = (companyId: string, mailMonth: string) => ({
-  companyId_mailDate_part: { companyId, mailDate: mailMonth, part: LOG_PART },
+const logKey = (companyId: string, kind: NewlyAddedMailKind, mailMonth: string) => ({
+  companyId_mailDate_part: { companyId, mailDate: mailMonth, part: NEWLY_ADDED_LOG_PARTS[kind] },
 });
 
-async function alreadySent(companyId: string, mailMonth: string): Promise<boolean> {
-  const row = await prisma.stockHealthSummaryMail.findUnique({ where: logKey(companyId, mailMonth), select: { status: true } });
+async function alreadySent(companyId: string, kind: NewlyAddedMailKind, mailMonth: string): Promise<boolean> {
+  const row = await prisma.stockHealthSummaryMail.findUnique({ where: logKey(companyId, kind, mailMonth), select: { status: true } });
   return row !== null && row.status !== "failed";
 }
 
 /** Claims this month's send (a failed one can be claimed again). Null = someone else has it. */
-async function claimSend(companyId: string, mailMonth: string, recipients: MailRecipients): Promise<string | null> {
+async function claimSend(
+  companyId: string,
+  kind: NewlyAddedMailKind,
+  mailMonth: string,
+  recipients: MailRecipients,
+): Promise<string | null> {
+  const part = NEWLY_ADDED_LOG_PARTS[kind];
   const data = { status: "sending", recipients: recipientsText(recipients), error: null };
   try {
     const row = await prisma.stockHealthSummaryMail.create({
-      data: { companyId, mailDate: mailMonth, part: LOG_PART, ...data },
+      data: { companyId, mailDate: mailMonth, part, ...data },
       select: { id: true },
     });
     return row.id;
@@ -187,17 +287,17 @@ async function claimSend(companyId: string, mailMonth: string, recipients: MailR
     if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== "P2002") throw error;
   }
   const { count } = await prisma.stockHealthSummaryMail.updateMany({
-    where: { companyId, mailDate: mailMonth, part: LOG_PART, status: "failed" },
+    where: { companyId, mailDate: mailMonth, part, status: "failed" },
     data,
   });
   if (count === 0) return null;
-  const row = await prisma.stockHealthSummaryMail.findUnique({ where: logKey(companyId, mailMonth), select: { id: true } });
+  const row = await prisma.stockHealthSummaryMail.findUnique({ where: logKey(companyId, kind, mailMonth), select: { id: true } });
   return row?.id ?? null;
 }
 
 /** Why the template's To / CC cannot be used (no To, invalid address), or null. */
 function templateProblem(template: Awaited<ReturnType<typeof loadTemplate>>): string | null {
-  return recipientProblem({ templateName: template.name, to: template.recipients.to, invalid: template.invalidRecipients });
+  return recipientProblem({ templateName: template.recipientsTemplateName, to: template.recipients.to, invalid: template.invalidRecipients });
 }
 
 /** Sends a claimed mail and records the outcome (row status + one attempt). */
@@ -218,7 +318,7 @@ async function deliverClaimedMail(
 }
 
 /**
- * The scheduled send for one company: at most once per month (Asia/Colombo), to the Email
+ * The scheduled send of one kind for one company: at most once per month (Asia/Colombo), to the Email
  * Template's To / CC (Settings → Email Templates). Every outcome is logged (Email Logs →
  * Stock Mails): no / invalid recipients and a data load error count as failed, with the
  * reason, so the mail can be resent.
@@ -226,49 +326,53 @@ async function deliverClaimedMail(
 export async function sendScheduledNewlyAddedReviewMail(
   companyId: string,
   mailMonth = currentMailMonth(),
+  kind: NewlyAddedMailKind = "review",
 ): Promise<NewlyAddedReviewMailResult> {
-  const template = await loadTemplate(companyId);
+  const template = await loadTemplate(companyId, kind);
+  const logPart = NEWLY_ADDED_LOG_PARTS[kind];
   const recipients = template.recipients;
   const result = (status: NewlyAddedReviewMailResult["status"], extra: Partial<NewlyAddedReviewMailResult> = {}) => ({
     companyId,
+    kind,
     mailMonth,
     status,
     recipientCount: recipients.to.length + recipients.cc.length,
     ...extra,
   });
 
-  if (await alreadySent(companyId, mailMonth)) {
-    console.log(`[newly-added-review-mail] already sent for ${mailMonth} (company ${companyId}) — skipped.`);
+  if (await alreadySent(companyId, kind, mailMonth)) {
+    console.log(`[newly-added-review-mail] ${kind} already sent for ${mailMonth} (company ${companyId}) — skipped.`);
     return result("skipped_already_sent");
   }
   const attempt = { source: "cron" as const, recipients: recipientsText(recipients), triggeredBy: null };
   const problem = templateProblem(template);
   if (problem) {
-    console.warn(`[newly-added-review-mail] "${template.name}" not sent (company ${companyId}, ${mailMonth}): ${problem}`);
-    await recordScheduledMailFailure(companyId, mailMonth, LOG_PART, { ...attempt, error: problem });
+    console.warn(`[newly-added-review-mail] "${NEWLY_ADDED_MAIL_TEMPLATES[kind].name}" not sent (company ${companyId}, ${mailMonth}): ${problem}`);
+    await recordScheduledMailFailure(companyId, mailMonth, logPart, { ...attempt, error: problem });
     return result("failed", { error: problem });
   }
 
   // The slow ERP load happens before the claim, so the claim → send window is short.
   let built: Awaited<ReturnType<typeof buildMail>>;
   try {
-    built = await buildMail(companyId, mailMonth, template, { test: false, attach: true });
+    built = await buildMail(companyId, kind, mailMonth, template, { test: false, attach: true });
   } catch (error) {
     const reason = `Could not build the mail (ERP / sales data load failed): ${errorText(error)}`;
-    console.error(`[newly-added-review-mail] failed for ${mailMonth} (company ${companyId}):`, error);
-    await recordScheduledMailFailure(companyId, mailMonth, LOG_PART, { ...attempt, error: reason });
+    console.error(`[newly-added-review-mail] ${kind} failed for ${mailMonth} (company ${companyId}):`, error);
+    await recordScheduledMailFailure(companyId, mailMonth, logPart, { ...attempt, error: reason });
     return result("failed", { error: reason });
   }
   const { review, mail } = built;
-  const mailId = await claimSend(companyId, mailMonth, recipients);
+  const mailId = await claimSend(companyId, kind, mailMonth, recipients);
   if (!mailId) return result("skipped_already_sent");
 
   const counts = { needsCheck: review.needsCheck.length, allNewlyAdded: review.all.length, subject: mail.subject };
   const delivered = await deliverClaimedMail(mailId, recipients, mail, attempt);
   if (!delivered.ok) {
-    console.error(`[newly-added-review-mail] failed for ${mailMonth} (company ${companyId}):`, delivered.error);
+    console.error(`[newly-added-review-mail] ${kind} failed for ${mailMonth} (company ${companyId}):`, delivered.error);
     return result("failed", { ...counts, error: delivered.error });
   }
+  if (kind === "review") await saveFirstMailItems(companyId, review);
   return result("sent", counts);
 }
 
@@ -285,17 +389,20 @@ export async function resendNewlyAddedReviewMail(input: {
   const claim = await claimMailForResend(input);
   if (!claim.ok) return claim;
   const { row } = claim;
+  const kind = newlyAddedMailKindOf(row.part) ?? "review";
   const attempt = { source: "resend" as const, recipients: row.recipients, triggeredBy: input.triggeredBy };
   try {
-    const template = await loadTemplate(input.companyId);
+    const template = await loadTemplate(input.companyId, kind);
     attempt.recipients = recipientsText(template.recipients);
     const problem = templateProblem(template);
     if (problem) {
       await markMailFailed(row.id, { ...attempt, error: problem });
       return { ok: false, error: problem };
     }
-    const { mail } = await buildMail(input.companyId, row.mailDate, template, { test: false, attach: true });
-    return await deliverClaimedMail(row.id, template.recipients, mail, attempt);
+    const { review, mail } = await buildMail(input.companyId, kind, row.mailDate, template, { test: false, attach: true });
+    const delivered = await deliverClaimedMail(row.id, template.recipients, mail, attempt);
+    if (delivered.ok && kind === "review") await saveFirstMailItems(input.companyId, review);
+    return delivered;
   } catch (error) {
     const reason = `Could not build the mail (ERP / sales data load failed): ${errorText(error)}`;
     console.error(`[newly-added-review-mail] resend failed (mail ${row.id}):`, error);
@@ -307,27 +414,30 @@ export async function resendNewlyAddedReviewMail(input: {
 }
 
 /**
- * The cron (every Tuesday): sends only on the month's send day — the first Tuesday, or the
- * month's override (newlyAddedReviewSendDate); other Tuesdays do nothing.
+ * The crons, one per kind; each sends only on its month's send day, any other day does nothing:
+ * - review (every Tuesday): the first Tuesday, or the month's override (newlyAddedReviewSendDate);
+ * - follow_up (15th–17th): the 15th, a weekend moved to the Monday after (newlyAddedFollowUpSendDate).
  */
 export async function sendScheduledNewlyAddedReviewMailForAllCompanies(
   today = formatAppIsoDate(new Date()),
+  kind: NewlyAddedMailKind = "review",
 ): Promise<NewlyAddedReviewMailResult[]> {
   const mailMonth = monthKeyOf(today)!;
-  const sendDate = newlyAddedReviewSendDate(mailMonth);
+  const sendDate = kind === "review" ? newlyAddedReviewSendDate(mailMonth) : newlyAddedFollowUpSendDate(mailMonth);
   if (today !== sendDate) {
-    console.log(`[newly-added-review-mail] ${today} is not the ${mailMonth} send day (${sendDate}) — nothing sent.`);
-    return [{ companyId: "-", mailMonth, status: "skipped_wrong_day", recipientCount: 0 }];
+    console.log(`[newly-added-review-mail] ${today} is not the ${mailMonth} ${kind} send day (${sendDate}) — nothing sent.`);
+    return [{ companyId: "-", kind, mailMonth, status: "skipped_wrong_day", recipientCount: 0 }];
   }
   const companies = await prisma.company.findMany({ where: { erpnextInstances: { some: {} } }, select: { id: true } });
   const results: NewlyAddedReviewMailResult[] = [];
   for (const company of companies) {
     try {
-      results.push(await sendScheduledNewlyAddedReviewMail(company.id, mailMonth));
+      results.push(await sendScheduledNewlyAddedReviewMail(company.id, mailMonth, kind));
     } catch (error) {
-      console.error(`[newly-added-review-mail] failed for company ${company.id}:`, error);
+      console.error(`[newly-added-review-mail] ${kind} failed for company ${company.id}:`, error);
       results.push({
         companyId: company.id,
+        kind,
         mailMonth,
         status: "failed",
         recipientCount: 0,
@@ -342,9 +452,9 @@ export async function sendScheduledNewlyAddedReviewMailForAllCompanies(
 export async function buildNewlyAddedReviewExcel(
   companyId: string,
   mailMonth = currentMailMonth(),
+  kind: NewlyAddedMailKind = "review",
 ): Promise<{ fileName: string; buffer: Buffer }> {
-  const review = await loadNewlyAddedReview(companyId, mailMonth);
-  return buildNewlyAddedReviewWorkbook(review, formatAppIsoDateTime(new Date()));
+  return buildExcel(await loadMailData(companyId, kind, mailMonth), kind);
 }
 
 /**
@@ -355,14 +465,16 @@ export async function buildNewlyAddedReviewExcel(
 export async function sendTestNewlyAddedReviewMail(
   companyId: string,
   to: string[] | "template",
-  options: { preview?: boolean; mailMonth?: string } = {},
+  options: { preview?: boolean; mailMonth?: string; kind?: NewlyAddedMailKind } = {},
 ): Promise<NewlyAddedReviewMailResult> {
+  const kind = options.kind ?? "review";
   const mailMonth = options.mailMonth ?? currentMailMonth();
-  const template = await loadTemplate(companyId);
+  const template = await loadTemplate(companyId, kind);
   const recipients: MailRecipients = to === "template" ? template.recipients : { to, cc: [] };
-  const { review, mail } = await buildMail(companyId, mailMonth, template, { test: true, attach: !options.preview });
+  const { review, mail } = await buildMail(companyId, kind, mailMonth, template, { test: true, attach: !options.preview });
   const base = {
     companyId,
+    kind,
     mailMonth,
     recipientCount: recipients.to.length + recipients.cc.length,
     subject: mail.subject,
@@ -376,23 +488,26 @@ export async function sendTestNewlyAddedReviewMail(
 }
 
 /**
- * Settings → Email Templates "Send test mail" for this key: the real placeholder values (this
+ * Settings → Email Templates "Send test mail" for either key: the real placeholder values (this
  * month's review) to fill the template being edited, plus the same Excel as the scheduled mail.
  */
 export async function loadNewlyAddedReviewTestPlaceholders(
   companyId: string,
   key: string,
 ): Promise<{ placeholders: Record<string, string>; attachments: MailAttachment[] } | null> {
-  if (key !== NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE.key) return null;
-  const [review, company] = await Promise.all([
-    loadNewlyAddedReview(companyId, currentMailMonth()),
+  const kind = NEWLY_ADDED_MAIL_KINDS.find((k) => NEWLY_ADDED_MAIL_TEMPLATES[k].key === key);
+  if (!kind) return null;
+  const [data, company] = await Promise.all([
+    loadMailData(companyId, kind, currentMailMonth()),
     prisma.company.findUnique({ where: { id: companyId }, select: { name: true } }),
   ]);
   return {
-    placeholders: newlyAddedReviewPlaceholders(review, {
+    placeholders: newlyAddedReviewPlaceholders(data.review, {
+      kind,
+      changes: data.changes,
       companyName: company?.name ?? "",
       generatedAt: formatAppDateTime(new Date()),
     }),
-    attachments: [xlsxAttachment(await buildNewlyAddedReviewWorkbook(review, formatAppIsoDateTime(new Date())))],
+    attachments: [xlsxAttachment(await buildExcel(data, kind))],
   };
 }

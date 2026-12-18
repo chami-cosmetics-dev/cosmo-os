@@ -627,7 +627,12 @@ export function TaskReminderBubbles() {
     const initial = window.setTimeout(() => {
       void loadReminders().finally(() => setLoading(false));
     }, 3000);
-    const interval = window.setInterval(() => void loadReminders(), 60_000);
+    // Hidden tabs don't poll; they catch up as soon as they are shown again.
+    const poll = () => {
+      if (document.visibilityState === "visible") void loadReminders();
+    };
+    const interval = window.setInterval(poll, 60_000);
+    document.addEventListener("visibilitychange", poll);
     // Pages that change a reminder's source (e.g. Discontinued Items buttons) fire this so the
     // bubbles update at once instead of on the next poll.
     const refreshNow = () => void loadReminders();
@@ -635,6 +640,7 @@ export function TaskReminderBubbles() {
     return () => {
       window.clearTimeout(initial);
       window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", poll);
       window.removeEventListener("task-reminders:refresh", refreshNow);
     };
   }, [loadReminders]);

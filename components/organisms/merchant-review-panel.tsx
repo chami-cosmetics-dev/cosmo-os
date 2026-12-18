@@ -23,6 +23,11 @@ import {
   formatCopyContactToastSummary,
 } from "@/lib/merchant-review-copy-contacts";
 import { notify } from "@/lib/notify";
+import { readMerchantReviewResponse } from "@/lib/merchant-review-response";
+import { TrustShopItemActions } from "@/components/organisms/trustshop-item-actions";
+import { MerchantReviewSummaryPanel } from "@/components/organisms/merchant-review-summary-panel";
+import { MerchantReviewClaimApprovals } from "@/components/organisms/merchant-review-claim-approvals";
+import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { APP_TIME_ZONE, formatAppDateTime } from "@/lib/format-datetime";
 
 type QueueItem = {
@@ -81,6 +86,7 @@ type DetailResponse = {
       sku: string | null;
       quantity: number;
       price: string;
+      trustShopReview?: { status: string; reviewId: string | null; claimedBy?: string | null } | null;
     }>;
   };
   review: {
@@ -186,10 +192,13 @@ function extractShippingAddress(input: unknown) {
 export function MerchantReviewPanel({
   initialData,
   canManage,
+  canApproveClaims = false,
 }: {
   initialData: MerchantReviewPanelInitialData;
   canManage: boolean;
+  canApproveClaims?: boolean;
 }) {
+  const [detailVersion, setDetailVersion] = useState(0);
   const [queueOrders, setQueueOrders] = useState(initialData.orders);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<"__all" | QueueItem["reviewStatus"]>(
@@ -274,7 +283,7 @@ export function MerchantReviewPanel({
     setDetailLoading(true);
     fetch(`/api/admin/merchant-reviews/orders/${selectedOrderId}`)
       .then(async (res) => {
-        const data = (await res.json()) as DetailResponse & { error?: string };
+        const data = await readMerchantReviewResponse<DetailResponse & { error?: string }>(res);
         if (!res.ok) throw new Error(data.error ?? "Failed to load review sheet");
         if (!cancelled) {
           setDetail(data);
@@ -294,7 +303,7 @@ export function MerchantReviewPanel({
     return () => {
       cancelled = true;
     };
-  }, [selectedOrderId]);
+  }, [selectedOrderId, detailVersion]);
 
   async function saveReview() {
     if (!detail || !canManage || isBusy) return;
@@ -315,7 +324,7 @@ export function MerchantReviewPanel({
           reason: form.reason.trim() || null,
         }),
       });
-      const data = (await res.json()) as { error?: string; review?: DetailResponse["review"] };
+      const data = await readMerchantReviewResponse<{ error?: string; review?: DetailResponse["review"] }>(res);
       if (!res.ok) {
         notify.error(data.error ?? "Failed to save merchant review");
         return;
@@ -343,6 +352,17 @@ export function MerchantReviewPanel({
     } finally {
       setSaving(false);
     }
+  }
+
+  function handleOrderReviewed(orderId: string, review: { reviewStatus: "reviewed"; reviewMarkedAt: string; updatedAt: string }) {
+    setQueueOrders((orders) => orders.map((order) => order.orderId === orderId
+      ? { ...order, reviewStatus: review.reviewStatus, reviewMarkedAt: review.reviewMarkedAt } : order));
+    setDetail((current) => current?.order.id === orderId ? {
+      ...current,
+      review: { callMade: false, callbackDate: null, customerResponseStatus: null, reviewerFirstName: null,
+        reviewerLastName: null, reviewerEmail: null, reason: null, ...current.review, ...review },
+    } : current);
+    if (selectedOrderId === orderId) setForm((current) => ({ ...current, reviewStatus: "reviewed" }));
   }
 
   function applyFollowUpToQueue(updatedOrderIds: string[]) {
@@ -434,7 +454,7 @@ export function MerchantReviewPanel({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderIds: batch.markOrderIds }),
       });
-      const data = (await res.json()) as {
+      const data = await readMerchantReviewResponse<{
         error?: string;
         updatedOrderIds?: string[];
         counts?: {
@@ -444,7 +464,7 @@ export function MerchantReviewPanel({
           terminalStatus: number;
           notFound: number;
         };
-      };
+      }>(res);
 
       if (!res.ok) {
         notify.error(
@@ -527,13 +547,18 @@ export function MerchantReviewPanel({
                   : "View assigned customer orders, call details, and review status."}
               </CardDescription>
             </div>
-            <Button type="button" variant="outline" onClick={exportReviews} disabled={isBusy}>
-              <Download className="size-4" />
-              Export Reviews
-            </Button>
+
           </div>
         </CardHeader>
         <CardContent className="space-y-5 pt-6">
+          <Tabs defaultValue="general">
+            <TabsList aria-label="Merchant Reviews sections"><TabsTrigger value="general">General View</TabsTrigger><TabsTrigger value="admin">Admin Tools</TabsTrigger></TabsList>
+            <TabsContent value="admin" className="space-y-5">
+              <div className="space-y-2"><Button type="button" variant="outline" onClick={exportReviews} disabled={isBusy}><Download className="size-4" />Export Reviews</Button><p className="text-sm text-muted-foreground">Exports use the filters selected in General View.</p></div>
+              <MerchantReviewSummaryPanel defaultFrom={initialData.defaultDateFrom} defaultTo={initialData.defaultDateTo} />
+              {canApproveClaims ? <MerchantReviewClaimApprovals onDecision={(result) => { if (result.orderReview) handleOrderReviewed(result.orderId, result.orderReview); setDetailVersion((value) => value + 1); }} /> : <Card><CardHeader><CardTitle>Claim approval</CardTitle><CardDescription>You need the claim approval permission to review pending claims.</CardDescription></CardHeader></Card>}
+            </TabsContent>
+            <TabsContent value="general" className="space-y-5">
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
             <div className="rounded-xl border border-border/70 bg-background/70 p-3"><p className="text-muted-foreground text-xs uppercase tracking-[0.18em]">All Assigned</p><p className="text-2xl font-semibold">{counts.all}</p></div>
             <div className="rounded-xl border border-border/70 bg-background/70 p-3"><p className="text-muted-foreground text-xs uppercase tracking-[0.18em]">Pending</p><p className="text-2xl font-semibold">{counts.pending}</p></div>
@@ -722,13 +747,17 @@ export function MerchantReviewPanel({
                         <div className="border-b px-4 py-3"><p className="font-medium">Ordered Items</p></div>
                         <div className="overflow-x-auto">
                           <table className="w-full text-sm">
-                            <thead><tr className="border-b bg-muted/20"><th className="px-4 py-3 text-left font-medium">Item</th><th className="px-4 py-3 text-left font-medium">Variant</th><th className="px-4 py-3 text-left font-medium">SKU</th><th className="px-4 py-3 text-left font-medium">Qty</th><th className="px-4 py-3 text-left font-medium">Price</th></tr></thead>
+                            <thead><tr className="border-b bg-muted/20"><th className="px-4 py-3 text-left font-medium">Item</th><th className="px-4 py-3 text-left font-medium">Variant</th><th className="px-4 py-3 text-left font-medium">SKU</th><th className="px-4 py-3 text-left font-medium">Qty</th><th className="px-4 py-3 text-left font-medium">Price</th><th className="px-4 py-3 text-left font-medium">Reviews</th></tr></thead>
                             <tbody>
                               {detail.order.lineItems.map((item) => (
-                                <tr key={item.id} className="border-b last:border-0"><td className="px-4 py-3">{item.productTitle}</td><td className="px-4 py-3">{item.variantTitle || "-"}</td><td className="px-4 py-3">{item.sku || "-"}</td><td className="px-4 py-3">{item.quantity}</td><td className="px-4 py-3">{formatAmount(item.price, detail.order.currency)}</td></tr>
+                                <tr key={item.id} className="border-b last:border-0"><td className="px-4 py-3">{item.productTitle}</td><td className="px-4 py-3">{item.variantTitle || "-"}</td><td className="px-4 py-3">{item.sku || "-"}</td><td className="px-4 py-3">{item.quantity}</td><td className="px-4 py-3">{formatAmount(item.price, detail.order.currency)}</td><td className="px-4 py-3"><TrustShopItemActions orderId={detail.order.id} itemId={item.id} initialReview={item.trustShopReview} onOrderReviewed={handleOrderReviewed} title={item.productTitle} customerName={selectedQueueItem.customerName ?? ""} email={detail.order.customerEmail ?? ""} disabled={!canManage || isBusy} /></td></tr>
                               ))}
                             </tbody>
                           </table>
+                        </div>
+                        <div className="space-y-3 border-t px-4 py-3">
+                          <p className="text-sm text-muted-foreground">Review or claim a review for another SKU, including products outside this invoice.</p>
+                          <TrustShopItemActions key={detail.order.id} orderId={detail.order.id} title="Choose the SKU the customer reviewed. It does not need to be in this invoice." customerName={selectedQueueItem.customerName ?? ""} email={detail.order.customerEmail ?? ""} disabled={!canManage || isBusy} />
                         </div>
                       </div>
                     </CardContent>
@@ -772,6 +801,8 @@ export function MerchantReviewPanel({
               )}
             </div>
           </div>
+            </TabsContent>
+          </Tabs>
         </CardContent>
       </Card>
     </div>

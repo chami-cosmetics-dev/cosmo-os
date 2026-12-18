@@ -2,6 +2,7 @@ import "server-only";
 
 import { formatAppIsoDate } from "@/lib/format-datetime";
 import { getAllOsfErpInstances, OsfErpError, type OsfErpCredentials } from "@/lib/osf/erp-stock";
+import { prisma } from "@/lib/prisma";
 
 /**
  * Live current stock for Stock Trends, read from ERPNext's "Stock Balance
@@ -146,12 +147,21 @@ function toNumber(value: unknown): number {
  * Turns a query_report.run payload into per-warehouse balances. Rows may be
  * dicts keyed by fieldname or positional arrays; "All Warehouses…" roll-up rows
  * and blank/total rows are dropped so balances aren't double counted.
+ *
+ * Vault OS's ERPs have a Company column instead of Warehouse. There each company's balance is
+ * its main warehouse's stock (`companyWarehouses`); companies not in it are left out.
  */
-export function parseStockBalanceReport(columns: ReportColumn[], result: unknown[]): StockBalanceRow[] {
+export function parseStockBalanceReport(
+  columns: ReportColumn[],
+  result: unknown[],
+  companyWarehouses: Map<string, string> = new Map(),
+): StockBalanceRow[] {
   const itemIdx = findColumn(columns, ["item", "item code"], ["item_code", "item"]);
   const warehouseIdx = findColumn(columns, ["warehouse"], ["warehouse"]);
   const qtyIdx = findColumn(columns, ["balance qty"], ["bal_qty", "balance_qty"]);
-  if (itemIdx < 0 || warehouseIdx < 0 || qtyIdx < 0) {
+  const companyIdx =
+    warehouseIdx < 0 && companyWarehouses.size > 0 ? findColumn(columns, ["company"], ["company"]) : -1;
+  if (itemIdx < 0 || (warehouseIdx < 0 && companyIdx < 0) || qtyIdx < 0) {
     throw new OsfErpError(
       `"${STOCK_BALANCE_REPORT_NAME}" is missing an Item, Warehouse or Balance Qty column ` +
         `(got: ${columns.map((c) => columnKeys(c).label || columnKeys(c).fieldname).join(", ")})`,
@@ -168,7 +178,10 @@ export function parseStockBalanceReport(columns: ReportColumn[], result: unknown
   const out: StockBalanceRow[] = [];
   for (const row of result) {
     const sku = String(cell(row, itemIdx) ?? "").trim();
-    const warehouse = String(cell(row, warehouseIdx) ?? "").trim();
+    const warehouse =
+      companyIdx < 0
+        ? String(cell(row, warehouseIdx) ?? "").trim()
+        : (companyWarehouses.get(normalizeHeader(String(cell(row, companyIdx) ?? ""))) ?? "");
     const qty = toNumber(cell(row, qtyIdx));
     if (!sku || !warehouse || Number.isNaN(qty)) continue;
     if (warehouse.toLowerCase().startsWith("all warehouses")) continue;
@@ -177,7 +190,11 @@ export function parseStockBalanceReport(columns: ReportColumn[], result: unknown
   return out;
 }
 
-async function readPreparedReport(cfg: OsfErpCredentials, name: string): Promise<StockBalanceRow[]> {
+async function readPreparedReport(
+  cfg: OsfErpCredentials,
+  name: string,
+  companyWarehouses: Map<string, string>,
+): Promise<StockBalanceRow[]> {
   const json = await erpRequest<{ message?: { columns?: ReportColumn[]; result?: unknown[] } }>(
     cfg,
     "/api/method/frappe.desk.query_report.run",
@@ -191,17 +208,39 @@ async function readPreparedReport(cfg: OsfErpCredentials, name: string): Promise
   if (!Array.isArray(columns) || !Array.isArray(result)) {
     throw new OsfErpError(`"${STOCK_BALANCE_REPORT_NAME}" (${name}) on ${cfg.baseUrl} returned no result`);
   }
-  return parseStockBalanceReport(columns, result);
+  return parseStockBalanceReport(columns, result, companyWarehouses);
 }
 
 /** Generates a fresh report on one ERP instance, waits for it, and returns its rows. */
-export async function fetchLiveStockBalance(cfg: OsfErpCredentials): Promise<StockBalanceRow[]> {
+export async function fetchLiveStockBalance(
+  cfg: OsfErpCredentials,
+  companyWarehouses: Map<string, string> = new Map(),
+): Promise<StockBalanceRow[]> {
   const started = Date.now();
   const name = await enqueueStockBalanceReport(cfg);
   await waitForPreparedReport(cfg, name);
-  const rows = await readPreparedReport(cfg, name);
+  const rows = await readPreparedReport(cfg, name, companyWarehouses);
   console.log(`[stock-balance-report] ${cfg.baseUrl} ${name}: ${rows.length} rows in ${Date.now() - started}ms`);
   return rows;
+}
+
+/**
+ * ERP company → its warehouse, from the OSF columns that name an ERP company (Vault OS).
+ * Empty for Cosmo OS, whose report has a Warehouse column.
+ */
+async function loadCompanyWarehouses(companyId: string): Promise<Map<string, string>> {
+  const columns = await prisma.osfColumnConfig.findMany({
+    where: { companyId, active: true, erpCompany: { not: null } },
+    orderBy: { sortOrder: "asc" },
+    select: { erpCompany: true, directWarehouses: true },
+  });
+  const out = new Map<string, string>();
+  for (const column of columns) {
+    const company = normalizeHeader(column.erpCompany ?? "");
+    const warehouse = column.directWarehouses[0];
+    if (company && warehouse && !out.has(company)) out.set(company, warehouse);
+  }
+  return out;
 }
 
 /**
@@ -216,8 +255,13 @@ export async function getLiveStockBalances(companyId: string): Promise<StockBala
   if (existing) return existing;
 
   const promise = (async () => {
-    const instances = await getAllOsfErpInstances(companyId);
-    const perInstance = await Promise.all(instances.map((instance) => fetchLiveStockBalance(instance.cfg)));
+    const [instances, companyWarehouses] = await Promise.all([
+      getAllOsfErpInstances(companyId),
+      loadCompanyWarehouses(companyId),
+    ]);
+    const perInstance = await Promise.all(
+      instances.map((instance) => fetchLiveStockBalance(instance.cfg, companyWarehouses)),
+    );
     return perInstance.flat();
   })().finally(() => inFlight.delete(companyId));
 

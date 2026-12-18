@@ -23,6 +23,7 @@ import {
   type StockHealthStatus,
   type StockHealthStatusTotals,
   type StockHealthWeeklySummary,
+  isOptionalStockHealthStatus,
 } from "@/lib/stock-health/config";
 import { vaultErpGetJson } from "@/lib/vault-osf/erp-client";
 
@@ -433,7 +434,7 @@ export async function loadStockHealthWeeklySummary(
     const live = await getLiveStockHealthTotals(companyId, options);
     return {
       mode: "current",
-      rows: live.rows.filter((row) => row.status !== "Blank" || row.count > 0),
+      rows: live.rows.filter((row) => !isOptionalStockHealthStatus(row.status) || row.count > 0),
       fetchedAt: live.fetchedAt.toISOString(),
     };
   }
@@ -463,7 +464,7 @@ export async function loadStockHealthWeeklySummary(
       };
     }).filter(
       // Blank only when it has Common SKUs in either week.
-      (row) => row.status !== "Blank" || row.previous.count > 0 || row.current.count > 0,
+      (row) => !isOptionalStockHealthStatus(row.status) || row.previous.count > 0 || row.current.count > 0,
     ),
   };
 }

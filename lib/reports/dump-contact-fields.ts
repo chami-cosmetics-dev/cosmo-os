@@ -141,34 +141,3 @@ export function dumpContactFieldsForPhone(
   }
   return { ...EMPTY_DUMP_CONTACT_CSV_FIELDS }
 }
-
-/**
- * Allocated merchant for every contact phone, read directly: bulk allocation
- * does not bump ContactMaster.updatedAt, so changes cannot be detected.
- */
-export async function loadDumpAllocatedMerchants(
-  companyId: string,
-  aliasToRoster?: Map<string, AllocatedMerchantRosterMatch> | null,
-): Promise<Map<string, string>> {
-  const contacts = await prisma.contactMaster.findMany({
-    where: { companyId, assignedMerchant: { not: null } },
-    select: {
-      phoneNumber: true,
-      lastPurchaseAt: true,
-      purchaseLastOrderAt: true,
-      assignedMerchant: true,
-      phones: { select: { phoneNumber: true } },
-    },
-  })
-  const out = new Map<string, string>()
-  for (const contact of contacts) {
-    const { allocatedMerchant } = formatDumpContactCsvFields(contact, aliasToRoster)
-    if (!allocatedMerchant) continue
-    for (const raw of [contact.phoneNumber, ...contact.phones.map((row) => row.phoneNumber)]) {
-      for (const key of dumpPhoneKeys(raw)) {
-        if (!out.has(key)) out.set(key, allocatedMerchant)
-      }
-    }
-  }
-  return out
-}

@@ -8,6 +8,7 @@ import {
   dumpInvoiceKeyPages,
   dumpInvoicePlanHref,
   dumpPageIncludesHeader,
+  dumpYearRange,
   dumpWindowPageHref,
   isInDumpKeyWindow,
   nextDumpPageHref,
@@ -511,13 +512,13 @@ describe("dump page headers", () => {
     expect(dumpPageIncludesHeader(next)).toBe(false);
   });
 
-  it("plans live invoice dumps and leaves item dumps sequential", () => {
+  it("plans live invoice and item dumps and leaves year dumps sequential", () => {
     const invoice = "/api/admin/reports/orders?report=invoice&range=last-90&omit_customer_phone=1";
     const plan = dumpInvoicePlanHref(invoice);
     expect(plan).toContain("plan=cursors");
     expect(plan).toContain("omit_customer_phone=1");
     expect(plan).not.toContain("header=");
-    expect(dumpInvoicePlanHref("/api/admin/reports/orders?report=invoice-item&range=last-90")).toBeNull();
+    expect(dumpInvoicePlanHref("/api/admin/reports/orders?report=invoice-item&range=last-90")).toContain("plan=cursors");
     expect(dumpInvoicePlanHref("/api/admin/reports/orders?report=invoice&range=historical-year&year=2024")).toBeNull();
   });
 
@@ -548,3 +549,19 @@ describe("dump page headers", () => {
     });
   });
 });
+
+describe("dumpYearRange", () => {
+  it("splits a date range into one request per year with a single header", () => {
+    const range = dumpYearRange("/api/admin/reports/orders?report=invoice&range=custom&from=2024-01-01&to=2026-12-31");
+    expect(range?.fileName).toBe("order-invoice-2024-01-01-to-2026-12-31.csv");
+    const live = dumpYearRange("/api/admin/reports/orders?report=invoice&range=custom&from=2025-01-01&to=2026-12-31", "2026-03-10");
+    expect(live?.hrefs.map((href) => href.match(/from=([\d-]+)&to=([\d-]+)/)?.slice(1).join("..")))
+      .toEqual(["2025-01-01..2025-12-31", "2026-01-01..2026-01-31", "2026-02-01..2026-02-28", "2026-03-01..2026-03-31"]);
+    expect(range?.hrefs.map(dumpPageIncludesHeader).filter(Boolean)).toHaveLength(1);
+    expect(dumpPageIncludesHeader(range!.hrefs[0]!)).toBe(true);
+    expect(range?.hrefs[1]).toContain("from=2025-01-01&to=2025-12-31");
+    expect(dumpYearRange("/api/admin/reports/orders?report=invoice&range=custom&from=2025-01-01&to=2025-12-31")).toBeNull();
+    expect(dumpYearRange("/api/admin/reports/orders?report=invoice&range=last-90")).toBeNull();
+  });
+});
+

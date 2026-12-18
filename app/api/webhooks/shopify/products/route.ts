@@ -5,11 +5,12 @@ import { prisma } from "@/lib/prisma";
 import { verifyShopifyWebhook } from "@/lib/shopify-webhook";
 import { shopifyProductWebhookSchema } from "@/lib/validation/shopify-product";
 import { LIMITS } from "@/lib/validation";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
 
-export async function POST(request: NextRequest) {
+async function handlePost(request: NextRequest) {
   const rawBody = await request.text();
   const hmacHeader = request.headers.get("x-shopify-hmac-sha256");
 
@@ -178,3 +179,5 @@ export async function POST(request: NextRequest) {
 
   return NextResponse.json({ ok: true });
 }
+
+export const POST = timedReport("webhooks/shopify/products", handlePost, { logQuery: false });

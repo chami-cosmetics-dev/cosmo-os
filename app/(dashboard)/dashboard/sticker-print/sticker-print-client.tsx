@@ -51,6 +51,8 @@ type BatchDetail = {
   supplierCode: string;
   companyName: string;
   companyAddress: string;
+  printCosmeticsLogo?: boolean;
+  printSignatureMark?: boolean;
   items: StickerItem[];
 };
 
@@ -171,6 +173,13 @@ export function StickerPrintClient({
         background:#fde047!important;
         break-inside:avoid!important;
         page-break-inside:avoid!important;
+      }
+      .sticker-card.sticker-signature-mark{
+        border:2px solid #000!important;
+      }
+      .sticker-signature-sku{
+        border-bottom:1px dotted #000!important;
+        padding-bottom:1px!important;
       }
       .no-print{display:none!important}
     </style></head><body>${printSheet.outerHTML}</body></html>`);
@@ -344,6 +353,8 @@ export function StickerPrintClient({
                     locationAddress={item.locationAddress}
                     companyAddress={detail.companyAddress}
                     locationPhone={item.locationPhone}
+                    showCompanyName={detail.printCosmeticsLogo !== false}
+                    showSignatureMark={detail.printSignatureMark === true}
                   />
                 )}
               </div>

@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 
 import { prisma } from "@/lib/prisma";
-import { getStickerBatchRetentionCutoff } from "@/lib/sticker-batch-retention";
+import { getStickerBatchCleanupWhere, getStickerBatchRetentionCutoff } from "@/lib/sticker-batch-retention";
+
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 
 export const maxDuration = 60;
 
@@ -18,7 +20,7 @@ export async function GET(request: NextRequest) {
 
   const cutoff = getStickerBatchRetentionCutoff();
   const result = await prisma.stickerBatch.deleteMany({
-    where: { createdAt: { lt: cutoff } },
+    where: getStickerBatchCleanupWhere(cutoff, isVaultOsDeployment()),
   });
 
   return NextResponse.json({

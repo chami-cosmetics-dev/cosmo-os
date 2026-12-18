@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 
 import { getAppBaseUrl } from "@/lib/app-base-url";
-import { writeAuditLog } from "@/lib/audit-log";
+import { keepActorNameOnAuditLogs, writeAuditLog } from "@/lib/audit-log";
 import { generateInviteToken, getInviteExpiresAt } from "@/lib/invite-utils";
 import { sendInviteEmail } from "@/lib/maileroo";
 import { prisma } from "@/lib/prisma";
@@ -170,6 +170,7 @@ export async function POST(request: Request) {
     });
     await prisma.invite.deleteMany({ where: { email } });
     await prisma.userRole.deleteMany({ where: { userId: existingUser.id } });
+    await keepActorNameOnAuditLogs(existingUser.id);
     await prisma.user.delete({ where: { id: existingUser.id } });
   }
 

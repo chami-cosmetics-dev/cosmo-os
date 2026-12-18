@@ -4,6 +4,7 @@ import { PermissionDeniedCard } from "@/components/molecules/permission-denied-c
 import { UtilityDumpsPanel } from "@/components/organisms/utility-dumps-panel";
 import { UTILITY_REPORT_DUMP_PERMISSIONS } from "@/lib/report-permissions";
 import { requireAnyPermission } from "@/lib/rbac";
+import { isSnapshotStorageConfigured } from "@/lib/reports/dump-snapshot";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export default async function UtilityDumpsPage() {
     <UtilityDumpsPanel
       permissionKeys={auth.context.permissionKeys}
       roleNames={auth.context.roleNames}
+      savedReports={isSnapshotStorageConfigured()}
     />
   );
 }

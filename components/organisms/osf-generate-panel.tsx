@@ -332,7 +332,7 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
       {variantDrivesMembership ? (
         <p className="text-xs text-muted-foreground">
           {osfVariant === "vat"
-            ? "VAT Items OSF membership uses ERP Product Priority = Vat (ERP1 or ERP2). Priority dropdown is ignored. Total ROP uses Cosmetics.lk ROP only; shop ROPs show for planning."
+            ? "VAT Items OSF membership uses ERP Product Priority = Vat (ERP1 or ERP2). Priority dropdown is ignored. Total ROP = Cosmetics.lk ROP + shop ROPs."
             : "Others (Non-VAT) OSF excludes SKUs with ERP Product Priority = Vat. Priority dropdown is ignored."}
         </p>
       ) : null}
@@ -406,7 +406,6 @@ export function OsfGeneratePanel({ canReorderOnly = false }: { canReorderOnly?: 
         <p className="text-xs text-muted-foreground">
           Workbook includes only SKUs with warehouse ROP set and total stock ÷ total ROP
           strictly below {maxStockPct.trim()}%. SKUs without ROP are skipped.
-          {osfVariant === "vat" ? " For VAT Items OSF, total ROP is Cosmetics.lk ROP only." : ""}
         </p>
       ) : null}
       {canReorderOnly && (

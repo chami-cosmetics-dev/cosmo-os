@@ -8,13 +8,14 @@ import {
   CITYPAK_FOLLOW_UP_MAIL_TEMPLATE,
 } from "@/lib/citypak-overdue/mail-templates";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
+import { MERCHANT_REVIEW_REPORT_TEMPLATE } from "@/lib/merchant-review-report-email-template";
 
 import {
   STOCK_AVAILABILITY_STATUS_WEEKLY_TEMPLATE,
   STOCK_HEALTH_WEEKLY_SUMMARY_TEMPLATE,
 } from "@/lib/stock-health/mail-templates";
 import { ACTIVE_AGAIN_MAIL_TEMPLATE } from "@/lib/discontinued-items/active-again-mail-template";
-import { NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE } from "@/lib/newly-added-review/mail-templates";
+import { NEWLY_ADDED_PRIORITY_FOLLOW_UP_TEMPLATE, NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE } from "@/lib/newly-added-review/mail-templates";
 import {
   CALL_FOLLOW_UP_FIXED_MAIL_TEMPLATE,
   CALL_FOLLOW_UP_MAIL_TEMPLATE,
@@ -55,6 +56,25 @@ export const RECEIVABLE_OPERATIONS_SUMMARY_DAILY_KEY = "receivable_operations_su
 export const SUPPLIER_PAYABLE_OUTSTANDING_DAILY_KEY = "supplier_payable_outstanding_daily";
 export const MARGIN_ISSUES_DAILY_KEY = "margin_issues_daily";
 export const INVENTORY_AGEING_DAILY_KEY = "inventory_ageing_daily";
+export const PRICE_UPDATE_ANNOUNCEMENT_KEY = "price_update_announcement";
+export const PRICE_UPDATE_ANNOUNCEMENT_TEMPLATE: EmailTemplateDefinition = {
+  key: PRICE_UPDATE_ANNOUNCEMENT_KEY,
+  name: "Purchasing — Price Updates",
+  subject: "Price update: {{requestTitle}} — {{companyName}}",
+  bodyHtml: `<p>A price update has been submitted for <strong>{{companyName}}</strong>.</p>
+<p><strong>{{requestTitle}}</strong> ({{requestId}})</p>
+<p>Submitted by {{submittedBy}} on {{submittedAt}}.</p>
+<p>Reason: {{reason}}</p>
+{{summaryTableHtml}}
+<p><strong>Selected outlets</strong></p>
+{{outletsTableHtml}}
+<p>Purchasing must verify the ERP prices. Merchants then create supplier-specific sticker batches for their outlets, and Stores prints and sends them. Merchants confirm completion in Purchasing → Price Updates.</p>`,
+  recipients: "",
+  ccRecipients: "",
+  placeholders: ["companyName", "requestTitle", "requestId", "submittedBy", "submittedAt", "reason", "itemCount", "outletCount", "summaryTableHtml", "outletsTableHtml"],
+  builtin: true,
+  automated: true,
+};
 
 const STOCK_PRICE_MISSING_PLACEHOLDERS = [
   "companyName",
@@ -196,6 +216,8 @@ export function stockPriceMissingBuiltinTemplate(): EmailTemplateDefinition {
 }
 
 export const BUILTIN_EMAIL_TEMPLATES: EmailTemplateDefinition[] = [
+  ...(!isVaultOsDeployment() ? [PRICE_UPDATE_ANNOUNCEMENT_TEMPLATE] : []),
+  MERCHANT_REVIEW_REPORT_TEMPLATE,
   {
     key: INVENTORY_AGEING_DAILY_KEY,
     name: "Inventory ageing daily summary",
@@ -305,12 +327,12 @@ export const BUILTIN_EMAIL_TEMPLATES: EmailTemplateDefinition[] = [
   })),
   // Stock Health weekly mails: Monday (Stock Availability Status) and Tuesday (Weekly Summary).
   // The tables fill the {{…Html}} placeholders; no recipients until someone adds them.
-  // Newly Added Priority Review: first Tuesday of each month (generated parts fill {{…Html}}).
+  // Newly Added Priority Review: first Tuesday of each month; its follow-up on the 15th, weekend → Monday (generated parts fill {{…Html}}).
   // Discontinued Items: weekly "active again" mail (day / time set on Item Drafting).
   // Call Follow-up Mail: subject / body here; To / CC per merchant come from its own card.
   // Call Follow-up Summary: subject / body / To / CC all here (no card fields).
   // Follow-ups: merchant / fixed use the run's To / CC; the summary follow-up uses its own To / CC here.
-  ...[STOCK_AVAILABILITY_STATUS_WEEKLY_TEMPLATE, STOCK_HEALTH_WEEKLY_SUMMARY_TEMPLATE, NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE, ACTIVE_AGAIN_MAIL_TEMPLATE, CALL_FOLLOW_UP_MAIL_TEMPLATE, CALL_FOLLOW_UP_FIXED_MAIL_TEMPLATE, CALL_FOLLOW_UP_SUMMARY_MAIL_TEMPLATE, CALL_FOLLOW_UP_FOLLOWUP_MAIL_TEMPLATE, CALL_FOLLOW_UP_FIXED_FOLLOWUP_MAIL_TEMPLATE, CALL_FOLLOW_UP_SUMMARY_FOLLOWUP_MAIL_TEMPLATE].map((t) => ({
+  ...[STOCK_AVAILABILITY_STATUS_WEEKLY_TEMPLATE, STOCK_HEALTH_WEEKLY_SUMMARY_TEMPLATE, NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE, NEWLY_ADDED_PRIORITY_FOLLOW_UP_TEMPLATE, ACTIVE_AGAIN_MAIL_TEMPLATE, CALL_FOLLOW_UP_MAIL_TEMPLATE, CALL_FOLLOW_UP_FIXED_MAIL_TEMPLATE, CALL_FOLLOW_UP_SUMMARY_MAIL_TEMPLATE, CALL_FOLLOW_UP_FOLLOWUP_MAIL_TEMPLATE, CALL_FOLLOW_UP_FIXED_FOLLOWUP_MAIL_TEMPLATE, CALL_FOLLOW_UP_SUMMARY_FOLLOWUP_MAIL_TEMPLATE].map((t) => ({
     ...t,
     recipients: "",
     ccRecipients: "",
@@ -320,6 +342,7 @@ export const BUILTIN_EMAIL_TEMPLATES: EmailTemplateDefinition[] = [
 ];
 
 export function builtinTemplateByKey(key: string): EmailTemplateDefinition | undefined {
+  if (key === PRICE_UPDATE_ANNOUNCEMENT_KEY && isVaultOsDeployment()) return undefined;
   if (key === STOCK_PRICE_MISSING_DAILY_KEY) return stockPriceMissingBuiltinTemplate();
   return BUILTIN_EMAIL_TEMPLATES.find((t) => t.key === key);
 }

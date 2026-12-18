@@ -10,7 +10,7 @@ import { buildCsv, formatIsoDate, formatIsoDateTime } from "@/lib/reports/csv";
 import { fetchAbandonedOrdersPageData } from "@/lib/page-data/abandoned-orders";
 import { abandonedOrdersListQuerySchema } from "@/lib/validation";
 
-const MAX_EXPORT_ROWS = 1000;
+const EXPORT_PAGE_SIZE = 1000;
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -39,7 +39,7 @@ export async function GET(request: NextRequest) {
     search: searchParams.get("search") ?? undefined,
   };
 
-  // Omit page/limit: list schema cap is 100; export uses MAX_EXPORT_ROWS separately.
+  // Omit page/limit: list schema cap is 100; export reads all pages in batches.
   const parsed = abandonedOrdersListQuerySchema.safeParse({
     from,
     to,
@@ -56,7 +56,7 @@ export async function GET(request: NextRequest) {
         customerResponse: parsed.data.response,
         search: parsed.data.search,
         page: 1,
-        limit: MAX_EXPORT_ROWS,
+        limit: EXPORT_PAGE_SIZE,
       }
     : {
         from: undefined,
@@ -65,12 +65,22 @@ export async function GET(request: NextRequest) {
         customerResponse: undefined,
         search: search?.trim() ?? undefined,
         page: 1,
-        limit: MAX_EXPORT_ROWS,
+        limit: EXPORT_PAGE_SIZE,
       };
 
   const data = await fetchAbandonedOrdersPageData({ companyId, filters });
   if (data.items.length === 0) {
     return NextResponse.json({ error: "No rows to export" }, { status: 400 });
+  }
+
+  const items = [...data.items];
+  const total = data.pagination.total;
+  for (let page = 2; items.length < total; page += 1) {
+    const next = await fetchAbandonedOrdersPageData({ companyId, filters: { ...filters, page } });
+    if (next.items.length === 0) {
+      return NextResponse.json({ error: "Checkout data changed during export. Please retry the export." }, { status: 409 });
+    }
+    items.push(...next.items);
   }
 
   const csv = buildCsv(
@@ -94,7 +104,7 @@ export async function GET(request: NextRequest) {
       "Last Updated At",
       "Shopify Checkout ID",
     ],
-    data.items.map((item) => ({
+    items.map((item) => ({
       "Abandoned Date": formatIsoDateTime(new Date(item.abandonedAt)),
       "Customer Name": item.customerName ?? "",
       Phone: item.customerPhone ?? "",

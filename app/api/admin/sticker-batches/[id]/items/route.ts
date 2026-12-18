@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
+import { cuidSchema } from "@/lib/validation";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/rbac";
 import {
@@ -84,6 +86,7 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const vault = isVaultOsDeployment();
   const auth = await requirePermission("stickers.batch.manage");
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -105,6 +108,9 @@ export async function POST(
   }
 
   const { id: batchId } = await context.params;
+  if (!cuidSchema.safeParse(batchId).success) {
+    return NextResponse.json({ error: "Invalid sticker batch id" }, { status: 400 });
+  }
   const body = await request.json().catch(() => ({}));
   const parsed = saveItemsSchema.safeParse(body);
   if (!parsed.success) {
@@ -118,15 +124,19 @@ export async function POST(
     stickerBatch: {
       findFirst: (args: {
         where: { id: string; companyId: string };
-        select: { id: true };
-      }) => Promise<{ id: string } | null>;
+        select: { id: true; priceUpdateDispatches?: { select: { id: true } } };
+      }) => Promise<{ id: string; priceUpdateDispatches?: Array<{ id: string }> } | null>;
     };
   }).stickerBatch.findFirst({
     where: { id: batchId, companyId },
-    select: { id: true },
+    select: { id: true, ...(!vault ? { priceUpdateDispatches: { select: { id: true as const } } } : {}) },
   });
   if (!batch) {
     return NextResponse.json({ error: "Sticker batch not found" }, { status: 404 });
+  }
+
+  if ((batch.priceUpdateDispatches?.length ?? 0) > 0) {
+    return NextResponse.json({ error: "Price-update sticker batch items cannot be edited" }, { status: 409 });
   }
 
   const resolvedMode = parsed.data.mode ?? (parsed.data.locationId ? "single" : "multiple");

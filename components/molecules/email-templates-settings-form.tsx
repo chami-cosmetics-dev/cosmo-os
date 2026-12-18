@@ -13,6 +13,10 @@ import {
   CALL_FOLLOW_UP_FOLLOWUP_MAIL_KEY,
   CALL_FOLLOW_UP_MAIL_KEY,
 } from "@/lib/call-follow-up-mail/constants";
+import {
+  NEWLY_ADDED_PRIORITY_FOLLOW_UP_KEY,
+  NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE,
+} from "@/lib/newly-added-review/mail-templates";
 import { notify } from "@/lib/notify";
 
 export type EmailTemplateDto = {
@@ -492,6 +496,12 @@ export function EmailTemplatesSettingsForm({
                       email + Online / Shop CC, or the Fixed mail To / CC); follow-ups use the To / CC
                       saved when the first mail was sent. To / CC here are only for &quot;Send test
                       mail&quot;.
+                    </p>
+                  )}
+                  {draft.key === NEWLY_ADDED_PRIORITY_FOLLOW_UP_KEY && (
+                    <p className="text-muted-foreground text-xs">
+                      Live mails go to the same To / CC as the &quot;{NEWLY_ADDED_PRIORITY_REVIEW_TEMPLATE.name}
+                      &quot; template. To / CC here are only for &quot;Send test mail&quot;.
                     </p>
                   )}
                 </div>

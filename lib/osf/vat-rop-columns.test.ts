@@ -2,11 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import type { OsfResolvedColumn } from "@/lib/osf/column-config";
 import {
-  findCosmeticsLkRopColumn,
   selectVatRopColumns,
   selectVatStockColumns,
   totalRopForColumns,
-  totalRopForVat,
 } from "@/lib/osf/vat-rop-columns";
 
 function col(partial: Partial<OsfResolvedColumn> & Pick<OsfResolvedColumn, "key" | "label">): OsfResolvedColumn {
@@ -73,26 +71,10 @@ describe("selectVatRopColumns", () => {
     ]);
   });
 
-  it("finds Cosmetics.lk column", () => {
-    expect(findCosmeticsLkRopColumn([lmj, shop, cosmetics])?.key).toBe("cosmetics_lk");
-  });
-});
-
-describe("totalRopForVat", () => {
-  it("uses Cosmetics.lk ROP only (not shop sum)", () => {
-    expect(
-      totalRopForVat({ cosmetics_lk: 100, cosmo_shop_gcc: 10, cosmo_shop_pep: 20 }, "cosmetics_lk"),
-    ).toBe(100);
-  });
-
-  it("returns 0 when Cosmetics.lk ROP missing even if shops filled", () => {
-    expect(totalRopForVat({ cosmo_shop_gcc: 50 }, "cosmetics_lk")).toBe(0);
-    expect(totalRopForVat({ cosmetics_lk: 100 }, null)).toBe(0);
-  });
 });
 
 describe("totalRopForColumns", () => {
-  it("sums all columns (Main behavior)", () => {
+  it("sums all columns", () => {
     expect(
       totalRopForColumns({ cosmetics_lk: 100, cosmo_shop_gcc: 10, lmj: 5 }, [
         { key: "cosmetics_lk" },

@@ -26,6 +26,7 @@ import {
   STOCK_HEALTH_STATUSES,
   type StockHealthOutOfStock,
   type StockHealthStatus,
+  isOptionalStockHealthStatus,
 } from "@/lib/stock-health/config";
 import { cn } from "@/lib/utils";
 
@@ -98,7 +99,7 @@ export function StockHealthOutOfStockCard({
             <option value="all">All ({formatNumber(data?.rows.length ?? 0)})</option>
             {STOCK_HEALTH_STATUSES.filter(
               // Blank only when it has rows (or a 0' Stock link selected it).
-              (status) => status !== "Blank" || countOf(status) > 0 || filter === status,
+              (status) => !isOptionalStockHealthStatus(status) || countOf(status) > 0 || filter === status,
             ).map((status) => (
               <option key={status} value={status}>
                 {status} ({formatNumber(countOf(status))})
