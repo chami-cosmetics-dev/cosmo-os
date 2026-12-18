@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  /* config options here */
+  outputFileTracingIncludes: {
+    "/api/admin/meta-ads-report": ["./lib/meta-ads/template.xlsx"],
+  },
 };
 
 export default nextConfig;

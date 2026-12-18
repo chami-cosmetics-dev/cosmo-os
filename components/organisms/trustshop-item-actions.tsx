@@ -8,6 +8,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { notify } from "@/lib/notify";
 import { readMerchantReviewResponse } from "@/lib/merchant-review-response";
 
+// Temporary pause until TrustShop resolves its Cloudflare block and re-enabling is requested.
+const REVIEW_POSTING_PAUSED = true;
+
 type Review = { id: string; name: string; title: string; content: string; star: number; createdAt: string; page: number; claimedBy: string | null; claimStatus?: string | null };
 type CurrentReview = { status: string; reviewId: string | null; claimedBy?: string | null };
 type Listing = { reviews: Review[]; nextPage: number | null; current: CurrentReview | null };
@@ -69,6 +72,7 @@ export function TrustShopItemActions({ orderId, itemId, title, customerName, ema
     finally { setBusyAction(null); }
   }
   function open(value: "review" | "claim") {
+    if (value === "review" && REVIEW_POSTING_PAUSED) return;
     setSubmissionError("");
     setClaimReason("");
     setMode(value); setReady(false); setSearch(""); setReviews([]); setNextPage(null); setCurrent(null);
@@ -85,6 +89,7 @@ export function TrustShopItemActions({ orderId, itemId, title, customerName, ema
   async function submit(body: { action: "review"; name: string; email: string; title: string; content: string; star: number; customer_display_name: string }
     | { action: "claim"; reviewId: string; page: number; reason: string }) {
     if (!hasProduct || busy || !ready) return;
+    if (body.action === "review" && REVIEW_POSTING_PAUSED) return;
     setSubmissionError("");
     setBusyAction(body.action === "review" ? "submitting" : "claiming");
     setClaimingReviewId(body.action === "claim" ? body.reviewId : null);
@@ -112,7 +117,7 @@ export function TrustShopItemActions({ orderId, itemId, title, customerName, ema
     {itemComplete ? <div className="text-sm">
       <p className="font-medium">{savedReview?.status === "pending_approval" ? "Awaiting claim approval" : savedReview?.status === "claimed" ? "Claimed" : "Reviewed"}</p>
       {savedReview?.claimedBy && <p className="text-muted-foreground">{savedReview.claimedBy}</p>}
-    </div> : <div className="flex gap-2"><Button size="sm" variant="outline" disabled={disabled || busy} onClick={() => open("review")}>Review</Button><Button size="sm" variant="outline" disabled={disabled || busy} onClick={() => open("claim")}>Claim</Button></div>}
+    </div> : <div className="flex gap-2"><Button size="sm" variant="outline" disabled={REVIEW_POSTING_PAUSED || disabled || busy} title={REVIEW_POSTING_PAUSED ? "Temporarily unavailable while TrustShop fixes its Cloudflare block." : undefined} onClick={() => open("review")}>Review</Button><Button size="sm" variant="outline" disabled={disabled || busy} onClick={() => open("claim")}>Claim</Button></div>}
     <Dialog open={mode !== null} onOpenChange={(open) => { if (!open && !busy) setMode(null); }}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
         <DialogHeader><DialogTitle>{mode === "review" ? "Write a product review" : "Claim a product review"}</DialogTitle><DialogDescription>{title}</DialogDescription></DialogHeader>
@@ -142,7 +147,7 @@ export function TrustShopItemActions({ orderId, itemId, title, customerName, ema
           {current.reviewId && <p>Review #{current.reviewId}</p>}
           {current.claimedBy && <p>{current.status === "pending_approval" ? "Requested by" : current.status === "claimed" ? "Claimed by" : "Submitted by"} {current.claimedBy}</p>}
         </div> : mode === "review" ? <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); void submit({ action: "review", ...form, customer_display_name: "first_name_last_name" }); }}>
-          <fieldset disabled={busy || !ready} className="space-y-4">
+          <fieldset disabled={REVIEW_POSTING_PAUSED || busy || !ready} className="space-y-4">
             <label className="block space-y-1">Reviewer name<Input required maxLength={200} value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></label>
             <label className="block space-y-1">Reviewer email<Input required type="email" maxLength={255} value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} /></label>
             <label className="block space-y-1">Rating<select className="h-10 w-full rounded border bg-background px-3" value={form.star} onChange={(e) => setForm({ ...form, star: Number(e.target.value) })}>{[1,2,3,4,5].map((n) => <option key={n} value={n}>{n} star{n === 1 ? "" : "s"}</option>)}</select></label>

@@ -230,6 +230,7 @@ export function AppSidebar({
     hasSidebarPermission("finance.supplier_payables.read") ||
     canViewPurchaseHistory;
   const canViewReceivableOutstanding = hasSidebarPermission("finance.receivable_outstanding.read");
+  const canViewMetaAds = !isVaultOsDeployment() && hasSidebarPermission("reports.meta_ads.read");
   const canViewSalesReport = hasSidebarPermission("finance.sales_report.read");
   const canViewAcademy =
     hasSidebarPermission("academy.learn") ||
@@ -582,7 +583,7 @@ export function AppSidebar({
             </SidebarGroupContent>
           </SidebarGroup>
         )}
-        {(canViewReports || canViewUtilityDumps || canViewAudit || canViewFailedWebhooks || canViewStockComparer || canViewCallFollowUpLogs) && (
+        {(canViewMetaAds || canViewReports || canViewUtilityDumps || canViewAudit || canViewFailedWebhooks || canViewStockComparer || canViewCallFollowUpLogs) && (
           <SidebarGroup>
             <SidebarGroupLabel>Reports</SidebarGroupLabel>
             <SidebarGroupContent>
@@ -649,6 +650,9 @@ export function AppSidebar({
                   label="Sales Report"
                   isActive={pathname === "/dashboard/sales-report"}
                 />
+              )}
+              {canViewMetaAds && (
+                <NavItem href="/dashboard/reports/meta-ads" icon={TrendingUp} label="Meta Ads Reports" isActive={pathname === "/dashboard/reports/meta-ads"} />
               )}
               {canViewReports && (
                 <NavItem
