@@ -26,3 +26,4 @@ export function parseCustomerMapFilters(
 
   return { fromYmd, toYmd, loyalty, ...(searchParams.get("history") === "1" ? { withHistory: true } : {}) };
 }
+
