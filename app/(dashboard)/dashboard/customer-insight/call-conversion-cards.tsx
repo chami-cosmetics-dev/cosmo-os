@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, Download, Loader2 } from "lucide-react";
 
 import {
@@ -18,12 +18,16 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import {
   CALL_CONVERSION_BUCKETS,
+  callSharePercent,
   type FirstPurchaseTable,
+  type RepeatOrdersCounts,
   type RepeatOrdersTable,
 } from "@/lib/customer-insight/call-conversion-calc";
 import {
   purchaseChannelColumnGroups,
+  type ChannelChartCounts,
   type ChannelChartRow,
+  type PurchaseChannelCounts,
   type PurchaseChannelTable,
 } from "@/lib/customer-insight/call-conversion-channel";
 import { notify } from "@/lib/notify";
@@ -353,6 +357,26 @@ function RangeFilters({
   );
 }
 
+/** Unanswered-calls line under each merchant: amber tint so it reads apart from the answered line. */
+const UNANSWERED_ROW =
+  "bg-amber-50 text-amber-900 dark:bg-[rgba(251,191,36,0.08)] dark:text-[#fbbf24]";
+
+/** Sticky "Count of Active Orders" cell of an unanswered line: tint stays opaque so scrolled columns don't show through. */
+const STICKY_ACTIVE_SHADED =
+  "sticky left-45 w-20 min-w-20 bg-amber-50 text-amber-900 dark:bg-[color-mix(in_srgb,#fbbf24_8%,var(--background))] dark:text-[#fbbf24] shadow-[inset_1px_0_0_var(--border),inset_-1px_0_0_var(--border)]";
+
+function UnansweredLegend() {
+  return (
+    <p className="text-muted-foreground flex items-center gap-2 text-xs">
+      <span
+        aria-hidden
+        className={`inline-block h-3 w-6 rounded-sm border dark:border-[rgba(251,191,36,0.5)] ${UNANSWERED_ROW}`}
+      />
+      Shaded line under each merchant = the same analysis for unanswered calls.
+    </p>
+  );
+}
+
 function FirstPurchaseTableView({ table }: { table: FirstPurchaseTable }) {
   if (table.rows.length === 0) {
     return (
@@ -361,68 +385,102 @@ function FirstPurchaseTableView({ table }: { table: FirstPurchaseTable }) {
       </p>
     );
   }
-  const cells = (r: FirstPurchaseTable["totals"]) => [
+  const cells = (
+    r: FirstPurchaseTable["totals"]["unanswered"],
+    share: number,
+  ) => [
     r.callsTaken,
+    `${share.toLocaleString(undefined, { maximumFractionDigits: 1 })}%`,
     r.activeOrders,
     ...CALL_CONVERSION_BUCKETS.map((b) => r.buckets[b.key]),
     r.noPurchase,
-    r.unansweredCalls,
   ];
+  /** % of calls = this line's calls out of answered + unanswered calls. */
+  const numberCells = (
+    r: FirstPurchaseTable["totals"]["unanswered"],
+    other: FirstPurchaseTable["totals"]["unanswered"],
+    shaded = false,
+  ) =>
+    cells(r, callSharePercent(r.callsTaken, other.callsTaken)).map((n, i, all) => (
+      <td
+        key={i}
+        className={`${i === 0 || i === 3 || i === all.length - 1 ? "border-l " : ""}${shaded && i === 0 ? "dark:shadow-[inset_3px_0_0_rgba(251,191,36,0.5)] " : ""}px-2 py-1 text-center tabular-nums`}
+      >
+        {typeof n === "number" ? n.toLocaleString() : n}
+      </td>
+    ));
   return (
-    <div className="max-h-[28rem] overflow-auto rounded-md border">
-      <table className="w-full text-sm">
-        <thead className="sticky top-0 bg-background">
-          <tr className="border-b text-left text-muted-foreground">
-            <th className="w-48 px-3 py-2 font-medium">Merchant</th>
-            <th className="border-l px-3 py-2 text-right font-medium">
-              No. of calls taken
-            </th>
-            <th className="px-3 py-2 text-right font-medium">
-              Count of Active Orders
-            </th>
-            {CALL_CONVERSION_BUCKETS.map((b, i) => (
+    <div className="flex flex-col gap-2">
+      <UnansweredLegend />
+      <div className="max-h-[28rem] overflow-auto rounded-md border">
+        <table className="w-full table-fixed text-sm">
+          <thead>
+            <tr className="border-b text-left text-muted-foreground">
               <th
-                key={b.key}
-                className={`${i === 0 ? "border-l " : ""}${T3_BUCKET_COL} ${T3_CELL} text-right font-medium`}
+                className={`sticky top-0 z-20 bg-background w-40 px-3 py-2 text-center font-medium whitespace-normal`}
               >
-                {b.label}
+                Merchant
               </th>
-            ))}
-            <th className="border-l px-3 py-2 text-right font-medium">
-              No purchase
-            </th>
-            <th className="border-l px-3 py-2 text-right font-medium">
-              Unanswered calls
-            </th>
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {table.rows.map((row) => (
-            <tr key={row.merchantKey}>
-              <td className="px-3 py-2">{row.merchantLabel}</td>
-              {cells(row).map((n, i, all) => (
-                <td
-                  key={i}
-                  className={`${i === 0 || i === 2 || i >= all.length - 2 ? "border-l " : ""}px-3 py-2 text-right tabular-nums`}
-                >
-                  {n.toLocaleString()}
-                </td>
-              ))}
-            </tr>
-          ))}
-          <tr className="border-t-2 font-medium">
-            <td className="px-3 py-2">Total</td>
-            {cells(table.totals).map((n, i, all) => (
-              <td
-                key={i}
-                className={`${i === 0 || i === 2 || i >= all.length - 2 ? "border-l " : ""}px-3 py-2 text-right tabular-nums`}
+              <th
+                className={`sticky top-0 z-20 bg-background w-28 border-l px-2 py-2 text-center leading-tight font-medium whitespace-normal`}
               >
-                {n.toLocaleString()}
-              </td>
+                No. of calls taken
+              </th>
+              <th
+                className={`sticky top-0 z-20 bg-background w-24 px-2 py-2 text-center leading-tight font-medium whitespace-normal`}
+              >
+                % of calls
+              </th>
+              <th
+                className={`sticky top-0 z-20 bg-background w-32 px-2 py-2 text-center leading-tight font-medium whitespace-normal`}
+              >
+                Count of Active Orders
+              </th>
+              {CALL_CONVERSION_BUCKETS.map((b, i) => (
+                <th
+                  key={b.key}
+                  className={`${i === 0 ? "border-l " : ""}sticky top-0 z-20 bg-background w-20 px-1.5 py-2 text-center leading-tight font-medium whitespace-normal`}
+                >
+                  {b.label}
+                </th>
+              ))}
+              <th className="sticky top-0 z-20 bg-background w-24 border-l px-1.5 py-2 text-center leading-tight font-medium whitespace-normal">
+                No purchase
+              </th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {table.rows.map((row) => (
+              <Fragment key={row.merchantKey}>
+                <tr className="border-t">
+                  <td
+                    rowSpan={2}
+                    className="px-3 py-2 align-middle"
+                  >
+                    {row.merchantLabel}
+                  </td>
+                  {numberCells(row, row.unanswered)}
+                </tr>
+                <tr className={UNANSWERED_ROW} title="Unanswered calls">
+                  {numberCells(row.unanswered, row, true)}
+                </tr>
+              </Fragment>
             ))}
-          </tr>
-        </tbody>
-      </table>
+            <tr className="border-t-2 font-medium">
+              <td rowSpan={2} className="px-3 py-2 align-middle">
+                Total
+              </td>
+              {numberCells(table.totals, table.totals.unanswered)}
+            </tr>
+            <tr
+              className={`${UNANSWERED_ROW} font-medium`}
+              title="Unanswered calls"
+            >
+              {numberCells(table.totals.unanswered, table.totals, true)}
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -474,16 +532,20 @@ function PurchaseChannelTableView({ table }: { table: PurchaseChannelTable }) {
     (g) => g.columns.length > 0,
   );
   const channelColumns = groups.flatMap((g) => g.columns);
+  const notMatched =
+    table.totals.notMatched + table.totals.unanswered.notMatched;
   const groupStart = new Set(groups.map((g) => g.columns[0].key));
-  const cells = (r: PurchaseChannelTable["totals"]) => (
+  const cells = (r: PurchaseChannelCounts, shaded = false) => (
     <>
-      <td className={`${STICKY_ACTIVE} z-10 px-3 py-2 text-right tabular-nums`}>
+      <td
+        className={`${shaded ? STICKY_ACTIVE_SHADED : STICKY_ACTIVE} z-10 px-3 py-2 text-center tabular-nums`}
+      >
         {r.activeOrders.toLocaleString()}
       </td>
       {channelColumns.map((c) => (
         <td
           key={c.key}
-          className={`${groupStart.has(c.key) ? "border-l " : ""}${c.key.startsWith("total:") ? "font-semibold " : ""}${groupOf(c.key)?.cell ?? ""} px-3 py-2 text-right tabular-nums`}
+          className={`${groupStart.has(c.key) ? "border-l " : ""}${c.key.startsWith("total:") ? "font-semibold " : ""}${shaded ? UNANSWERED_ROW : (groupOf(c.key)?.cell ?? "")} px-3 py-2 text-center tabular-nums`}
         >
           {c.count(r).toLocaleString()}
         </td>
@@ -498,13 +560,13 @@ function PurchaseChannelTableView({ table }: { table: PurchaseChannelTable }) {
             <tr className="text-muted-foreground">
               <th
                 rowSpan={2}
-                className={`${STICKY_MERCHANT} ${FIXED_HEAD} z-30 border-b px-3 py-2 text-left align-bottom font-semibold`}
+                className={`${STICKY_MERCHANT} ${FIXED_HEAD} z-30 border-b px-3 py-2 text-center align-middle font-semibold`}
               >
                 Merchant
               </th>
               <th
                 rowSpan={2}
-                className={`${STICKY_ACTIVE} ${FIXED_HEAD} z-30 border-b px-3 py-2 text-right align-bottom font-semibold`}
+                className={`${STICKY_ACTIVE} ${FIXED_HEAD} z-30 border-b px-3 py-2 text-center align-middle font-semibold`}
               >
                 Count of Active Orders
               </th>
@@ -523,7 +585,7 @@ function PurchaseChannelTableView({ table }: { table: PurchaseChannelTable }) {
               {channelColumns.map((c) => (
                 <th
                   key={c.key}
-                  className={`${groupStart.has(c.key) ? "border-l " : ""}${groupOf(c.key)?.head ?? ""} border-b px-3 py-2 text-right font-semibold`}
+                  className={`${groupStart.has(c.key) ? "border-l " : ""}${groupOf(c.key)?.head ?? ""} border-b px-3 py-2 text-center font-semibold`}
                 >
                   {c.label}
                 </th>
@@ -532,28 +594,43 @@ function PurchaseChannelTableView({ table }: { table: PurchaseChannelTable }) {
           </thead>
           <tbody className="divide-y">
             {table.rows.map((row) => (
-              <tr key={row.merchantKey}>
-                <td className={`${STICKY_MERCHANT} z-10 px-3 py-2`}>
-                  {row.merchantLabel}
-                </td>
-                {cells(row)}
-              </tr>
+              <Fragment key={row.merchantKey}>
+                <tr className="border-t">
+                  <td
+                    rowSpan={2}
+                    className={`${STICKY_MERCHANT} z-10 px-3 py-2 align-middle`}
+                  >
+                    {row.merchantLabel}
+                  </td>
+                  {cells(row)}
+                </tr>
+                <tr title="Unanswered calls">{cells(row.unanswered, true)}</tr>
+              </Fragment>
             ))}
             <tr className="border-t-2 font-medium">
-              <td className={`${STICKY_MERCHANT} z-10 px-3 py-2`}>Total</td>
+              <td
+                rowSpan={2}
+                className={`${STICKY_MERCHANT} z-10 px-3 py-2 align-middle`}
+              >
+                Total
+              </td>
               {cells(table.totals)}
+            </tr>
+            <tr className="font-medium" title="Unanswered calls">
+              {cells(table.totals.unanswered, true)}
             </tr>
           </tbody>
         </table>
       </div>
-      {table.totals.notMatched > 0 ? (
+      <UnansweredLegend />
+      {notMatched > 0 ? (
         <p className="text-muted-foreground text-xs">
-          {table.totals.notMatched.toLocaleString()} first order
-          {table.totals.notMatched === 1 ? " " : "s "}could not be placed (an
-          online sale with no merchant, or a shop sale whose shop is unknown),
-          so {table.totals.notMatched === 1 ? "it is" : "they are"} in Count of
-          Active Orders but in no column. See &quot;First order placed by&quot;
-          in Export call details.
+          {notMatched.toLocaleString()} first order
+          {notMatched === 1 ? " " : "s "}could not be placed (an online sale
+          with no merchant, or a shop sale whose shop is unknown), so{" "}
+          {notMatched === 1 ? "it is" : "they are"} in Count of Active Orders
+          but in no column. See &quot;First order placed by&quot; in Export call
+          details.
         </p>
       ) : null}
     </div>
@@ -581,7 +658,7 @@ function RepeatOrdersTableView({ table }: { table: RepeatOrdersTable }) {
       </p>
     );
   }
-  const cells = (r: RepeatOrdersTable["totals"]) =>
+  const cells = (r: RepeatOrdersCounts, shaded = false) =>
     [
       r.uniqueCustomers,
       r.recurringOrders,
@@ -589,52 +666,70 @@ function RepeatOrdersTableView({ table }: { table: RepeatOrdersTable }) {
     ].map((n, i) => (
       <td
         key={i}
-        className={`${i <= 2 ? "border-l " : ""}${T3_CELL} text-right tabular-nums`}
+        className={`${i <= 2 ? "border-l " : ""}${shaded && i === 0 ? "dark:shadow-[inset_3px_0_0_rgba(251,191,36,0.5)] " : ""}${T3_CELL} text-center tabular-nums`}
       >
         {n.toLocaleString()}
       </td>
     ));
   return (
-    <div className={`${T3_BOX} overflow-auto rounded-md border`}>
-      <table className={`w-full ${T3_TEXT}`}>
-        <thead className="sticky top-0 bg-background">
-          <tr className="border-b text-left text-muted-foreground">
-            <th className={`${T3_MERCHANT_COL} ${T3_CELL} font-medium`}>
-              Merchant
-            </th>
-            <th
-              className={`${T3_CUSTOMERS_COL} border-l ${T3_CELL} text-right font-medium`}
-            >
-              Unique Customers
-            </th>
-            <th
-              className={`${T3_COUNT_COL} border-l ${T3_CELL} text-right font-medium`}
-            >
-              Count of Recurring Orders
-            </th>
-            {CALL_CONVERSION_BUCKETS.map((b, i) => (
-              <th
-                key={b.key}
-                className={`${i === 0 ? "border-l " : ""}px-3 py-2 text-right font-medium`}
-              >
-                {b.label}
+    <div className="flex flex-col gap-2">
+      <UnansweredLegend />
+      <div className={`${T3_BOX} overflow-auto rounded-md border`}>
+        <table className={`w-full ${T3_TEXT}`}>
+          <thead className="sticky top-0 bg-background">
+            <tr className="border-b text-center text-muted-foreground">
+              <th className={`${T3_MERCHANT_COL} ${T3_CELL} text-center font-medium`}>
+                Merchant
               </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody className="divide-y">
-          {table.rows.map((row) => (
-            <tr key={row.merchantKey}>
-              <td className={T3_CELL}>{row.merchantLabel}</td>
-              {cells(row)}
+              <th
+                className={`${T3_CUSTOMERS_COL} border-l ${T3_CELL} text-center font-medium`}
+              >
+                Unique Customers
+              </th>
+              <th
+                className={`${T3_COUNT_COL} border-l ${T3_CELL} text-center font-medium`}
+              >
+                Count of Recurring Orders
+              </th>
+              {CALL_CONVERSION_BUCKETS.map((b, i) => (
+                <th
+                  key={b.key}
+                  className={`${i === 0 ? "border-l " : ""}px-3 py-2 text-center font-medium`}
+                >
+                  {b.label}
+                </th>
+              ))}
             </tr>
-          ))}
-          <tr className="border-t-2 font-medium">
-            <td className={T3_CELL}>Total</td>
-            {cells(table.totals)}
-          </tr>
-        </tbody>
-      </table>
+          </thead>
+          <tbody className="divide-y">
+            {table.rows.map((row) => (
+              <Fragment key={row.merchantKey}>
+                <tr className="border-t">
+                  <td rowSpan={2} className={`${T3_CELL} align-middle`}>
+                    {row.merchantLabel}
+                  </td>
+                  {cells(row)}
+                </tr>
+                <tr className={UNANSWERED_ROW} title="Unanswered calls">
+                  {cells(row.unanswered, true)}
+                </tr>
+              </Fragment>
+            ))}
+            <tr className="border-t-2 font-medium">
+              <td rowSpan={2} className={`${T3_CELL} align-middle`}>
+                Total
+              </td>
+              {cells(table.totals)}
+            </tr>
+            <tr
+              className={`${UNANSWERED_ROW} font-medium`}
+              title="Unanswered calls"
+            >
+              {cells(table.totals.unanswered, true)}
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -675,6 +770,90 @@ const chartMerchantName = (label: string) =>
 
 type ChartCalls = "range" | "all";
 
+type ChartSegment = {
+  key: "through" | "otherOnline" | "shop" | "notMatched";
+  label: string;
+  color: string;
+  tip: string;
+};
+
+function UnansweredBarLegend() {
+  return (
+    <p className="text-muted-foreground flex items-center gap-2 text-xs">
+      <span
+        aria-hidden
+        className={`inline-block h-3 w-6 rounded-sm border dark:border-[rgba(251,191,36,0.5)] ${UNANSWERED_ROW}`}
+      />
+      Thinner, shaded bar under a merchant = first orders after unanswered
+      calls.
+    </p>
+  );
+}
+
+/** One merchant bar: first orders by who placed them. `unanswered` = thinner bar on the shaded background. */
+function ChartBar({
+  label,
+  counts,
+  max,
+  segments,
+  unanswered = false,
+}: {
+  label: string;
+  counts: ChannelChartCounts;
+  max: number;
+  segments: readonly ChartSegment[];
+  unanswered?: boolean;
+}) {
+  const pct =
+    counts.total > 0 ? Math.round((counts.through / counts.total) * 100) : 0;
+  const tip =
+    `${label || "Unanswered calls"}${unanswered ? " (unanswered calls)" : ""}: ${counts.through} through the merchant, ${counts.otherOnline} other online, ${counts.shop} shop` +
+    (counts.notMatched > 0 ? `, ${counts.notMatched} not matched` : "") +
+    ` (${pct}% through the merchant)`;
+  return (
+    <div
+      title={tip}
+      className={`grid grid-cols-[100px_1fr_auto] items-center gap-2 text-sm sm:grid-cols-[170px_1fr_auto] ${unanswered ? "rounded-sm bg-amber-50 dark:bg-[rgba(251,191,36,0.08)] dark:shadow-[inset_3px_0_0_rgba(251,191,36,0.5)]" : ""}`}
+    >
+      <span className="truncate pl-2">{chartMerchantName(label)}</span>
+      <div className={unanswered ? "h-4" : "h-6"}>
+        <div
+          className="flex h-full overflow-hidden rounded-sm"
+          style={{ width: `${(counts.total / max) * 100}%` }}
+        >
+          {segments.map((s) => {
+            const n = counts[s.key];
+            if (n <= 0) return null;
+            return (
+              <div
+                key={s.key}
+                className="flex items-center justify-center text-xs font-medium tabular-nums"
+                style={{
+                  flexGrow: n,
+                  flexBasis: 0,
+                  backgroundColor: s.color,
+                  color: CHART_BAR_TEXT,
+                }}
+              >
+                {n / max > CHART_LABEL_MIN && !unanswered ? n : null}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <span className="flex w-10 flex-col items-end pr-1 leading-tight tabular-nums">
+        <span className="font-medium">{counts.total}</span>
+        <span
+          className="text-muted-foreground text-xs"
+          aria-label="through the calling merchant"
+        >
+          {pct}%
+        </span>
+      </span>
+    </div>
+  );
+}
+
 function ChannelChartCard({
   state,
   onApplyToAll,
@@ -693,7 +872,7 @@ function ChannelChartCard({
 
   // Most first orders at the top.
   const rows = [...(state.data?.channelChart ?? [])]
-    .filter((r) => r.total > 0)
+    .filter((r) => r.total > 0 || r.unanswered.total > 0)
     .sort(
       (a, b) =>
         b.total - a.total ||
@@ -703,14 +882,20 @@ function ChannelChartCard({
     );
   const total = rows.reduce((n, r) => n + r.total, 0);
   const through = rows.reduce((n, r) => n + r.through, 0);
-  const max = Math.max(1, ...rows.map((r) => r.total));
-  const segments = rows.some((r) => r.notMatched > 0)
+  const unansweredTotal = rows.reduce((n, r) => n + r.unanswered.total, 0);
+  const max = Math.max(
+    1,
+    ...rows.map((r) => Math.max(r.total, r.unanswered.total)),
+  );
+  const segments = rows.some(
+    (r) => r.notMatched > 0 || r.unanswered.notMatched > 0,
+  )
     ? [...CHART_SEGMENTS, NOT_MATCHED_SEGMENT]
     : CHART_SEGMENTS;
 
   return (
     <>
-      {state.data && total > 0 ? (
+      {state.data && total + unansweredTotal > 0 ? (
         <p className="text-sm">
           <span className="font-medium">{total.toLocaleString()}</span> first
           orders,{" "}
@@ -794,6 +979,7 @@ function ChannelChartCard({
         </p>
       ) : (
         <div className="space-y-3">
+          <UnansweredBarLegend />
           <div className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
             {segments.map((s) => (
               <span key={s.key} className="inline-flex items-center gap-1.5">
@@ -807,57 +993,27 @@ function ChannelChartCard({
             ))}
           </div>
           <div className="space-y-1.5">
-            {rows.map((r) => {
-              const tip =
-                `${r.merchantLabel}: ${r.through} through the merchant, ${r.otherOnline} other online, ${r.shop} shop` +
-                (r.notMatched > 0 ? `, ${r.notMatched} not matched` : "") +
-                ` (${Math.round((r.through / r.total) * 100)}% through the merchant)`;
-              return (
-                <div
-                  key={r.merchantKey}
-                  title={tip}
-                  className="grid grid-cols-[100px_1fr_auto] items-center gap-2 text-sm sm:grid-cols-[170px_1fr_auto]"
-                >
-                  <span className="truncate">
-                    {chartMerchantName(r.merchantLabel)}
-                  </span>
-                  <div className="h-6">
-                    <div
-                      className="flex h-full overflow-hidden rounded-sm"
-                      style={{ width: `${(r.total / max) * 100}%` }}
-                    >
-                      {segments.map((s) => {
-                        const n = r[s.key];
-                        if (n <= 0) return null;
-                        return (
-                          <div
-                            key={s.key}
-                            className="flex items-center justify-center text-xs font-medium tabular-nums"
-                            style={{
-                              flexGrow: n,
-                              flexBasis: 0,
-                              backgroundColor: s.color,
-                              color: CHART_BAR_TEXT,
-                            }}
-                          >
-                            {n / max > CHART_LABEL_MIN ? n : null}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <span className="flex w-10 flex-col items-end leading-tight tabular-nums">
-                    <span className="font-medium">{r.total}</span>
-                    <span
-                      className="text-muted-foreground text-xs"
-                      aria-label="through the calling merchant"
-                    >
-                      {Math.round((r.through / r.total) * 100)}%
-                    </span>
-                  </span>
-                </div>
-              );
-            })}
+            {rows.map((r) => (
+              <Fragment key={r.merchantKey}>
+                {r.total > 0 ? (
+                  <ChartBar
+                    label={r.merchantLabel}
+                    counts={r}
+                    max={max}
+                    segments={segments}
+                  />
+                ) : null}
+                {r.unanswered.total > 0 ? (
+                  <ChartBar
+                    label={r.total > 0 ? "" : r.merchantLabel}
+                    counts={r.unanswered}
+                    max={max}
+                    segments={segments}
+                    unanswered
+                  />
+                ) : null}
+              </Fragment>
+            ))}
           </div>
           <p className="text-muted-foreground text-xs">
             {calls === "range"

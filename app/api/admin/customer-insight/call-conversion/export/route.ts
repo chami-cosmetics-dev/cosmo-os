@@ -64,8 +64,8 @@ async function handleGet(request: Request) {
           return buildCallConversionWorkbook({
             ...range,
             firstPurchase: buildFirstPurchaseTable(calls, unanswered),
-            purchaseChannel: buildPurchaseChannelTable(calls),
-            repeatOrders: buildRepeatOrdersTable(calls, NOT_ALLOCATED),
+            purchaseChannel: buildPurchaseChannelTable(calls, unanswered),
+            repeatOrders: buildRepeatOrdersTable(calls, NOT_ALLOCATED, unanswered),
           });
         })();
 
