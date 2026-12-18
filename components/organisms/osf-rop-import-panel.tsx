@@ -69,8 +69,7 @@ export function OsfRopImportPanel() {
         <p className="text-sm text-muted-foreground">
           Download a template with all SKUs (SKU, barcode, Target Purchase Rate, location and shop
           ROP columns), edit offline, then upload. Blank cells leave existing ROPs and target rates
-          unchanged. For VAT Items OSF, Total ROP uses Cosmetics.lk ROP only — shop ROPs are for
-          planning and are not added into Total ROP.
+          unchanged. For VAT Items OSF, Total ROP = Cosmetics.lk ROP + shop ROPs.
         </p>
       </div>
       <div className="flex flex-wrap gap-2">

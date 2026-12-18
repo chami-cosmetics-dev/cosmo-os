@@ -38,6 +38,7 @@
   "dependencies": {
     "@auth0/nextjs-auth0": "^4.15.0",
     "@prisma/client": "^6.19.2",
+    "@svg-maps/sri-lanka": "^2.0.0",
     "@vercel/blob": "^2.4.0",
     "archiver": "^5.3.2",
     "class-variance-authority": "^0.7.1",

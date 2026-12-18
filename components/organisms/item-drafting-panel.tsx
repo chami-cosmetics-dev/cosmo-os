@@ -5,6 +5,7 @@ import { PackageX } from "lucide-react";
 
 import { DumpDownloadButton } from "@/components/molecules/dump-download-button";
 import { ItemDraftingActiveAgainSettings } from "@/components/organisms/item-drafting-active-again-settings";
+import { ItemDraftingReminderNote } from "@/components/molecules/item-drafting-reminder-note";
 import { ItemDraftingDashboard } from "@/components/organisms/item-drafting-dashboard";
 import { ItemDraftingHistory } from "@/components/organisms/item-drafting-history";
 import type { DashboardTarget } from "@/components/organisms/item-drafting-dashboard-charts";
@@ -133,7 +134,10 @@ export function ItemDraftingPanel({
           // tab's data, filters and scroll instead of reloading from the ERP.
           <TabsContent key={t} value={t} forceMount className="mt-4 data-[state=inactive]:hidden">
             {t === "dashboard" ? (
-              <ItemDraftingDashboard reloadKey={countsKey} onRefreshed={onItemsChanged} onOpen={openTarget} />
+              <div className="space-y-4">
+                {access.isManager && <ItemDraftingReminderNote reloadKey={countsKey} />}
+                <ItemDraftingDashboard reloadKey={countsKey} onRefreshed={onItemsChanged} onOpen={openTarget} />
+              </div>
             ) : t === "purchasing_approval" ? (
               <ItemDraftingPurchasingApproval
                 canAct={access.canActPurchasingApproval}

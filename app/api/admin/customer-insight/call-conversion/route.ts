@@ -39,12 +39,12 @@ export async function GET(request: Request) {
   }
 
   const { calls, unanswered } = await loadCallConversion(access.companyId, range);
-  const purchaseChannel = buildPurchaseChannelTable(calls);
+  const purchaseChannel = buildPurchaseChannelTable(calls, unanswered);
   return NextResponse.json({
     range,
     firstPurchase: buildFirstPurchaseTable(calls, unanswered),
     purchaseChannel,
-    repeatOrders: buildRepeatOrdersTable(calls, NOT_ALLOCATED),
+    repeatOrders: buildRepeatOrdersTable(calls, NOT_ALLOCATED, unanswered),
     // Channel Chart: Table 2's first orders per calling merchant, in 3 groups.
     channelChart: buildChannelChart(purchaseChannel),
   });

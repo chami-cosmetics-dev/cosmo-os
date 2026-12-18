@@ -239,7 +239,7 @@ export async function loadPurchasingApproval(
   const existingByKey = new Map(existing.map((row) => [skuKey(row.sku), row]));
 
   // New lines (and new cycles) are created only by the nightly ERP check, which starts them on the
-  // one-month hold (Phase C); this page never creates them.
+  // 4-day hold (Phase C); this page never creates them.
 
   const refreshes: Prisma.PrismaPromise<unknown>[] = [];
   for (const [key, data] of readOnly ? [] : candidates) {
@@ -268,7 +268,7 @@ export async function loadPurchasingApproval(
 
   const rows = await prisma.discontinuedItem.findMany({ where: LATEST_CYCLE, orderBy: { sku: "asc" } });
   return {
-    // A line on the one-month hold is hidden (and so never counted) until the hold ends.
+    // A line on the 4-day hold is hidden (and so never counted) until the hold ends.
     rows: rows
       .filter((row) => row.onHold !== true)
       .filter((row) => candidates.has(skuKey(row.sku)) || hasAnyClick(row))
@@ -386,7 +386,7 @@ export async function disableDiscontinuedItem(input: {
     throw new PurchasingApprovalError("This item is not in that ERP.", 400);
   }
   if (row.onHold === true) {
-    throw new PurchasingApprovalError("This item is on the one-month hold. Reload the list.", 409);
+    throw new PurchasingApprovalError("This item is on the 4-day hold. Reload the list.", 409);
   }
   if (row.closedReason) {
     throw new PurchasingApprovalError(`This cycle is closed (${row.closedReason}). Reload the list.`, 409);

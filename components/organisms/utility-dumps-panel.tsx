@@ -10,10 +10,14 @@ import { REPORT_DUMP_PERMISSIONS } from "@/lib/report-permissions";
 type UtilityDumpsPanelProps = {
   permissionKeys: string[];
   roleNames?: string[];
+  /** Report storage is set up, so downloads try the saved copy first. */
+  savedReports?: boolean;
 };
 
 type ReportAction = {
   href: string;
+  /** Saved copy of the same report, tried before `href`. */
+  savedHref?: string;
   label: string;
   permission: string;
 };
@@ -39,6 +43,7 @@ function ReportRow({
       </div>
       <DumpDownloadButton
         href={action.href}
+        savedHref={action.savedHref}
         label={action.label}
         className="bg-sky-500 hover:bg-sky-600"
         disabled={busyHref !== null && busyHref !== action.href}
@@ -48,7 +53,7 @@ function ReportRow({
   );
 }
 
-export function UtilityDumpsPanel({ permissionKeys, roleNames = [] }: UtilityDumpsPanelProps) {
+export function UtilityDumpsPanel({ permissionKeys, roleNames = [], savedReports = false }: UtilityDumpsPanelProps) {
   const [busyHref, setBusyHref] = useState<string | null>(null);
   const can = (permission: string) =>
     roleNames.includes("super_admin") ||
@@ -65,7 +70,9 @@ export function UtilityDumpsPanel({ permissionKeys, roleNames = [] }: UtilityDum
       label: "Dump 3",
       permission: REPORT_DUMP_PERMISSIONS.utilityInvoiceItem90,
     },
-  ].filter((action) => can(action.permission));
+  ]
+    .filter((action) => can(action.permission))
+    .map((action) => ({ ...action, savedHref: savedReports ? `${action.href}&source=saved` : undefined }));
   const dump2Action = actions.find((action) => action.label === "Dump 2");
   const dump3Action = actions.find((action) => action.label === "Dump 3");
 

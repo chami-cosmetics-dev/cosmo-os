@@ -249,6 +249,13 @@ const CITY_TO_DISTRICT: Record<string, string> = {
   Aralaganwila: "Polonnaruwa",
   Karaitivu: "Ampara",
   Thelijjawila: "Matara",
+  Katuneriya: "Puttalam",
+  Muddaragama: "Gampaha",
+  Pugoda: "Gampaha",
+  Habarana: "Anuradhapura",
+  Pottuvil: "Ampara",
+  Biyagama: "Gampaha",
+  Kalagedihena: "Gampaha",
 };
 
 /** Extra spellings / short city labels → district. */
@@ -341,6 +348,32 @@ function inferDistrictFromTokens(raw: string): string | null {
   for (let i = 0; i < tokens.length - 1; i += 1) {
     const hit = lookupNormalizedTown(`${tokens[i]}${tokens[i + 1]}`);
     if (hit) return hit;
+  }
+  return null;
+}
+
+/** District a known town belongs to (the town name as written in the town list). */
+export function districtOfTown(town: string): string | null {
+  return CITY_TO_DISTRICT[town] ?? null;
+}
+
+/**
+ * The known town named in a piece of address text (the same matching order as the
+ * district inference, but returning the town). Null when no listed town appears.
+ */
+export function inferTownFromAddressText(text: string | null | undefined): string | null {
+  const raw = (text ?? "").replace(/\s+/g, " ").trim();
+  if (!raw) return null;
+
+  const city = extractCityFromAddress(raw);
+  if (city && CITY_TO_DISTRICT[city]) return city;
+
+  const cityField = recognizedCity(raw);
+  if (cityField && CITY_TO_DISTRICT[cityField]) return cityField;
+
+  for (const town of TOWN_NAMES_LONGEST_FIRST) {
+    const re = new RegExp(`(^|[^a-z0-9])${escapeRegExp(town)}([^a-z0-9]|$)`, "i");
+    if (re.test(raw)) return town;
   }
   return null;
 }

@@ -140,7 +140,7 @@ export type ItemDraftingSummary = {
   after: Record<AfterSegment, number>;
   /** After Drafting/Disabling centre: unique items (one in both Active Again segments counts once). */
   afterItems: number;
-  /** On the one-month hold (Phase C): in no doughnut, only on the "On hold" card. */
+  /** On the 4-day hold (Phase C): in no doughnut, only on the "On hold" card. */
   onHold: number;
   lostTraffic: LostSearchTraffic;
 };

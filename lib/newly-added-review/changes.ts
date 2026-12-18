@@ -2,7 +2,7 @@
  * The follow-up's "what changed since the first mail". Pure, client-safe; loading is in
  * lib/newly-added-review/changes.server.ts.
  */
-import { monthLabel } from "@/lib/newly-added-review/calc";
+import { durationMonths, monthLabel, NEEDS_CHECK_MIN_MONTHS } from "@/lib/newly-added-review/calc";
 import { STOCK_HEALTH_STATUSES, type StockHealthStatus } from "@/lib/stock-health/config";
 
 /** An item of the first mail that is no longer in the website catalog (archived / SKU removed). */
@@ -52,4 +52,25 @@ export function countByNewPriority(items: NewlyAddedChange[]): Array<{ label: st
   const counts = new Map<string, number>();
   for (const { now } of items) counts.set(changedToLabel(now), (counts.get(changedToLabel(now)) ?? 0) + 1);
   return [...counts].map(([label, count]) => ({ label, count }));
+}
+
+/**
+ * Keeps only the changes to items the first mail actually asked a decision on (its Sheet 1:
+ * created M-4 or earlier, `mailMonth` being the month of that mail). Items Newly Added more
+ * recently were only listed for information, so their changes are not follow-up material.
+ * `createdDates`: each item's created date; an item without one was never in Sheet 1.
+ */
+export function keepFirstMailDecisionItems(
+  changes: NewlyAddedChanges | null,
+  createdDates: ReadonlyMap<string, string | null>,
+  mailMonth: string,
+): NewlyAddedChanges | null {
+  if (!changes) return null;
+  return {
+    ...changes,
+    items: changes.items.filter((item) => {
+      const created = createdDates.get(item.sku);
+      return !!created && durationMonths(created, mailMonth) >= NEEDS_CHECK_MIN_MONTHS;
+    }),
+  };
 }

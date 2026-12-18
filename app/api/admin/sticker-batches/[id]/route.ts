@@ -21,9 +21,17 @@ async function getCompanyId(userId: string): Promise<string | null> {
   return user?.companyId ?? null;
 }
 
-const updateStickerBatchSchema = z.object({
-  printCosmeticsLogo: z.boolean(),
-});
+const updateStickerBatchSchema = z
+  .object({
+    printCosmeticsLogo: z.boolean().optional(),
+    printSignatureMark: z.boolean().optional(),
+  })
+  .refine(
+    (data) =>
+      data.printCosmeticsLogo !== undefined ||
+      data.printSignatureMark !== undefined,
+    { message: "At least one field is required" }
+  );
 
 export async function GET(
   request: NextRequest,
@@ -66,6 +74,7 @@ export async function GET(
           batchDate: true;
           remark: true;
           printCosmeticsLogo: true;
+          printSignatureMark: true;
           priceUpdateDispatches?: typeof STICKER_BATCH_DISPATCH_SELECT;
           supplier: { select: { name: true; code: true } };
         };
@@ -75,6 +84,7 @@ export async function GET(
         batchDate: Date;
         remark: string | null;
         printCosmeticsLogo: boolean;
+        printSignatureMark: boolean;
         priceUpdateDispatches?: StickerBatchDispatch[];
         supplier: { name: string; code: string };
       } | null>;
@@ -87,6 +97,7 @@ export async function GET(
       batchDate: true,
       remark: true,
       printCosmeticsLogo: true,
+      printSignatureMark: true,
       ...(!vault ? { priceUpdateDispatches: STICKER_BATCH_DISPATCH_SELECT } : {}),
       supplier: { select: { name: true, code: true } },
     },
@@ -203,6 +214,7 @@ export async function GET(
     batchDate: batch.batchDate,
     remark: batch.remark,
     printCosmeticsLogo: batch.printCosmeticsLogo,
+    printSignatureMark: batch.printSignatureMark,
     priceUpdateManaged,
     priceUpdateCanPrint: priceUpdateManaged && canPrintManaged,
     supplierName: batch.supplier.name,
@@ -269,12 +281,26 @@ export async function PATCH(
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
 
+  const data: {
+    printCosmeticsLogo?: boolean;
+    printSignatureMark?: boolean;
+  } = {};
+  if (parsed.data.printCosmeticsLogo !== undefined) {
+    data.printCosmeticsLogo = parsed.data.printCosmeticsLogo;
+  }
+  if (parsed.data.printSignatureMark !== undefined) {
+    data.printSignatureMark = parsed.data.printSignatureMark;
+  }
+
   try {
     const batches = (prisma as unknown as {
       stickerBatch: {
         updateMany: (args: {
           where: { id: string; companyId: string; priceUpdateDispatches?: { none: Record<string, never> } };
-          data: { printCosmeticsLogo: boolean };
+          data: {
+            printCosmeticsLogo?: boolean;
+            printSignatureMark?: boolean;
+          };
         }) => Promise<{ count: number }>;
         findFirst: (args: {
           where: { id: string; companyId: string };
@@ -297,7 +323,7 @@ export async function PATCH(
     }
     const updated = await batches.updateMany({
       where: { id, companyId, ...(!vault ? { priceUpdateDispatches: { none: {} } } : {}) },
-      data: { printCosmeticsLogo: parsed.data.printCosmeticsLogo },
+      data,
     });
 
     if (updated.count === 0) {
@@ -306,7 +332,7 @@ export async function PATCH(
 
     return NextResponse.json({
       id,
-      printCosmeticsLogo: parsed.data.printCosmeticsLogo,
+      ...data,
     });
   } catch {
     return NextResponse.json(

@@ -398,6 +398,11 @@ const DEFAULT_PERMISSIONS = [
       "Customer Insight admin view: filter all company contacts, full owner insight on any customer (same as company admin on Insight)",
   },
   {
+    key: "contacts.customer_map.read",
+    description:
+      "Customer Analysis → Customer Map: customer counts by district (company-wide numbers)",
+  },
+  {
     key: "contacts.merge",
     description:
       "Customer Insight: add/link a new phone number (keeps previous numbers for search and purchase history)",

@@ -46,11 +46,9 @@ import {
 import { mapGetBySku } from "@/lib/osf/base-sku";
 import { normalizeSkuKey, resolveErpSlots } from "@/lib/product-items/erp-priority-sync";
 import {
-  findCosmeticsLkRopColumn,
   selectVatRopColumns,
   selectVatStockColumns,
   totalRopForColumns,
-  totalRopForVat,
 } from "@/lib/osf/vat-rop-columns";
 import { applyShopifyPricesToCatalog } from "@/lib/osf/shopify-catalog-prices";
 import { loadShopifyCatalogPricesForCompany } from "@/lib/osf/shopify-catalog-prices-load";
@@ -370,17 +368,15 @@ export async function POST(request: NextRequest) {
         osfVariant === "vat"
           ? selectVatStockColumns(columns)
           : columns.filter((c) => c.active && c.includeInStock);
-      const mainRopCols = columns.filter((c) => c.active && c.includeInRop);
-      const vatRopCols = selectVatRopColumns(columns);
-      const cosmeticsLkKey = findCosmeticsLkRopColumn(vatRopCols)?.key ?? null;
+      const ropCols =
+        osfVariant === "vat"
+          ? selectVatRopColumns(columns)
+          : columns.filter((c) => c.active && c.includeInRop);
       const binsByInstance = new Map(perInstanceResults.map(({ instanceId, bins }) => [instanceId, bins]));
       catalog = catalog.filter((row) => {
         const totalStock = observedStockForColumns(stockCols, binsByInstance, row.sku);
         const profile = mapGetBySku(profileMap, row.sku);
-        const totalRop =
-          osfVariant === "vat"
-            ? totalRopForVat(profile?.rops, cosmeticsLkKey)
-            : totalRopForColumns(profile?.rops, mainRopCols);
+        const totalRop = totalRopForColumns(profile?.rops, ropCols);
         const belowSkuThreshold = isBelowReorderThreshold(
           totalStock,
           totalRop,

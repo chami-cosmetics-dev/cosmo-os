@@ -362,7 +362,7 @@ describe("buildMainSheetRows", () => {
     const first = rows[0]!;
     expect(first["Cosmetics.lk ROP"]).toBe(100);
     expect(first["GCC Shop ROP"]).toBe(40);
-    expect(first["Total ROP"]).toBe(100);
+    expect(first["Total ROP"]).toBe(140);
     expect(first).not.toHaveProperty("LMJ ROP");
     expect(first).toHaveProperty("Cosmetics.lk");
     expect(first).toHaveProperty("GCC Shop");

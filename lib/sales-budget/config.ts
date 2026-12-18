@@ -116,7 +116,7 @@ export const SALES_BUDGET_SHOPS: ReadonlyArray<
     name: "Pepiliyana",
     outlet: "Pepiliyana",
     warehouses: ["Pepiliyana Shop Warehouse - Cosmo", "Shop Warehouse - LMJ"],
-    ropColumns: ["cosmo_shop_pepiliyana", "lmj"],
+    ropColumns: ["cosmo_shop_pepiliyana", "lmj", "lmj_shop"],
   },
 ];
 
