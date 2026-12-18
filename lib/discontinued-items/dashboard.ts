@@ -87,7 +87,7 @@ export type ItemDraftingDashboardData = {
   rows: ItemDraftingDashboardRow[];
   /** Doughnut / count-card numbers (same items as Purchasing Approval, saved statuses). */
   summary: ItemDraftingSummary;
-  /** Lines on the one-month hold (Phase C), soonest hold end first. Dates are ISO strings. */
+  /** Lines on the 4-day hold (Phase C), soonest hold end first. Dates are ISO strings. */
   held: Array<{ sku: string; productTitle: string | null; stockoutDate: string | null; holdUntil: string | null }>;
   /** When the ERP Items + stock were read. */
   fetchedAt: string;

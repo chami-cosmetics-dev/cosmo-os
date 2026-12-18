@@ -84,7 +84,7 @@ export type ContactInsightDto = {
 
 export type ContactRemovedEmailDto = {
   email: string;
-  reason: "invalid" | "cosmetics_pattern";
+  reason: "invalid" | "cosmetics_pattern" | "shared_merchant";
   removedAt: string;
 };
 

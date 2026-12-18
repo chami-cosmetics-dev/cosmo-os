@@ -20,6 +20,7 @@ import {
   daysBetweenYmd,
   firstOrderOf,
   isAnsweredCallCategory,
+  isBulkImportCallRow,
   type CallConversionCall,
   type CallConversionOrder,
   type CallConversionOrderSource,
@@ -107,7 +108,7 @@ export async function loadCallConversion(
   companyId: string,
   range: CallConversionRange
 ): Promise<CallConversionData> {
-  const [rows, aliasToRoster] = await Promise.all([
+  const [allRows, aliasToRoster] = await Promise.all([
     prisma.contactAllocationUpdate.findMany({
       where: {
         companyId,
@@ -124,6 +125,7 @@ export async function loadCallConversion(
         contactId: true,
         createdAt: true,
         category: true,
+        remark: true,
         merchantId: true,
         merchantName: true,
         contact: { select: { assignedMerchant: true } },
@@ -131,19 +133,13 @@ export async function loadCallConversion(
     }),
     loadAssignedMerchantAliasMap(companyId),
   ]);
+  const rows = allRows.filter((row) => !isBulkImportCallRow(row));
 
   if (rows.length === 0) return { calls: [], unanswered: [] };
 
   const merchantOf = await callMerchantResolver(companyId, rows, aliasToRoster);
   const answered = rows.filter((row) => isAnsweredCallCategory(row.category));
-  const unanswered: CallConversionUnansweredCall[] = rows
-    .filter((row) => !isAnsweredCallCategory(row.category))
-    .map((row) => {
-      const merchant = merchantOf(row);
-      return { merchantKey: merchant.value.trim().toLowerCase(), merchantLabel: merchant.label };
-    });
-
-  const calls: CallConversionCall[] = answered.map((row) => {
+  const toCall = (row: (typeof rows)[number]): CallConversionCall => {
     const merchant = merchantOf(row);
     return {
       callId: row.id,
@@ -155,7 +151,11 @@ export async function loadCallConversion(
       callYmd: formatAppIsoDate(row.createdAt),
       orders: [],
     };
-  });
+  };
+  const calls: CallConversionCall[] = answered.map(toCall);
+  const unanswered: CallConversionUnansweredCall[] = rows
+    .filter((row) => !isAnsweredCallCategory(row.category))
+    .map(toCall);
 
   const callsByContact = new Map<string, CallConversionCall[]>();
   for (const call of calls) {
@@ -171,7 +171,13 @@ export async function loadCallConversion(
     shopByMerchant: await loadMerchantShopChannels(companyId, aliasToRoster),
     webFallback: dmGeneralMerchant(aliasToRoster),
   };
-  const contactIds = [...callsByContact.keys()];
+  const unansweredByContact = new Map<string, CallConversionCall[]>();
+  for (const call of unanswered) {
+    const list = unansweredByContact.get(call.contactId) ?? [];
+    list.push(call);
+    unansweredByContact.set(call.contactId, list);
+  }
+  const contactIds = [...new Set([...callsByContact.keys(), ...unansweredByContact.keys()])];
   const batches: string[][] = [];
   for (let i = 0; i < contactIds.length; i += CONTACT_BATCH) {
     batches.push(contactIds.slice(i, i + CONTACT_BATCH));
@@ -181,7 +187,7 @@ export async function loadCallConversion(
       batches
         .slice(i, i + BATCH_CONCURRENCY)
         .map((batch) =>
-          attachOrders(companyId, batch, callsByContact, aliasToRoster, channels)
+          attachOrders(companyId, batch, callsByContact, unansweredByContact, aliasToRoster, channels)
         )
     );
   }
@@ -277,7 +283,7 @@ export type CallConversionDetailRow = {
   merchantSource: string;
   status: string;
   answered: boolean;
-  /** True for every answered call: each one is counted in Table 1. */
+  /** True for every call: answered ones are counted in the first line of Table 1, the rest in its unanswered line. */
   counted: boolean;
   firstOrderYmd: string | null;
   /** Order / invoice number of the first order. */
@@ -299,7 +305,7 @@ export async function loadCallConversionCallDetails(
   companyId: string,
   range: CallConversionRange
 ): Promise<CallConversionDetailRow[]> {
-  const [rows, aliasToRoster, { calls }] = await Promise.all([
+  const [allRows, aliasToRoster, { calls, unanswered }] = await Promise.all([
     prisma.contactAllocationUpdate.findMany({
       where: {
         companyId,
@@ -324,8 +330,9 @@ export async function loadCallConversionCallDetails(
     loadCallConversion(companyId, range),
   ]);
 
+  const rows = allRows.filter((row) => !isBulkImportCallRow(row));
   const merchantOf = await callMerchantResolver(companyId, rows, aliasToRoster);
-  const countedByCallId = new Map(calls.map((c) => [c.callId, c]));
+  const countedByCallId = new Map([...calls, ...unanswered].map((c) => [c.callId, c]));
 
   return rows.map((row) => {
     const merchant = merchantOf(row);
@@ -414,6 +421,7 @@ async function attachOrders(
   companyId: string,
   contactIds: string[],
   callsByContact: Map<string, CallConversionCall[]>,
+  unansweredByContact: Map<string, CallConversionCall[]>,
   aliasToRoster: AliasMap,
   channels: ChannelMaps
 ): Promise<void> {
@@ -444,7 +452,7 @@ async function attachOrders(
 
   let earliestCallYmd: string | null = null;
   for (const id of contactIds) {
-    for (const call of callsByContact.get(id) ?? []) {
+    for (const call of [...(callsByContact.get(id) ?? []), ...(unansweredByContact.get(id) ?? [])]) {
       if (earliestCallYmd === null || call.callYmd < earliestCallYmd) {
         earliestCallYmd = call.callYmd;
       }
@@ -518,9 +526,11 @@ async function attachOrders(
   }
 
   for (const id of contactIds) {
-    const calls = callsByContact.get(id) ?? [];
-    const credited = assignOrdersToCalls(calls, ordersByContact.get(id) ?? []);
-    for (const call of calls) call.orders = credited.get(call.callId) ?? [];
+    // Answered and not-answered calls are credited separately, each by its own latest call.
+    for (const calls of [callsByContact.get(id) ?? [], unansweredByContact.get(id) ?? []]) {
+      const credited = assignOrdersToCalls(calls, ordersByContact.get(id) ?? []);
+      for (const call of calls) call.orders = credited.get(call.callId) ?? [];
+    }
   }
 }
 

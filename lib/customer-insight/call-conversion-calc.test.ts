@@ -4,8 +4,10 @@ import {
   assignOrdersToCalls,
   bucketForDays,
   buildFirstPurchaseTable,
+  callSharePercent,
   daysBetweenYmd,
   isAnsweredCallCategory,
+  isBulkImportCallRow,
   recurringOrdersOf,
   type CallConversionCall,
   type CallConversionOrder,
@@ -48,6 +50,15 @@ describe("isAnsweredCallCategory", () => {
     for (const c of ["Interested", "Not Interested", "Interested-SMS", "Contacted"]) {
       expect(isAnsweredCallCategory(c)).toBe(true);
     }
+  });
+});
+
+describe("isBulkImportCallRow", () => {
+  it("flags system sheet imports but not real calls", () => {
+    expect(isBulkImportCallRow({ merchantId: null, merchantName: "BlackList sheet import", remark: "Bulk set from BlackList" })).toBe(true);
+    expect(isBulkImportCallRow({ merchantId: null, merchantName: "X", remark: "Bulk set from sheet" })).toBe(true);
+    expect(isBulkImportCallRow({ merchantId: "u1", merchantName: "Ishadi", remark: "" })).toBe(false);
+    expect(isBulkImportCallRow({ merchantId: null, merchantName: "Ishadi", remark: null })).toBe(false);
   });
 });
 
@@ -155,18 +166,64 @@ describe("buildFirstPurchaseTable", () => {
   it("adds unanswered calls per merchant, including merchants with only unanswered calls", () => {
     const table = buildFirstPurchaseTable(
       [call("a1", "a", "m1", "2026-06-02")],
-      [
-        { merchantKey: "m1", merchantLabel: "M1" },
-        { merchantKey: "m3", merchantLabel: "M3" },
-        { merchantKey: "m3", merchantLabel: "M3" },
-      ]
+      withOrders(
+        [
+          call("u1", "u", "m1", "2026-06-02"),
+          call("u2", "v", "m3", "2026-06-02"),
+          call("u3", "w", "m3", "2026-06-02"),
+        ],
+        [order("9", "2026-06-20")]
+      )
     );
     const m1 = table.rows.find((r) => r.merchantKey === "m1")!;
     const m3 = table.rows.find((r) => r.merchantKey === "m3")!;
     expect(m1.callsTaken).toBe(1);
-    expect(m1.unansweredCalls).toBe(1);
+    expect(m1.unanswered.callsTaken).toBe(1);
     expect(m3.callsTaken).toBe(0);
-    expect(m3.unansweredCalls).toBe(2);
-    expect(table.totals.callsTaken + table.totals.unansweredCalls).toBe(4);
+    expect(m3.unanswered.callsTaken).toBe(2);
+    expect(table.totals.callsTaken + table.totals.unanswered.callsTaken).toBe(4);
+  });
+});
+
+describe("assignOrdersToCalls: same-day orders count once", () => {
+  const at = (id: string, ymd: string, time: string): CallConversionOrder => ({
+    ...order(id, ymd),
+    at: new Date(`${ymd}T${time}:00+05:30`),
+  });
+
+  it("collapses orders placed on one day to the earliest one", () => {
+    const [c] = withOrders(
+      [call("c1", "a", "m1", "2026-11-01")],
+      [at("first", "2026-11-03", "10:00"), at("later", "2026-11-03", "15:00"), at("next", "2026-11-10", "10:00")]
+    );
+    expect(c.orders.map((o) => o.orderId)).toEqual(["first", "next"]);
+  });
+
+  it("does not lose a same-day order placed after the call to one placed before it", () => {
+    const [c] = withOrders(
+      [{ ...call("c1", "a", "m1", "2026-11-03"), callAt: new Date("2026-11-03T11:00:00+05:30") }],
+      [at("morning", "2026-11-03", "09:00"), at("afternoon", "2026-11-03", "13:00"), at("evening", "2026-11-03", "18:00")]
+    );
+    expect(c.orders.map((o) => o.orderId)).toEqual(["afternoon"]);
+  });
+
+  it("works the same for a not-answered call", () => {
+    const table = buildFirstPurchaseTable(
+      [],
+      withOrders(
+        [call("u1", "a", "m1", "2026-11-01")],
+        [at("x", "2026-11-02", "10:00"), at("y", "2026-11-02", "12:00")]
+      )
+    );
+    expect(table.totals.unanswered.activeOrders).toBe(1);
+  });
+});
+
+describe("callSharePercent", () => {
+  it("is the line's share of all calls, one decimal", () => {
+    expect(callSharePercent(501, 234)).toBe(68.2);
+    expect(callSharePercent(234, 501)).toBe(31.8);
+    expect(callSharePercent(0, 0)).toBe(0);
+    expect(callSharePercent(0, 5)).toBe(0);
   });
 });

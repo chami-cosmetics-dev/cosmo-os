@@ -1,9 +1,9 @@
 /**
- * Phase C: one-month wait before a discontinued SKU enters Purchasing Approval. Pure, client-safe.
+ * Phase C: 4-day wait before a discontinued SKU enters Purchasing Approval. Pure, client-safe.
  *
  * - Stock-out date: the last day the SKU's total stock (ERP 1 + ERP 2, every warehouse) went from
  *   above 0 to 0 or below, from the Stock Ledger (ERP posting dates are Sri Lanka dates).
- * - hold_until = stock-out date + 1 calendar month (09.12.2026 → 09.01.2027; 31.01 → 28/29.02).
+ * - hold_until = stock-out date + HOLD_DAYS (4) days (09.12.2026 → 13.12.2026; 29.12 → 02.01).
  * - A held line (on_hold = yes) is hidden and never counted; the nightly job ends the hold once
  *   hold_until is reached with stock still 0, and cancels it if stock returns.
  */
@@ -38,18 +38,14 @@ export function parseHoldBackfill(value: unknown): HoldBackfillState {
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
-/** YYYY-MM-DD + 1 calendar month, clamped to the month's last day. */
-export function addCalendarMonth(date: string): string {
+/** Days a discontinued SKU waits after its final piece sold out, before Purchasing Approval. */
+export const HOLD_DAYS = 4;
+
+/** YYYY-MM-DD + HOLD_DAYS calendar days. */
+export function addHoldPeriod(date: string): string {
   const m = DATE_RE.exec(date);
   if (!m) throw new Error(`Invalid date: ${date}`);
-  const year = Number(m[1]);
-  const month = Number(m[2]); // 1-12
-  const day = Number(m[3]);
-  const nextYear = month === 12 ? year + 1 : year;
-  const nextMonth = month === 12 ? 1 : month + 1;
-  const lastDay = new Date(Date.UTC(nextYear, nextMonth, 0)).getUTCDate();
-  const d = Math.min(day, lastDay);
-  return `${nextYear}-${String(nextMonth).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  return new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + HOLD_DAYS)).toISOString().slice(0, 10);
 }
 
 /** A Sri Lanka calendar date as the instant of its midnight there (how the dates are stored). */
@@ -105,8 +101,8 @@ export type HoldDecision =
   | "cancelHold";
 
 export const HOLD_DECISION_LABELS: Record<HoldDecision, string> = {
-  backfillHold: "Hold (one-time: stock-out less than a month ago)",
-  backfillStay: "Stay Waiting (one-time: stock-out a month ago or more)",
+  backfillHold: "Hold (one-time: stock-out less than 4 days ago)",
+  backfillStay: "Stay Waiting (one-time: stock-out 4 days ago or more)",
   backfillReview: "Needs review (one-time: no stock-out date found)",
   newLine: "New line (first time out of stock)",
   newCycle: "New cycle (previous cycle closed, out of stock again)",
@@ -176,13 +172,13 @@ export function settleWithStockout(
 ): { decision: HoldDecision; stockoutDate: string | null; holdUntil: string | null; onHold: boolean | null } {
   if (decision === "backfillHold") {
     if (!stockoutDate) return { decision: "backfillReview", stockoutDate: null, holdUntil: null, onHold: null };
-    const holdUntil = addCalendarMonth(stockoutDate);
+    const holdUntil = addHoldPeriod(stockoutDate);
     return isHoldReached(holdUntil, today)
       ? { decision: "backfillStay", stockoutDate, holdUntil, onHold: false }
       : { decision: "backfillHold", stockoutDate, holdUntil, onHold: true };
   }
   // From now on: no stock-out date in the ledger → the day the job first saw it at 0.
   const date = stockoutDate ?? today;
-  const holdUntil = addCalendarMonth(date);
+  const holdUntil = addHoldPeriod(date);
   return { decision, stockoutDate: date, holdUntil, onHold: !isHoldReached(holdUntil, today) };
 }

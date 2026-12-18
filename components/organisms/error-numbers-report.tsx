@@ -7,9 +7,13 @@ import { Input } from "@/components/ui/input";
 import { formatAppIsoDate } from "@/lib/format-datetime";
 import { DEFAULT_ERROR_NUMBERS, type ErrorNumbersReport } from "@/lib/reports/error-numbers";
 import type { CustomerNumberSummary } from "@/lib/reports/customer-number-summary";
-type CustomerReport = ErrorNumbersReport & { outletCustomers: CustomerNumberSummary; onlineCustomers: CustomerNumberSummary };
+import { CustomerReportSettings } from "./customer-report-settings";
+import { CUSTOMER_COLORS, customerChannelBreakdown } from "@/lib/reports/customer-report-presentation";
+const NO_MERCHANTS: string[] = [];
+type CustomerReport = ErrorNumbersReport & { outletCustomers: CustomerNumberSummary; onlineCustomers: CustomerNumberSummary; availableOnlineMerchants: string[] };
 
 export function ErrorNumbersReportPanel() {
+  const [view, setView] = useState<"report" | "settings">("report");
   const [to, setTo] = useState(() => formatAppIsoDate(new Date()));
   const [from, setFrom] = useState(() => `${formatAppIsoDate(new Date()).slice(0, 7)}-01`);
   const [numbers, setNumbers] = useState(DEFAULT_ERROR_NUMBERS.join(", "));
@@ -34,6 +38,7 @@ export function ErrorNumbersReportPanel() {
     setBusy("export");
     try {
       const { default: ExcelJS } = await import("exceljs");
+      const { addCustomerReportCharts } = await import("@/lib/reports/customer-report-charts");
       const workbook = new ExcelJS.Workbook();
       const sheet = workbook.addWorksheet("Error Numbers", { views: [{ state: "frozen", xSplit: 1, ySplit: 4 }] });
       sheet.addRow(["Error Numbers", `${report.from} to ${report.to}`]);
@@ -83,8 +88,43 @@ export function ErrorNumbersReportPanel() {
           }
         }
         if (summary.rows.some(row => row.label === "Unmatched Customers")) summarySheet.addRow(["Unmatched: no customer registration on or before the report end was found; not assumed New."]);
+        const start = Math.max(16, summarySheet.rowCount + 5);
+        for (let col = 2; col <= 6; col++) summarySheet.getColumn(col).width = 11;
+        summarySheet.mergeCells(start, 2, start, 6);
+        summarySheet.getCell(start, 2).value = "👥 CUSTOMER BREAKDOWN BY CHANNEL";
+        summarySheet.getCell(start, 2).fill = { type: "pattern", pattern: "solid", fgColor: { argb: `FF${CUSTOMER_COLORS.darkBlue}` } };
+        summarySheet.getCell(start, 2).font = { name: "Calibri", bold: true, size: 11, color: { argb: "FFFFFFFF" } };
+        summarySheet.getRow(start).height = 16;
+        const headers = ["Channel", "Existing\nCustomer", "New\nCustomer", "Total", "New\nCustomer %"];
+        headers.forEach((label, index) => {
+          const cell = summarySheet.getCell(start + 1, index + 2); cell.value = label;
+          cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: `FF${CUSTOMER_COLORS.blue}` } };
+          cell.font = { name: "Calibri", bold: true, size: 11, color: { argb: "FFFFFFFF" } };
+          cell.alignment = { wrapText: true, horizontal: index ? "center" : "left", vertical: "middle" };
+        });
+        summarySheet.getRow(start + 1).height = 30;
+        customerChannelBreakdown(report.outletCustomers, report.onlineCustomers).forEach((row, index) => {
+          const r = start + 2 + index;
+          const total = row.channel === "Total";
+          [total ? "Total" : row.channel === "Shop" ? "🏬 Shop" : "🌐 Online", row.existing, row.fresh, row.total, total ? null : row.percent].forEach((value, col) => {
+            const cell = summarySheet.getCell(r, col + 2); cell.value = value;
+            cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: `FF${total ? CUSTOMER_COLORS.darkBlue : CUSTOMER_COLORS.paleBlue}` } };
+            cell.font = { name: "Calibri", bold: true, size: 11, color: { argb: total ? "FFFFFFFF" : col === 1 ? `FF${CUSTOMER_COLORS.brightGreen}` : col === 2 ? `FF${CUSTOMER_COLORS.orange}` : "FF000000" } };
+            cell.alignment = { horizontal: col ? "center" : "left", vertical: "middle" };
+            if (col) cell.numFmt = col === 4 ? "0.0%" : "#,##0";
+          });
+          summarySheet.getCell(r, 5).value = { formula: `C${r}+D${r}`, result: row.total };
+          if (!total) summarySheet.getCell(r, 6).value = { formula: `IFERROR(D${r}/E${r},0)`, result: row.percent };
+          summarySheet.getRow(r).height = 15;
+        });
+        summarySheet.getCell(start + 6, 2).value = "New % = New / (Existing + New). Foreign and unmatched customers excluded.";
+        summarySheet.getCell(start + 6, 2).font = { size: 10, italic: true, color: { argb: "FF595959" } };
+
       }
-      const bytes = await workbook.xlsx.writeBuffer();
+      const bytes = await addCustomerReportCharts(new Uint8Array(await workbook.xlsx.writeBuffer()), [
+        { sheet: 2, name: "Outlet Customers", summary: report.outletCustomers, online: false },
+        { sheet: 3, name: "Online Customers", summary: report.onlineCustomers, online: true },
+      ], report.from, report.to);
       const url = URL.createObjectURL(new Blob([new Uint8Array(bytes)], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
       const link = document.createElement("a"); link.href = url; link.download = `customer-and-error-numbers-${report.from}-to-${report.to}.xlsx`; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -93,6 +133,8 @@ export function ErrorNumbersReportPanel() {
   }
   return <section className="space-y-4 rounded-2xl border bg-card p-5" aria-label="Customer and error number report">
     <div><h2 className="text-xl font-semibold">Customer &amp; Error Number Report</h2><p className="mt-1 text-sm text-muted-foreground">Error-number invoices, outlet customers and online customers in one report. Excludes voided and returned-to-store invoices.</p></div>
+    <div className="flex gap-2 rounded-xl border bg-white/5 p-1"><Button disabled={!!busy} variant={view === "report" ? "default" : "ghost"} onClick={() => setView("report")}>Report</Button><Button disabled={!!busy} variant={view === "settings" ? "default" : "ghost"} onClick={() => setView("settings")}>Online Summary Settings</Button></div>
+    {view === "settings" ? <CustomerReportSettings reportMerchants={report?.availableOnlineMerchants ?? NO_MERCHANTS} onSaved={() => { setReport(null); setView("report"); }}/> : <>
     <div className="flex flex-wrap items-end gap-3">
       <label className="space-y-1 text-sm">From date<Input type="date" value={from} max={to} disabled={!!busy} onChange={e => setFrom(e.target.value)}/></label>
       <label className="space-y-1 text-sm">To date<Input type="date" value={to} min={from} disabled={!!busy} onChange={e => setTo(e.target.value)}/></label>
@@ -108,6 +150,7 @@ export function ErrorNumbersReportPanel() {
       <h3 className="font-semibold">Error Numbers</h3>
       {!report.total ? <p className="text-muted-foreground">No matching error-number invoices in this period.</p> : <div className="overflow-x-auto rounded border"><table className="w-full text-sm"><thead className="bg-sky-100 text-slate-950"><tr><th className="min-w-80 p-2 text-left">Customer phone / Outlet / Merchant</th>{report.days.map(day => <th key={day} className="min-w-16 p-2 text-right">{day.slice(8)}-{day.slice(5, 7)}</th>)}<th className="min-w-24 p-2 text-right">Grand Total</th></tr></thead>
         <tbody>{report.rows.map(row => <tr key={row.key} className={row.level === "phone" ? "border-t bg-blue-100 font-semibold text-slate-950" : row.level === "total" ? "border-t bg-sky-100 font-bold text-slate-950" : row.level === "outlet" ? "border-t font-semibold" : "border-t"}><td className={`p-2 ${row.level === "merchant" ? "pl-10" : row.level === "outlet" ? "pl-6" : ""}`}>{row.label}</td>{row.counts.map((count, i) => <td key={report.days[i]} className="p-2 text-right tabular-nums">{count || ""}</td>)}<td className="p-2 text-right tabular-nums">{row.total}</td></tr>)}</tbody></table></div>}
+    </>}
     </>}
   </section>;
 }

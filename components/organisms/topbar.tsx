@@ -37,6 +37,7 @@ export function Topbar({ title = "Dashboard", user }: TopbarProps) {
     { prefix: "/dashboard/contacts/allocation", label: "Contact Allocation" },
     { prefix: "/dashboard/contacts", label: "Contacts" },
     { prefix: "/dashboard/reports/supplier-payables", label: "Supplier Payables" },
+    { prefix: "/dashboard/reports/meta-ads", label: "Meta Ads Reports" },
     { prefix: "/dashboard/reports/receivable-outstanding", label: "Receivable Outstanding" },
     { prefix: "/dashboard/reports", label: "Dump Reports" },
     { prefix: "/dashboard/utility-dumps", label: "Utility Dumps" },

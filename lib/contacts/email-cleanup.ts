@@ -1,3 +1,4 @@
+import { isSharedMerchantEmail } from "@/lib/adapt-import/shared-emails";
 import { writeAuditLog } from "@/lib/audit-log";
 import { normalizeContactEmail } from "@/lib/contact-identifiers";
 import { prisma } from "@/lib/prisma";
@@ -35,12 +36,27 @@ export function matchesCosmeticsPattern(value: string | null | undefined): boole
   return /cosmetic|cosmatics/i.test(normalized);
 }
 
+export function matchesSharedMerchantEmail(value: string | null | undefined): boolean {
+  const normalized = normalizeContactEmail(value);
+  if (!normalized) return false;
+  return isSharedMerchantEmail(normalized);
+}
+
 export function emailMatchesReason(
   email: string | null | undefined,
   reason: ContactEmailCleanupReason
 ): boolean {
   if (reason === "invalid") return isInvalidContactEmail(email);
+  if (reason === "shared_merchant") return matchesSharedMerchantEmail(email);
   return matchesCosmeticsPattern(email);
+}
+
+function isUnsafeToPromoteAsPrimary(email: string): boolean {
+  return (
+    isInvalidContactEmail(email) ||
+    matchesCosmeticsPattern(email) ||
+    matchesSharedMerchantEmail(email)
+  );
 }
 
 export function collectSuspectMatches(
@@ -120,6 +136,7 @@ export async function listSuspectEmails(input: {
             ],
           }
         : {
+            // invalid + shared_merchant: broad pull, reason filter in emailMatchesReason
             OR: [{ email: { not: null } }, { emails: { some: {} } }],
           }),
     },
@@ -175,8 +192,7 @@ async function promoteOldestValidSecondary(input: {
     return (
       normalized &&
       !input.excluded.has(normalized) &&
-      !isInvalidContactEmail(normalized) &&
-      !matchesCosmeticsPattern(normalized)
+      !isUnsafeToPromoteAsPrimary(normalized)
     );
   });
 

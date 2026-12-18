@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Download, Loader2, RefreshCw } from "lucide-react";
 
+import { DumpDownloadButton } from "@/components/molecules/dump-download-button";
 import { priorityLabelClass } from "@/components/organisms/item-trends/priority-label";
 import {
   downloadFile,
@@ -129,7 +130,15 @@ export function StockHealthWeeklySummaryCard({
                 : "Common SKUs per priority status and their current stock."}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2">          {/* Live ERP figures (same cache as the table) — per Common SKU and per ERP SKU. */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Same Excel as the monthly Newly Added Priority Review mail, built live at the click. */}
+          <DumpDownloadButton
+            href="/api/admin/purchasing/newly-added-review/export"
+            label="Download Newly Added Review"
+            variant="outline"
+            size="sm"
+          />
+          {/* Live ERP figures (same cache as the table) — per Common SKU and per ERP SKU. */}
           <Button
             variant="outline"
             size="sm"

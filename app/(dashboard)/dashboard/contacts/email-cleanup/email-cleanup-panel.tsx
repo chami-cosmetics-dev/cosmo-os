@@ -58,6 +58,12 @@ const REASON_TABS: Array<{ value: ContactEmailCleanupReason; label: string; desc
     label: "Cosmetics pattern",
     description: "Emails containing cosmetic, cosmetics, or cosmatics anywhere in the address.",
   },
+  {
+    value: "shared_merchant",
+    label: "Company / shared mail",
+    description:
+      "Known company and shared merchant inboxes (e.g. cosmetics.lk, mnktrading24@gmail.com) that must not stay on customers.",
+  },
 ];
 
 export function EmailCleanupPanel() {

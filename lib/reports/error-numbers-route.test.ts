@@ -3,12 +3,13 @@ const mocks = vi.hoisted(() => ({ auth: vi.fn(), vault: vi.fn(), load: vi.fn() }
 vi.mock("@/lib/rbac", () => ({ requireAnyPermission: mocks.auth }));
 vi.mock("@/lib/falcon-waybill-brand", () => ({ isVaultOsDeployment: mocks.vault }));
 vi.mock("@/lib/reports/error-numbers-data", () => ({ loadErrorNumbersReport: mocks.load }));
+vi.mock("@/lib/reports/customer-report-settings", () => ({ loadCustomerReportSelection: async () => null }));
 import { POST } from "@/app/api/admin/contacts/error-numbers/route";
 const request = (body: object) => new Request("http://localhost/api/admin/contacts/error-numbers", { method: "POST", body: JSON.stringify(body) });
 beforeEach(() => {
   vi.clearAllMocks(); mocks.vault.mockReturnValue(false);
   mocks.auth.mockResolvedValue({ ok: true, context: { user: { companyId: "company-a" } } });
-  mocks.load.mockResolvedValue({ total: 0 });
+  mocks.load.mockResolvedValue({ total: 0, onlineCustomers: { columns: [], rows: [] } });
 });
 it("uses the authenticated company and existing contact read permissions", async () => {
   expect((await POST(request({ from: "2026-12-01", to: "2026-12-15", companyId: "company-b" }))).status).toBe(200);

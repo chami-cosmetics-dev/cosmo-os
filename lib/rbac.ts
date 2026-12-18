@@ -398,6 +398,11 @@ const DEFAULT_PERMISSIONS = [
       "Customer Insight admin view: filter all company contacts, full owner insight on any customer (same as company admin on Insight)",
   },
   {
+    key: "contacts.customer_map.read",
+    description:
+      "Customer Analysis → Customer Map: customer counts by district (company-wide numbers)",
+  },
+  {
     key: "contacts.merge",
     description:
       "Customer Insight: add/link a new phone number (keeps previous numbers for search and purchase history)",
@@ -570,6 +575,8 @@ const DEFAULT_PERMISSIONS = [
     key: "finance.sales_report.manage",
     description: "Edit Sales Report template and settings",
   },
+  { key: "reports.meta_ads.read", description: "View Meta Ads Reports" },
+  { key: "reports.meta_ads.generate", description: "Generate Meta Ads Reports" },
   // Reminder bubbles — auto-granted to admin/super_admin; other roles tick in Roles UI
   ...REMINDER_BUBBLE_PERMISSIONS.map((p) => ({
     key: p.key,
@@ -957,6 +964,8 @@ const DEFAULT_ROLES = [
       "finance.receivable_outstanding.read",
       "finance.sales_report.read",
       "finance.sales_report.manage",
+      "reports.meta_ads.read",
+      "reports.meta_ads.generate",
       "dashboard.view",
       "dashboard.merchant_view",
       "dashboard.merchant_admin_view",

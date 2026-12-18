@@ -9,6 +9,7 @@ import {
   colomboDateOf,
   colomboMidnight,
   HOLD_BACKFILL_SETTING_KEY,
+  HOLD_DAYS,
   HOLD_EVENTS,
   holdDecisionOf,
   NEEDS_STOCKOUT,
@@ -382,8 +383,8 @@ type HoldPlan = {
  *
  * Phase B (stock check), for each SKU's latest cycle really disabled in ≥1 ERP: enabled-again
  * dates, closing, and for 30 days the first incoming stock since the disabled date.
- * Phase C (one-month wait), after it: stock-out dates and holds — new lines / new cycles start on
- * hold until stock-out + 1 month; holds end (stock still 0) or are cancelled (stock back); the
+ * Phase C (4-day wait), after it: stock-out dates and holds — new lines / new cycles start on
+ * hold until stock-out + 4 days; holds end (stock still 0) or are cancelled (stock back); the
  * one-time check of the lines from before Phase C. Excluded SKUs are skipped by both.
  *
  * Always applies the changes; each write is guarded by the value it replaces, so running it again
@@ -606,7 +607,7 @@ export async function runStockCheck(
       h.decision === "newCycle" || h.decision === "newLine" || h.decision === "startHold" || h.decision === "restartHold"
         ? h.onHold
           ? null
-          : "Stock-out a month ago or more: listed as Waiting straight away"
+          : "Stock-out 4 days ago or more: listed as Waiting straight away"
         : null,
   }));
 
@@ -656,6 +657,7 @@ export async function runStockCheck(
     rows,
     closed,
     holdRows,
+    holdDays: HOLD_DAYS,
     closedNoNewStockout,
     erpChanges,
   };
@@ -784,7 +786,7 @@ async function applyHoldPlan(h: HoldPlan, reads: ErpReads, now: Date) {
   const holdValue = `stock-out ${h.stockoutDate ?? "-"}, hold until ${h.holdUntil ?? "-"}`;
   const startEvent = h.onHold
     ? { event: HOLD_EVENTS.started, newValue: holdValue, note: null }
-    : { event: HOLD_EVENTS.ended, newValue: holdValue, note: "Stock-out a month ago or more: listed as Waiting straight away" };
+    : { event: HOLD_EVENTS.ended, newValue: holdValue, note: "Stock-out 4 days ago or more: listed as Waiting straight away" };
   const noClicks = { erp1DisabledDate: null, erp2DisabledDate: null };
 
   try {
