@@ -12,6 +12,7 @@ import {
 import { getContactReportPermission } from "@/lib/report-permissions";
 import { requirePermission } from "@/lib/rbac";
 import { osRegistrationDumpExcludeWhere } from "@/lib/register-users/dump-exclude";
+import { timedReport } from "@/lib/reports/time-report";
 
 type ContactReportKind = "last-purchased" | "log" | "loyalty";
 
@@ -23,7 +24,7 @@ function parseContactReport(value: string | null): ContactReportKind {
 
 export const dynamic = "force-dynamic";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const report = parseContactReport(request.nextUrl.searchParams.get("report"));
   const auth = await requirePermission(getContactReportPermission(report));
   if (!auth.ok) {
@@ -95,3 +96,5 @@ export async function GET(request: NextRequest) {
     },
   });
 }
+
+export const GET = timedReport("contacts", handleGet);

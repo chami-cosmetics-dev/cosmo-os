@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 
 import {
+  escapeEmailHtml,
   parseEmailAddressList,
   renderEmailTemplatePlaceholders,
 } from "@/lib/email-templates/render";
@@ -10,7 +11,9 @@ import { prisma } from "@/lib/prisma";
 import { buildGrnPendingReportSnapshot, buildSummaryTableHtml, getCurrentColomboReportDate, normalizeGrnPendingTemplateBody, normalizeGrnPendingTemplateSubject } from "@/lib/grn-pending-email";
 import { buildReceivableEmailPreview } from "@/lib/receivable-outstanding-email";
 import { loadCachedReceivables, refreshReceivables } from "@/lib/receivable-outstanding";
-import { GRN_PENDING_DAILY_KEY, SUPPLIER_PAYABLE_OUTSTANDING_DAILY_KEY } from "@/lib/email-templates/catalog";
+import { GRN_PENDING_DAILY_KEY, INVENTORY_AGEING_DAILY_KEY, SUPPLIER_PAYABLE_OUTSTANDING_DAILY_KEY } from "@/lib/email-templates/catalog";
+import { brandSummaryHtml, buildInventoryAgeingWorkbook, inventoryAgeingWarningHtml } from "@/lib/inventory-ageing/email";
+import { loadInventoryAgeing } from "@/lib/inventory-ageing/load-new";
 import { buildSupplierPayablesEmailPreview, buildSupplierPayablesEmailWorkbook } from "@/lib/supplier-payables-email";
 import { loadCachedSupplierPayables, refreshSupplierPayables } from "@/lib/supplier-payables";
 import { MARGIN_ISSUES_DAILY_KEY } from "@/lib/email-templates/catalog";
@@ -23,6 +26,11 @@ import { loadActiveAgainTestPlaceholders } from "@/lib/discontinued-items/active
 import { loadCallFollowUpTemplateTestPlaceholders } from "@/lib/call-follow-up-mail/send";
 import { loadCallFollowUpFollowUpTestPlaceholders } from "@/lib/call-follow-up-mail/follow-up";
 import { LIMITS, trimmedString } from "@/lib/validation";
+import { MERCHANT_REVIEW_REPORT_KEY } from "@/lib/merchant-review-report-email-template";
+import { loadReviewReportEmailPreview } from "@/lib/merchant-review-report-email";
+import { PRICE_UPDATE_ANNOUNCEMENT_KEY } from "@/lib/email-templates/catalog";
+import { priceUpdateEmailSample, renderPriceUpdateEmail } from "@/lib/price-updates/mail";
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 
 export const dynamic = "force-dynamic";
 /** Stock Health / receivable tests may rebuild ERP data before sending. */
@@ -109,14 +117,29 @@ export async function POST(request: NextRequest) {
   }
 
   const toEmails = parseEmailAddressList(parsed.data.recipients);
+  if (parsed.data.key === PRICE_UPDATE_ANNOUNCEMENT_KEY && isVaultOsDeployment()) {
+    return NextResponse.json({ error: "Template not available" }, { status: 404 });
+  }
   const ccEmails = parseEmailAddressList(parsed.data.ccRecipients);
   if (toEmails.length === 0) {
     return NextResponse.json({ error: "Add at least one To recipient before sending a test." }, { status: 400 });
   }
 
   let placeholders = SAMPLE_PLACEHOLDERS;
+  let priceUpdateMail: ReturnType<typeof renderPriceUpdateEmail> | undefined;
   let attachments: Array<{ fileName: string; contentType: string; contentBase64: string }> | undefined;
-  if (parsed.data.key === GRN_PENDING_DAILY_KEY) {
+  if (parsed.data.key === PRICE_UPDATE_ANNOUNCEMENT_KEY) {
+    const company = await prisma.company.findUnique({ where: { id: user.companyId }, select: { name: true } });
+    priceUpdateMail = renderPriceUpdateEmail(parsed.data, priceUpdateEmailSample(company?.name ?? ""));
+  } else if (parsed.data.key === MERCHANT_REVIEW_REPORT_KEY) {
+    try {
+      const actual = await loadReviewReportEmailPreview(user.companyId);
+      placeholders = actual.placeholders;
+      attachments = [actual.attachment];
+    } catch {
+      return NextResponse.json({ error: "No completed saved review report is available. Wait for the overnight count before sending a test." }, { status: 409 });
+    }
+  } else if (parsed.data.key === GRN_PENDING_DAILY_KEY) {
     const reportDate = getCurrentColomboReportDate();
     const actual = await buildGrnPendingReportSnapshot(user.companyId, reportDate);
     placeholders = {
@@ -150,6 +173,18 @@ export async function POST(request: NextRequest) {
     const lineCount = actual.groups.reduce((sum, group) => sum + group.lines.length, 0);
     placeholders = { ...SAMPLE_PLACEHOLDERS, reportDate, summaryTableHtml: buildSupplierPayablesEmailPreview(actual.groups), supplierCount: actual.groups.length, lineCount };
     attachments = [{ fileName: `supplier-payable-outstanding-${reportDate}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contentBase64: buildSupplierPayablesEmailWorkbook(actual.groups).toString("base64") }];
+  } else if (parsed.data.key === INVENTORY_AGEING_DAILY_KEY) {
+    const reportDate = getCurrentColomboReportDate();
+    const report = await loadInventoryAgeing(user.companyId, reportDate);
+    const company = await prisma.company.findUnique({ where: { id: user.companyId }, select: { name: true } });
+    placeholders = {
+      ...SAMPLE_PLACEHOLDERS,
+      companyName: company?.name ?? "",
+      reportDate,
+      summaryTableHtml: brandSummaryHtml(report),
+      warningHtml: inventoryAgeingWarningHtml(report),
+    };
+    attachments = [{ fileName: `inventory-ageing-${reportDate}.xlsx`, contentType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", contentBase64: buildInventoryAgeingWorkbook(report).toString("base64") }];
   } else if (parsed.data.key === MARGIN_ISSUES_DAILY_KEY) {
     const reportDate = getCurrentColomboReportDate();
     const report = await loadMarginIssuesReport(user.companyId, reportDate);
@@ -164,7 +199,7 @@ export async function POST(request: NextRequest) {
       placeholders = { ...SAMPLE_PLACEHOLDERS, ...stockHealth.placeholders };
       attachments = stockHealth.attachments;
     }
-    // Newly Added Priority Review: this month's real review in the template + its Excel.
+    // Newly Added Priority Review / its follow-up: this month's real review in the template + its Excel.
     const newlyAdded = await loadNewlyAddedReviewTestPlaceholders(user.companyId, parsed.data.key);
     if (newlyAdded) {
       placeholders = { ...SAMPLE_PLACEHOLDERS, ...newlyAdded.placeholders };
@@ -189,12 +224,12 @@ export async function POST(request: NextRequest) {
   const templateSubject = parsed.data.key === GRN_PENDING_DAILY_KEY
     ? normalizeGrnPendingTemplateSubject(parsed.data.subject)
     : parsed.data.subject;
-  const subject = `[TEST] ${renderEmailTemplatePlaceholders(templateSubject, placeholders)}`;
+  const subject = `[TEST] ${priceUpdateMail?.subject ?? renderEmailTemplatePlaceholders(templateSubject, placeholders)}`;
   const templateBody = parsed.data.key === GRN_PENDING_DAILY_KEY
     ? normalizeGrnPendingTemplateBody(parsed.data.bodyHtml)
     : parsed.data.bodyHtml;
-  const html = `<p style="color:#666;font-size:12px;">Test email for template <strong>${parsed.data.name}</strong> (${parsed.data.key}).</p>${renderEmailTemplatePlaceholders(templateBody, placeholders)}`;
-  const plain = htmlToPlain(html) || subject;
+  const html = `<p style="color:#666;font-size:12px;">Test email for template <strong>${escapeEmailHtml(parsed.data.name)}</strong> (${escapeEmailHtml(parsed.data.key)}).</p>${priceUpdateMail?.html ?? renderEmailTemplatePlaceholders(templateBody, placeholders)}`;
+  const plain = priceUpdateMail?.plain || htmlToPlain(html) || subject;
 
   const result = await sendErpSyncFailureAlertEmail({
     toEmails,

@@ -994,12 +994,13 @@ export async function syncItemCreationSourceChanges(
   return { ok: true, added, removed, updated };
 }
 
-async function upsertItemPrice(input: {
+export async function upsertItemPrice(input: {
   cfg: OsfErpCredentials;
   itemCode: string;
   priceList: string;
   rate: Prisma.Decimal;
   createdByEmail?: string;
+  uom?: string;
 }) {
   const priceList = await resolvePriceListName(input.cfg, input.priceList);
   const existing = await findErpDoc<{ name: string; price_list_rate?: number }>(
@@ -1016,7 +1017,7 @@ async function upsertItemPrice(input: {
     price_list: priceList,
     price_list_rate: Number(input.rate),
     currency: process.env.ITEM_CREATION_ERP_CURRENCY ?? "LKR",
-    uom: process.env.ITEM_CREATION_ERP_STOCK_UOM ?? "Nos",
+    uom: input.uom ?? process.env.ITEM_CREATION_ERP_STOCK_UOM ?? "Nos",
   };
   let doc: Record<string, unknown>;
   const owner = input.createdByEmail?.trim();

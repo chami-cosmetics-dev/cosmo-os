@@ -54,26 +54,7 @@ export function selectVatStockColumns(columns: OsfResolvedColumn[]): OsfResolved
   );
 }
 
-export function findCosmeticsLkRopColumn(columns: OsfResolvedColumn[]): OsfResolvedColumn | null {
-  const candidates = columns.filter((c) => c.active && c.includeInRop && isCosmeticsLkRopColumn(c));
-  return candidates[0] ?? null;
-}
-
-/**
- * VAT Total ROP = Cosmetics.lk ROP only (shop ROPs excluded).
- * Returns 0 when Cosmetics.lk ROP missing (same as summing empty).
- */
-export function totalRopForVat(
-  rops: Record<string, number | null | undefined> | undefined,
-  cosmeticsLkColumnKey: string | null,
-): number {
-  if (!cosmeticsLkColumnKey || !rops) return 0;
-  const val = rops[cosmeticsLkColumnKey];
-  if (val == null || !Number.isFinite(val)) return 0;
-  return val;
-}
-
-/** Sum all listed column ROPs (Main / Non-VAT). */
+/** Sum all listed column ROPs. On VAT OSF the columns are Cosmetics.lk + shops. */
 export function totalRopForColumns(
   rops: Record<string, number | null | undefined> | undefined,
   columns: Array<{ key: string }>,

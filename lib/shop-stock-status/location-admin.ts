@@ -149,13 +149,17 @@ export async function listShopStockLocationHistory(
       summary: true,
       beforeData: true,
       afterData: true,
+      metadata: true,
       actorUser: { select: { knownName: true, name: true, email: true } },
     },
   });
   return rows.map((r) => ({
     id: r.id,
     at: r.createdAt.toISOString(),
-    by: r.actorUser ? (r.actorUser.knownName ?? r.actorUser.name ?? r.actorUser.email ?? null) : null,
+    by: r.actorUser
+      ? (r.actorUser.knownName ?? r.actorUser.name ?? r.actorUser.email ?? null)
+      : // A deleted account: the name saved on its entries (null = done by the system).
+        ((r.metadata as { actorName?: string } | null)?.actorName ?? null),
     action: r.action,
     summary: r.summary,
     before: r.beforeData,

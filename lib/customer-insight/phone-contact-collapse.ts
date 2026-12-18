@@ -10,6 +10,15 @@ export type PhoneLinkedContact = {
 };
 
 const PHONE_VARIANT_CHUNK = 400;
+/** Above this, read every contact once instead of one OR query per chunk. */
+const PEER_BULK_THRESHOLD = 2_000;
+const PEER_SELECT = {
+  id: true,
+  phoneNumber: true,
+  updatedAt: true,
+  assignedMerchant: true,
+  phones: { select: { phoneNumber: true } },
+} as const;
 
 function phoneKey(raw: string | null | undefined): string | null {
   const trimmed = raw?.trim() ?? "";
@@ -246,6 +255,15 @@ export async function findPhoneSharePeers<T extends PhoneLinkedContact>(
   }
   if (variants.size === 0) return [];
 
+  if (contacts.length > PEER_BULK_THRESHOLD) {
+    const all = await prisma.contactMaster.findMany({ where: { companyId }, select: PEER_SELECT });
+    return all.filter(
+      (row) =>
+        !known.has(row.id) &&
+        (variants.has(row.phoneNumber ?? "") || row.phones.some((phone) => variants.has(phone.phoneNumber)))
+    );
+  }
+
   const variantList = [...variants];
   const peers: PhoneLinkedContact[] = [];
   const seen = new Set<string>();
@@ -260,13 +278,7 @@ export async function findPhoneSharePeers<T extends PhoneLinkedContact>(
           { phones: { some: { phoneNumber: { in: chunk } } } },
         ],
       },
-      select: {
-        id: true,
-        phoneNumber: true,
-        updatedAt: true,
-        assignedMerchant: true,
-        phones: { select: { phoneNumber: true } },
-      },
+      select: PEER_SELECT,
     });
     for (const row of rows) {
       if (known.has(row.id) || seen.has(row.id)) continue;

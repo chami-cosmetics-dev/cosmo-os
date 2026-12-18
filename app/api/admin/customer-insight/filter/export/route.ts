@@ -12,18 +12,21 @@ import { prisma } from "@/lib/prisma";
 import { logReportDownload } from "@/lib/report-download-log";
 import { requirePermission } from "@/lib/rbac";
 import { formatStoredAllocatedMerchant } from "@/lib/reports/allocated-merchant-format";
-import { buildCsv, formatCsvDataLine, formatCsvHeaderLine, formatIsoDate, type CsvPrimitive } from "@/lib/reports/csv";
+import { formatCsvDataLine, formatCsvHeaderLine, formatIsoDate, type CsvPrimitive } from "@/lib/reports/csv";
 import { customerInsightFilterExportQuerySchema } from "@/lib/validation/customer-insight";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 800;
+
+const EXPORT_CHUNK = 1_000;
 
 function queryParam(value: string | null): string | undefined {
   const trimmed = (value ?? "").trim();
   return trimmed || undefined;
 }
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const auth = await requirePermission("contacts.insight.read");
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -222,51 +225,30 @@ export async function GET(request: NextRequest) {
     fileName,
   });
 
-  // The unfiltered export can include the entire company. Keep each database
-  // load and CSV chunk bounded, and send headers before processing all pages.
-  if (!sp.toString()) {
-    const pageSize = 1_000;
-    const encoder = new TextEncoder();
-    let page = 1;
-    let totalPages: number | null = null;
-    let aliasToRoster: AliasMap | null = null;
-    const stream = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.enqueue(encoder.encode(formatCsvHeaderLine(headers)));
-      },
-      async pull(controller) {
-        try {
-          if (totalPages !== null && page > totalPages) return controller.close();
-          aliasToRoster ??= await loadAssignedMerchantAliasMap(companyId);
-          const result = await filterAllocatedContacts({ ...filterInput, page, pageSize, forExport: false, skipTotalCount: page > 1 });
-          const details = await contactDetails(result.items);
-          if (page === 1) totalPages = Math.ceil(result.pagination.total / pageSize);
-          const chunk = result.items.map((row) => formatCsvDataLine(headers, csvRow(row, aliasToRoster!, details))).join("");
-          if (chunk) controller.enqueue(encoder.encode(chunk));
-          page++;
-          if (page > totalPages!) controller.close();
-        } catch (error) {
-          controller.error(error);
+  // Streamed, so a large file is not held back by the response size cap. All
+  // contacts are loaded in one pass: paging repeated the order scans per page.
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(encoder.encode(formatCsvHeaderLine(headers)));
+      try {
+        const [result, aliasToRoster] = await Promise.all([
+          filterAllocatedContacts({ ...filterInput, skipTotalCount: true }),
+          loadAssignedMerchantAliasMap(companyId),
+        ]);
+        for (let i = 0; i < result.items.length; i += EXPORT_CHUNK) {
+          const items = result.items.slice(i, i + EXPORT_CHUNK);
+          const details = await contactDetails(items);
+          controller.enqueue(encoder.encode(items.map((row) => formatCsvDataLine(headers, csvRow(row, aliasToRoster, details))).join("")));
         }
-      },
-    });
-    return new NextResponse(stream, {
-      headers: {
-        "Content-Type": "text/csv; charset=utf-8",
-        "Content-Disposition": `attachment; filename="${fileName}"`,
-        "Cache-Control": "no-store",
-      },
-    });
-  }
-
-  const [result, aliasToRoster] = await Promise.all([
-    filterAllocatedContacts(filterInput),
-    loadAssignedMerchantAliasMap(companyId),
-  ]);
-  const details = await contactDetails(result.items);
-  const csv = buildCsv(headers, result.items.map((row) => csvRow(row, aliasToRoster, details)));
-
-  return new NextResponse(csv, {
+        controller.close();
+      } catch (error) {
+        console.error("[insight-export]", error);
+        controller.error(error);
+      }
+    },
+  });
+  return new NextResponse(stream, {
     headers: {
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${fileName}"`,
@@ -274,3 +256,5 @@ export async function GET(request: NextRequest) {
     },
   });
 }
+
+export const GET = timedReport("insight-filter", handleGet);

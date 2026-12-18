@@ -8,8 +8,9 @@ import { readInsightFilterList } from "@/lib/customer-insight/filter-query-param
 import { hasInsightAdminView } from "@/lib/customer-insight/ownership";
 import { requirePermission } from "@/lib/rbac";
 import { customerInsightCallQueueExportQuerySchema } from "@/lib/validation/customer-insight";
+import { timedReport } from "@/lib/reports/time-report";
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const auth = await requirePermission("contacts.insight.read");
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -91,3 +92,5 @@ export async function GET(request: NextRequest) {
     },
   });
 }
+
+export const GET = timedReport("insight-call-queue", handleGet);

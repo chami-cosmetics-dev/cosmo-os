@@ -1,0 +1,1 @@
+{"extends":"../tsconfig.json","compilerOptions":{"incremental":false},"include":["../lib/reports/error-numbers.ts","../lib/reports/error-numbers-data.ts","../components/organisms/error-numbers-report.tsx","../app/api/admin/contacts/error-numbers/route.ts"],"exclude":["../node_modules"]}

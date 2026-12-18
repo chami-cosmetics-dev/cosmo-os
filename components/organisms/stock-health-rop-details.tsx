@@ -31,7 +31,7 @@ import {
   type ShopStockPercentOp,
 } from "@/lib/shop-stock-status/filters";
 import type { StockHealthRopGroup } from "@/lib/stock-health/calc";
-import { STOCK_HEALTH_ROP_ROW_ORDER, type StockHealthStatus } from "@/lib/stock-health/config";
+import { STOCK_HEALTH_ROP_ROW_ORDER, type StockHealthStatus, isOptionalStockHealthStatus } from "@/lib/stock-health/config";
 import {
   applyRopDetailsFilters,
   DEFAULT_ROP_DETAILS_FILTERS,
@@ -109,9 +109,9 @@ export function StockHealthRopDetailsCard({
   const priorities = STOCK_HEALTH_ROP_ROW_ORDER.filter(
     // Blank only when it has rows (or a ROP Status click selected it), as in ROP Status.
     (status) =>
-      status !== "Blank" ||
+      !isOptionalStockHealthStatus(status) ||
       filters.priority === status ||
-      (data?.rows ?? []).some((row) => row.priority === "Blank"),
+      (data?.rows ?? []).some((row) => row.priority === status),
   );
 
   const shown = useMemo(() => applyRopDetailsFilters(data?.rows ?? [], filters), [data, filters]);

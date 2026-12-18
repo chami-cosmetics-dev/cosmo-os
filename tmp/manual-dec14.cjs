@@ -1,0 +1,5 @@
+const x=require('xlsx');const w=x.readFile('C:/Users/pc/Downloads/2026- December (1).xlsx');
+for(const n of ['New Customer','Existing customer','Detail4','Detail1']) {const a=x.utils.sheet_to_json(w.Sheets[n],{header:1,raw:false});console.log(n,w.Sheets[n]['!ref'],JSON.stringify(a.slice(0,n==='New Customer'?29:3)));}
+const r=x.utils.sheet_to_json(w.Sheets['order-invoice-last-90 (73)'],{raw:false}).filter(r=>r.INVOICE_DATE!=='12/15/26'&&!['voided','Returned to Store'].includes(r.STATUS));
+let groups={};for(const v of r){let k=v.POS_SALE==='1'?v['New Sale Location']:v.MERCHANT;k=(v.POS_SALE==='1'?'SHOP:':'ONLINE:')+k;const g=groups[k]??={existing:new Set(),new:new Set(),foreign:0,placeholder:0,invoices:0};g.invoices++;const p=v['New tel number'];if(p==='123455555')g.foreign++;else if(p==='123456789')g.placeholder++;else g[v['New Status']==='Existing Customer'?'existing':'new'].add(p);}
+console.log('SOURCE DEC1-14 DISTINCT',JSON.stringify(Object.fromEntries(Object.entries(groups).map(([k,g])=>[k,{existing:g.existing.size,new:g.new.size,foreign:g.foreign,placeholder:g.placeholder,invoices:g.invoices}]))));

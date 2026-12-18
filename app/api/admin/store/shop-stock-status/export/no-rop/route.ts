@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { hasPermission, requireUserContext } from "@/lib/rbac";
 import { loadShopStockTabColumns } from "@/lib/shop-stock-status/locations";
 import {
@@ -34,7 +35,15 @@ export async function POST(request: NextRequest) {
   const fetchedAt = typeof body?.fetchedAt === "string" ? new Date(body.fetchedAt) : null;
 
   try {
-    const { fileName, buffer } = await buildNoRopWorkbook(rows, filters, fetchedAt, channel, columns);
+    const { fileName, buffer } = await buildNoRopWorkbook(
+      rows,
+      filters,
+      fetchedAt,
+      channel,
+      columns,
+      new Date(),
+      isVaultOsDeployment(),
+    );
     return new NextResponse(new Uint8Array(buffer), {
       headers: {
         "Content-Type": XLSX_CONTENT_TYPE,

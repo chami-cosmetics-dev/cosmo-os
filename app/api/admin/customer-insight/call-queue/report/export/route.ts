@@ -8,11 +8,12 @@ import { formatStoredAllocatedMerchant } from "@/lib/reports/allocated-merchant-
 import { hasInsightAdminView } from "@/lib/customer-insight/ownership";
 import { requirePermission } from "@/lib/rbac";
 import { customerInsightCallQueueReportQuerySchema } from "@/lib/validation/customer-insight";
+import { timedReport } from "@/lib/reports/time-report";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 800;
 
-export async function GET(request: NextRequest) {
+async function handleGet(request: NextRequest) {
   const auth = await requirePermission("contacts.insight.read");
   if (!auth.ok) {
     return NextResponse.json({ error: auth.error }, { status: auth.status });
@@ -81,3 +82,5 @@ export async function GET(request: NextRequest) {
     },
   });
 }
+
+export const GET = timedReport("insight-call-report", handleGet);

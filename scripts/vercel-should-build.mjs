@@ -12,4 +12,10 @@ if (/^feature\/mobile/i.test(ref)) {
   process.exit(0);
 }
 
+// Previews are off to save build minutes: the CI "build" job catches build errors instead.
+if (process.env.VERCEL_ENV === "preview") {
+  console.log("[vercel] Skipping preview build");
+  process.exit(0);
+}
+
 process.exit(1);

@@ -31,6 +31,7 @@ export default async function MerchantReviewsPage() {
     <MerchantReviewPanel
       initialData={initialData}
       canManage={canManageMerchantReviews}
+      canApproveClaims={hasPermission(auth.context!, "merchant_reviews.approve_claims")}
     />
   );
 }

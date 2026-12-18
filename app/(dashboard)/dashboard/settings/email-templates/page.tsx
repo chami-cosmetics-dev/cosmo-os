@@ -50,6 +50,8 @@ function mergeTemplates(
   }
 
   for (const row of byKey.values()) {
+    // Match the API list: saved legacy templates must not reappear on initial load.
+    if (row.key === "inventory_ageing_summary_daily") continue;
     out.push({
       id: row.id,
       key: row.key,

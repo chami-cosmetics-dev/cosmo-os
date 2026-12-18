@@ -30,6 +30,7 @@ import type {
 
 type Props = {
   canManageRop: boolean;
+  vaultOs?: boolean;
 };
 
 function defaultFromTo() {
@@ -40,8 +41,10 @@ function defaultFromTo() {
 // Matches the live ERPNext custom_product_priority values (as of 2026-09) — this list has
 // changed before, so if the priority filter stops matching anything, check the real values.
 const PRIORITY_OPTIONS = ["all", "Top", "Low", "Newly added", "Discontinue"];
+/** Vault OS also has "Top Priority / WS" as its own priority. */
+const VAULT_PRIORITY_OPTIONS = ["all", "Top", "Top Priority / WS", "Low", "Newly added", "Discontinue"];
 
-export function ItemTrendsPanel({ canManageRop }: Props) {
+export function ItemTrendsPanel({ canManageRop, vaultOs = false }: Props) {
   const defaults = defaultFromTo();
   const [from, setFrom] = useState(defaults.from);
   const [to, setTo] = useState(defaults.to);
@@ -337,7 +340,7 @@ export function ItemTrendsPanel({ canManageRop }: Props) {
               value={priority}
               onChange={(e) => setPriority(e.target.value)}
             >
-              {PRIORITY_OPTIONS.map((opt) => (
+              {(vaultOs ? VAULT_PRIORITY_OPTIONS : PRIORITY_OPTIONS).map((opt) => (
                 <option key={opt} value={opt}>
                   {opt}
                 </option>

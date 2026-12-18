@@ -5,12 +5,16 @@ vi.setConfig({ testTimeout: 30_000 });
 
 /** Send paths without ERP or Maileroo: once per month, empty recipients, test link never logged. */
 
-const { sendStockHealthSummaryEmail, sendErpSyncFailureAlertEmail, log, saved } = vi.hoisted(() => ({
+const { sendStockHealthSummaryEmail, sendErpSyncFailureAlertEmail, log, saved, erp, snapshots } = vi.hoisted(() => ({
+  /** Live ERP priorities by SKU. */
+  erp: { priorities: new Map<string, string | null>() },
+  snapshots: [] as Array<{ companyId: string; snapshotDate: string; commonSku: string; status: string; itemName: string | null }>,
   sendStockHealthSummaryEmail: vi.fn(async () => ({ success: true }) as { success: boolean; message?: string }),
   sendErpSyncFailureAlertEmail: vi.fn(async () => ({ success: true })),
-  log: new Map<string, { id: string; status: string; error?: string | null }>(),
+  log: new Map<string, { id: string; status: string; error?: string | null; updatedAt?: Date }>(),
   /** The saved Email Template (Settings → Email Templates); null = never saved. */
   saved: {
+    followUp: null as null | { name: string; subject: string; bodyHtml: string; recipients: string; ccRecipients: string },
     template: null as null | { name: string; subject: string; bodyHtml: string; recipients: string; ccRecipients: string },
   },
 }));
@@ -33,7 +37,11 @@ vi.mock("@/lib/prisma", async () => {
       user: { findUnique: vi.fn(async () => ({ companyId: "co1" })) },
       emailTemplate: {
         findUnique: vi.fn(async ({ where }: { where: { companyId_key: { key: string } } }) =>
-          where.companyId_key.key === "newly_added_priority_review" ? saved.template : null,
+          where.companyId_key.key === "newly_added_priority_review"
+            ? saved.template
+            : where.companyId_key.key === "newly_added_priority_follow_up"
+              ? saved.followUp
+              : null,
         ),
       },
       stockHealthSummaryMail: {
@@ -41,7 +49,7 @@ vi.mock("@/lib/prisma", async () => {
         create: vi.fn(async ({ data }) => {
           const k = `${data.companyId}|${data.mailDate}|${data.part}`;
           if (log.has(k)) throw new Prisma.PrismaClientKnownRequestError("dup", { code: "P2002", clientVersion: "x" });
-          log.set(k, { id: k, status: data.status });
+          log.set(k, { id: k, status: data.status, updatedAt: new Date("2026-12-01T03:30:00Z") });
           return { id: k };
         }),
         upsert: vi.fn(async ({ where, create, update }) => {
@@ -67,6 +75,17 @@ vi.mock("@/lib/prisma", async () => {
           return {};
         }),
       },
+      stockHealthSkuSnapshot: {
+        findMany: vi.fn(async ({ where }) =>
+          snapshots.filter((s) => s.snapshotDate === where.snapshotDate && s.status === where.status),
+        ),
+        deleteMany: vi.fn(async () => ({ count: 0 })),
+        createMany: vi.fn(async ({ data }) => {
+          snapshots.push(...data);
+          return { count: data.length };
+        }),
+      },
+      $transaction: vi.fn(async (writes: Promise<unknown>[]) => Promise.all(writes)),
       stockHealthSummaryMailAttempt: { create: vi.fn(async () => ({})) },
     },
   };
@@ -79,6 +98,18 @@ vi.mock("@/lib/item-trends/catalog", () => ({
       ["TOP_1", { sku: "TOP_1", title: "Top item", erp1ProductPriority: "Top", erp2ProductPriority: null }],
     ]),
   ),
+}));
+vi.mock("@/lib/product-items/erp-priority-sync", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/product-items/erp-priority-sync")>()),
+  fetchErpProductPriorities: vi.fn(async () => ({ bySku: erp.priorities, fieldName: "custom_product_priority" })),
+}));
+// Stock Health's own live items (the December comparison).
+vi.mock("@/lib/stock-health/weekly-summary", () => ({
+  getLiveStockHealthData: vi.fn(async () => ({
+    items: [...erp.priorities].map(([sku, priority]) => ({ sku, priority, brand: null, siteStatus: null, itemName: null })),
+    stockBySku: new Map(),
+  })),
+  readExcludedSkus: vi.fn(async () => ({ exact: new Set(), prefixes: [], countAnyway: new Set() })),
 }));
 vi.mock("@/lib/sales-budget/sales-data", () => ({
   getSalesBudgetSalesData: vi.fn(async () => ({
@@ -113,6 +144,8 @@ vi.mock("@/lib/item-trends/stock-trends", async (importOriginal) => ({
 
 beforeEach(() => {
   log.clear();
+  snapshots.length = 0;
+  erp.priorities = new Map([["OLD_1", "Newly Added"], ["NEW_1", "Newly Added"], ["TOP_1", "Top"]]);
   sendStockHealthSummaryEmail.mockClear();
   sendErpSyncFailureAlertEmail.mockClear();
   // Saved with To + CC, Subject / Body left as the defaults (blank).
@@ -249,6 +282,130 @@ describe("cron (every Tuesday): sends only on the month's send day", () => {
     expect((await sendScheduledNewlyAddedReviewMailForAllCompanies("2026-12-08"))[0].status).toBe("skipped_wrong_day");
     expect((await sendScheduledNewlyAddedReviewMailForAllCompanies("2026-12-01"))[0].status).toBe("sent");
     expect(sendStockHealthSummaryEmail).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("mid-month follow-up", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "log").mockImplementation(() => {});
+    saved.followUp = { name: "Follow-up", subject: "", bodyHtml: "", recipients: "only-tests@x.lk", ccRecipients: "" };
+  });
+
+  it("sends on its own day, to the first mail's recipients, once — besides the month's review", async () => {
+    const { sendScheduledNewlyAddedReviewMailForAllCompanies: run } = await import("@/lib/newly-added-review/send");
+    expect((await run("2026-12-01"))[0].status).toBe("sent");
+    expect((await run("2026-12-15"))[0].status).toBe("skipped_wrong_day"); // the review's cron: untouched
+    expect((await run("2026-12-15", "follow_up"))[0]).toMatchObject({ status: "sent", kind: "follow_up" });
+    expect((await run("2026-12-15", "follow_up"))[0].status).toBe("skipped_already_sent");
+    expect((await run("2026-12-16", "follow_up"))[0].status).toBe("skipped_wrong_day");
+    expect(sendStockHealthSummaryEmail).toHaveBeenCalledTimes(2);
+
+    const [input] = sendStockHealthSummaryEmail.mock.calls[1] as unknown as [
+      { toEmails: string[]; ccEmails: string[]; subject: string; html: string; plain: string; attachments: Array<{ fileName: string }> },
+    ];
+    // The review template's To / CC, not the follow-up template's own.
+    expect(input.toEmails).toEqual(["a@x.lk", "b@x.lk"]);
+    expect(input.ccEmails).toEqual(["c@x.lk"]);
+    expect(input.subject).toBe("Follow-up: Newly Added Priority Review - December 2026");
+    expect(input.html).toContain("<strong>1</strong> item is still Newly Added after 3 months or more");
+    expect(input.plain).toContain("has no priority decision yet");
+    expect(input.attachments.map((a) => a.fileName)).toEqual(["newly-added-priority-review-2026-12-follow-up.xlsx"]);
+    expect([...log.keys()]).toEqual(["co1|2026-12|newly_added_review", "co1|2026-12|newly_added_follow_up"]);
+  });
+
+  it("no To on the review template: logged as failed, pointing to that template", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    saved.template = { ...saved.template!, recipients: "" };
+    const { sendScheduledNewlyAddedReviewMail } = await import("@/lib/newly-added-review/send");
+    const r = await sendScheduledNewlyAddedReviewMail("co1", "2026-12", "follow_up");
+    expect(r.error).toMatch(/^No recipients.*→ Newly Added Priority Review\.$/);
+    expect(log.get("co1|2026-12|newly_added_follow_up")).toMatchObject({ status: "failed" });
+  });
+
+  it("says so when nothing is waiting for a decision", async () => {
+    const { buildNewlyAddedReviewMail } = await import("@/lib/newly-added-review/mail-html");
+    const mail = buildNewlyAddedReviewMail(
+      { mailMonth: "2026-12", needsCheck: [], all: [], byCreatedMonth: [] },
+      { kind: "follow_up" },
+    );
+    expect(mail.plain).toContain("no items are waiting for a priority decision");
+  });
+
+  type Sent = { html: string; plain: string; attachments: Array<{ fileName: string; contentBase64: string }> };
+  const lastMail = () => (sendStockHealthSummaryEmail.mock.calls.at(-1) as unknown as [Sent])[0];
+  async function sheetsOf(mail: Sent) {
+    const ExcelJS = (await import("exceljs")).default;
+    const wb = new ExcelJS.Workbook();
+    await wb.xlsx.load(Buffer.from(mail.attachments[0].contentBase64, "base64") as unknown as ArrayBuffer);
+    return wb;
+  }
+
+  it("lists what changed since the first mail, from the live ERP priorities", async () => {
+    const { sendScheduledNewlyAddedReviewMailForAllCompanies: run } = await import("@/lib/newly-added-review/send");
+    await run("2026-12-01");
+    const first = lastMail();
+    expect(first.html + first.plain).not.toMatch(/changed|No changes/);
+    expect((await sheetsOf(first)).worksheets).toHaveLength(2);
+
+    // Cosmo's saved copy still says Newly Added.
+    erp.priorities.set("OLD_1", "Top");
+    erp.priorities.set("NEW_1", null);
+    expect((await run("2026-12-15", "follow_up"))[0].status).toBe("sent");
+    const mail = lastMail();
+    expect(mail.html).toContain("<strong>2 items have changed</strong> since the first mail (1 December 2026):");
+    expect(mail.plain).toContain("- OLD_1 Old item: Top\n- NEW_1 New item: No priority");
+    expect(mail.plain).not.toContain("No changes were made");
+    const ws = (await sheetsOf(mail)).getWorksheet("Changes Since First Mail")!;
+    const rows = ws.getSheetValues().filter(Array.isArray).map((r) => (r as unknown[]).slice(1));
+    expect(rows).toContainEqual(["OLD_1", "Old item", "Newly Added", "Top"]);
+    expect(rows).toContainEqual(["NEW_1", "New item", "Newly Added", "No priority"]);
+  });
+
+  it("says no changes were made when nothing moved", async () => {
+    const { sendScheduledNewlyAddedReviewMailForAllCompanies: run } = await import("@/lib/newly-added-review/send");
+    await run("2026-12-01");
+    await run("2026-12-15", "follow_up");
+    expect(lastMail().html).toContain("<strong>No changes were made</strong> since the first mail (1 December 2026).");
+    expect(lastMail().plain).toContain("No changes were made since the first mail (1 December 2026).");
+  });
+
+  it("first mail sent before its items were saved: compares with that day's Stock Health snapshot", async () => {
+    const { sendScheduledNewlyAddedReviewMailForAllCompanies: run } = await import("@/lib/newly-added-review/send");
+    await run("2026-12-01");
+    snapshots.length = 0;
+    for (const commonSku of ["OLD", "NEW", "SHOPONLY"]) {
+      snapshots.push({ companyId: "co1", snapshotDate: "2026-12-01", commonSku, status: "Newly Added", itemName: commonSku });
+    }
+    erp.priorities.set("OLD_1", "Discontinue");
+    erp.priorities.set("SHOPONLY_1", "Top"); // not on the website: never in this mail
+    await run("2026-12-15", "follow_up");
+    expect(lastMail().plain).toContain("1 item has changed since the first mail (1 December 2026):\nDiscontinue | 1\n- OLD OLD: Discontinue");
+  });
+
+  it("never claims no changes when there is nothing to compare with", async () => {
+    const { sendScheduledNewlyAddedReviewMailForAllCompanies: run } = await import("@/lib/newly-added-review/send");
+    await run("2026-12-15", "follow_up"); // no first mail this month
+    expect(lastMail().plain).toContain("Changes since the first mail are not available");
+    expect(lastMail().plain).not.toContain("No changes were made");
+  });
+
+  it("the first mail still counts as sent when saving its items fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const { prisma } = await import("@/lib/prisma");
+    vi.mocked(prisma.$transaction).mockRejectedValueOnce(new Error("db down"));
+    const { sendScheduledNewlyAddedReviewMailForAllCompanies: run } = await import("@/lib/newly-added-review/send");
+    expect((await run("2026-12-01"))[0].status).toBe("sent");
+    expect(log.get("co1|2026-12|newly_added_review")).toMatchObject({ status: "sent" });
+  });
+
+  it("is a built-in template, and Send test mail fills it with the follow-up", async () => {
+    const { builtinTemplateByKey } = await import("@/lib/email-templates/catalog");
+    expect(builtinTemplateByKey("newly_added_priority_follow_up")).toMatchObject({ recipients: "", builtin: true, automated: true });
+    const { loadNewlyAddedReviewTestPlaceholders } = await import("@/lib/newly-added-review/send");
+    const test = await loadNewlyAddedReviewTestPlaceholders("co1", "newly_added_priority_follow_up");
+    expect(test!.placeholders.openingHtml).toContain("Follow-up to this month");
+    expect(test!.placeholders.changesHtml).toContain("not available");
+    expect(test!.attachments[0].fileName).toMatch(/-follow-up\.xlsx$/);
   });
 });
 

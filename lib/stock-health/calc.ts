@@ -1,3 +1,4 @@
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import {
   STOCK_HEALTH_CRITICAL_STOCK_MAX,
   STOCK_HEALTH_ROP_PASS_PERCENT,
@@ -9,6 +10,7 @@ import {
   type StockHealthRopTotals,
   type StockHealthStatus,
   type StockHealthStatusTotals,
+  isOptionalStockHealthStatus,
 } from "@/lib/stock-health/config";
 
 /** One ERP Item (variant SKU). */
@@ -111,10 +113,17 @@ export function excludedEntryForVariantSku(sku: string, excluded: ExcludedSkus):
 
 /**
  * ERP Product Priority → Weekly Summary status. Matched loosely, since ERP spellings vary
- * ("Discontinued", "New"); anything else (or blank) is "Blank".
+ * ("Discontinued", "New"); anything else (or blank) is "Blank". Vault OS's ERPs word these
+ * differently: "Top Priority" is Top, "Top Priority / WS" is its own status, and "Low priority"
+ * and "Non Priority" are Low.
  */
 export function stockHealthStatusOf(priority: string | null): StockHealthStatus {
   const key = (priority ?? "").trim().toLowerCase();
+  if (isVaultOsDeployment()) {
+    if (key.replace(/\s*\/\s*/g, "/") === "top priority/ws") return "Top Priority / WS";
+    if (key === "top priority") return "Top";
+    if (key === "low priority" || key === "non priority") return "Low";
+  }
   if (key === "top") return "Top";
   if (key === "low") return "Low";
   if (key.startsWith("new")) return "Newly Added";
@@ -247,7 +256,9 @@ export function summarizeByStatus(
     total.count += 1;
     total.stock += row.stock;
   }
-  return [...totals.values()];
+  return [...totals.values()].filter(
+    (row) => row.status !== "Top Priority / WS" || row.count > 0,
+  );
 }
 
 /**
@@ -322,7 +333,7 @@ export function summarizeRopStatus(
 
   return {
     rows: STOCK_HEALTH_ROP_ROW_ORDER.filter(
-      (status) => status !== "Blank" || byStatus.get(status)!.total > 0,
+      (status) => !isOptionalStockHealthStatus(status) || byStatus.get(status)!.total > 0,
     ).map((status) => ({ status, ...byStatus.get(status)! })),
     grandTotal,
   };

@@ -5,6 +5,8 @@ import { autoMatchIntercompanyGrn, tallyPurchaseInvoicePrices } from "@/lib/grn"
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { isIntercompanyPurchaseSupplier } from "@/lib/osf/erp-purchases";
 import { erpDocumentOwner } from "@/lib/erp-payment-entry-owner";
+import { isGrnReadyForReceipt } from "@/lib/grn-stage-readiness";
+import { grnInvoiceReceiptKey, loadGrnLinkedInvoiceKeys } from "@/lib/grn-linked-invoices";
 import { prisma } from "@/lib/prisma";
 import { getCurrentUserContext, requirePermission } from "@/lib/rbac";
 
@@ -75,9 +77,8 @@ export async function POST(
   const decodedName = decodeURIComponent(name);
   const targetCompanyId = parsed.data.companyId ?? companyId;
   const requiresVerificationBeforeValuation = isVaultOsDeployment();
-  const requiresValuationConfirmationBeforeGrnReceived = !isVaultOsDeployment();
   if (!requiresVerificationBeforeValuation &&
-      (parsed.data.action === "not_received" || parsed.data.action === "handover_received" || parsed.data.field === "receivedAt")) {
+      (parsed.data.action === "not_received" || parsed.data.action === "handover_received" || parsed.data.field === "handoverAt" || (parsed.data.field === "valuedAt" && ["mark", "revert"].includes(parsed.data.action)))) {
     return NextResponse.json({ error: "This GRN stage is not used in Cosmo OS" }, { status: 409 });
   }
   const intercompanySupplierPrefixes = requiresVerificationBeforeValuation
@@ -88,14 +89,13 @@ export async function POST(
       }))
         .map((location) => location.supplierPrefix?.trim())
         .filter((prefix): prefix is string => Boolean(prefix));
-  const requiresPricingReview = (row: {
-    supplier: string;
-    supplierName: string | null;
-    requiresValuationConfirmation: boolean;
-  }) =>
-    requiresValuationConfirmationBeforeGrnReceived &&
-    row.requiresValuationConfirmation &&
-    !isIntercompanyPurchaseSupplier(row.supplier, row.supplierName, intercompanySupplierPrefixes);
+  const readyForReceipt = async (row: Parameters<typeof isGrnReadyForReceipt>[0] & { supplier: string; supplierName: string | null; handoverReceivedAt: Date | null }) => {
+    if (requiresVerificationBeforeValuation) return Boolean(row.handoverAt && row.handoverReceivedAt && row.valuedAt);
+    const identity = { companyId: targetCompanyId, name: decodedName, isBackfill: parsed.data.isBackfill };
+    const intercompany = isIntercompanyPurchaseSupplier(row.supplier, row.supplierName, intercompanySupplierPrefixes);
+    const keys = intercompany ? await loadGrnLinkedInvoiceKeys([identity]) : new Set<string>();
+    return isGrnReadyForReceipt({ ...row, hasLinkedPurchaseInvoice: keys.has(grnInvoiceReceiptKey(identity)) }, intercompany);
+  };
 
   if (parsed.data.isBackfill) {
     const row = await prisma.grnBackfillPurchaseReceipt.findUnique({
@@ -137,13 +137,14 @@ export async function POST(
       return NextResponse.json({ ok: true });
     }
     if (parsed.data.action === "valuation_confirmed") {
-      if (requiresVerificationBeforeValuation || parsed.data.field !== "valuedAt" || !row.valuedAt || row.valuationConfirmedAt) {
-        return NextResponse.json({ error: "Only an unreceived valued GRN can be confirmed" }, { status: 409 });
+      if (requiresVerificationBeforeValuation || parsed.data.field !== "valuedAt" || row.valuationConfirmedAt) {
+        return NextResponse.json({ error: "This GRN cannot be confirmed" }, { status: 409 });
       }
       await update({ valuationConfirmedAt: now, valuationConfirmedById: user.id, valuationConfirmRevertedAt: null, valuationConfirmRevertedById: null });
       return NextResponse.json({ ok: true });
     }
     if (parsed.data.action === "valuation_unconfirmed") {
+    if (row.receivedAt) return NextResponse.json({ error: "Revert GRN Received before reverting pricing review" }, { status: 409 });
       if (requiresVerificationBeforeValuation || parsed.data.field !== "valuedAt" || !row.valuationConfirmedAt) {
         return NextResponse.json({ error: "Only a confirmed valuation can be reverted" }, { status: 409 });
       }
@@ -157,8 +158,13 @@ export async function POST(
       return NextResponse.json({ ok: true });
     }
     if (parsed.data.action === "revert") {
+    if (parsed.data.field === "receivedAt") {
+      const where = { companyId: targetCompanyId, purchaseReceiptName: decodedName, purchaseReceiptIsBackfill: parsed.data.isBackfill };
+      const [margin, payment] = await Promise.all([prisma.grnMarginApproval.count({ where }), prisma.grnPaymentApproval.count({ where })]);
+      if (margin || payment) return NextResponse.json({ error: "Revert margin and payment approvals before reverting GRN Received" }, { status: 409 });
+    }
       if (!row[parsed.data.field]) return NextResponse.json({ error: "This stage is not marked yet" }, { status: 409 });
-      const stageOrder = requiresVerificationBeforeValuation ? STAGE_ORDER : STAGE_ORDER.filter((field) => field !== "receivedAt");
+      const stageOrder = STAGE_ORDER;
       const stageIndex = stageOrder.indexOf(parsed.data.field);
       const data: Record<string, Date | string | null> = {};
       for (const field of stageOrder.slice(stageIndex)) {
@@ -180,10 +186,10 @@ export async function POST(
       return NextResponse.json({ ok: true });
     }
     if (parsed.data.field === "valuedAt" && (!row.handoverAt || (requiresVerificationBeforeValuation && !row.handoverReceivedAt))) {
-      return NextResponse.json({ error: "Mark handover received before marking valued" }, { status: 409 });
+      return NextResponse.json({ error: requiresVerificationBeforeValuation ? "Mark handover received before marking valued" : "Mark handover before marking valued" }, { status: 409 });
     }
-    if (parsed.data.field === "receivedAt" && (!row.handoverAt || !row.valuedAt || !row.handoverReceivedAt || (requiresPricingReview(row) && !row.valuationConfirmedAt))) {
-      return NextResponse.json({ error: requiresPricingReview(row) ? "Mark handover received, valued, and confirmed before marking GRN received" : "Mark handover received and valued before marking GRN received" }, { status: 409 });
+    if (parsed.data.field === "receivedAt" && !(await readyForReceipt(row))) {
+      return NextResponse.json({ error: requiresVerificationBeforeValuation ? "Mark handover received and valued before marking GRN received" : "Complete pricing review or link the intercompany purchase invoice before marking GRN received" }, { status: 409 });
     }
     await update({
       [parsed.data.field]: now,
@@ -335,8 +341,8 @@ export async function POST(
     return NextResponse.json({ ok: true });
   }
   if (parsed.data.action === "valuation_confirmed") {
-    if (requiresVerificationBeforeValuation || parsed.data.field !== "valuedAt" || !row.valuedAt || row.valuationConfirmedAt) {
-      return NextResponse.json({ error: "Only an unreceived valued GRN can be confirmed" }, { status: 409 });
+    if (requiresVerificationBeforeValuation || parsed.data.field !== "valuedAt" || row.valuationConfirmedAt) {
+      return NextResponse.json({ error: "This GRN cannot be confirmed" }, { status: 409 });
     }
     const instance = row.companyLocation?.erpnextInstance;
     if (!instance || !row.companyLocation?.erpnextCompany) {
@@ -478,6 +484,7 @@ export async function POST(
     return NextResponse.json({ ok: true });
   }
   if (parsed.data.action === "valuation_unconfirmed") {
+    if (row.receivedAt) return NextResponse.json({ error: "Revert GRN Received before reverting pricing review" }, { status: 409 });
     if (requiresVerificationBeforeValuation || parsed.data.field !== "valuedAt" || !row.valuationConfirmedAt) {
       return NextResponse.json({ error: "Only a confirmed valuation can be reverted" }, { status: 409 });
     }
@@ -497,7 +504,12 @@ export async function POST(
     return NextResponse.json({ error: "This stage is not marked yet" }, { status: 409 });
   }
   if (parsed.data.action === "revert") {
-    const stageOrder = requiresVerificationBeforeValuation ? STAGE_ORDER : STAGE_ORDER.filter((field) => field !== "receivedAt");
+    if (parsed.data.field === "receivedAt") {
+      const where = { companyId: targetCompanyId, purchaseReceiptName: decodedName, purchaseReceiptIsBackfill: parsed.data.isBackfill };
+      const [margin, payment] = await Promise.all([prisma.grnMarginApproval.count({ where }), prisma.grnPaymentApproval.count({ where })]);
+      if (margin || payment) return NextResponse.json({ error: "Revert margin and payment approvals before reverting GRN Received" }, { status: 409 });
+    }
+    const stageOrder = STAGE_ORDER;
     const stageIndex = stageOrder.indexOf(parsed.data.field);
     const now = new Date();
     const data: Record<string, Date | string | null> = {};
@@ -524,10 +536,10 @@ export async function POST(
     return NextResponse.json({ ok: true });
   }
   if (parsed.data.field === "valuedAt" && (!row.handoverAt || (requiresVerificationBeforeValuation && !row.handoverReceivedAt))) {
-    return NextResponse.json({ error: "Mark handover received before marking valued" }, { status: 409 });
+    return NextResponse.json({ error: requiresVerificationBeforeValuation ? "Mark handover received before marking valued" : "Mark handover before marking valued" }, { status: 409 });
   }
-  if (parsed.data.field === "receivedAt" && (!row.handoverAt || !row.valuedAt || !row.handoverReceivedAt || (requiresPricingReview(row) && !row.valuationConfirmedAt))) {
-    return NextResponse.json({ error: requiresPricingReview(row) ? "Mark handover received, valued, and confirmed before marking GRN received" : "Mark handover received and valued before marking GRN received" }, { status: 409 });
+  if (parsed.data.field === "receivedAt" && !(await readyForReceipt(row))) {
+    return NextResponse.json({ error: requiresVerificationBeforeValuation ? "Mark handover received and valued before marking GRN received" : "Complete pricing review or link the intercompany purchase invoice before marking GRN received" }, { status: 409 });
   }
 
   await prisma.$transaction(async (tx) => {
