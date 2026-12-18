@@ -1,6 +1,8 @@
 import "server-only";
 
 import { ACTIVE_AGAIN_LOG_PART, resendActiveAgainMail } from "@/lib/discontinued-items/active-again.server";
+import { WEEKLY_REMINDER_LOG_PART } from "@/lib/discontinued-items/weekly-reminder";
+import { resendWeeklyReminderMail } from "@/lib/discontinued-items/weekly-reminder.server";
 import { newlyAddedMailKindOf, resendNewlyAddedReviewMail } from "@/lib/newly-added-review/send";
 import { prisma } from "@/lib/prisma";
 import { resendStockHealthSummaryMail } from "@/lib/stock-health/summary-mail";
@@ -19,5 +21,6 @@ export async function resendPurchasingMail(input: {
   if (row.part === "weekly" || row.part === "rop") return resendStockHealthSummaryMail(input);
   if (newlyAddedMailKindOf(row.part)) return resendNewlyAddedReviewMail(input);
   if (row.part === ACTIVE_AGAIN_LOG_PART) return resendActiveAgainMail(input);
+  if (row.part === WEEKLY_REMINDER_LOG_PART) return resendWeeklyReminderMail(input);
   return { ok: false, error: `Resend is not available for "${row.part}".` };
 }

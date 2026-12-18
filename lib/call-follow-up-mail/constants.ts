@@ -166,7 +166,7 @@ const FOLLOWUP_PLACEHOLDERS = [
 export const CALL_FOLLOW_UP_FOLLOWUP_MAIL_TEMPLATE = {
   key: CALL_FOLLOW_UP_FOLLOWUP_MAIL_KEY,
   name: "Call Follow-up Mail - Follow-up",
-  subject: "Follow-up: Call Follow-up - {{merchantName}} - {{purchaseMonthLabel}} customers ({{followUpDate}})",
+  subject: "Re: Call Follow-up - {{merchantName}} - {{purchaseMonthLabel}} customers ({{firstMailDate}})",
   bodyHtml: `<p>Dear {{greetingName}},</p>
 <p>This is a follow-up on the Call Follow-up Mail sent on <strong>{{firstMailDate}}</strong> for customers allocated to
 <strong>{{merchantName}}</strong> whose last purchase was in <strong>{{purchaseMonthLabel}}</strong>.
@@ -180,7 +180,7 @@ Calls are now counted from <strong>{{callWindowFrom}}</strong> to <strong>{{call
 export const CALL_FOLLOW_UP_FIXED_FOLLOWUP_MAIL_TEMPLATE = {
   key: CALL_FOLLOW_UP_FIXED_FOLLOWUP_MAIL_KEY,
   name: "Call Follow-up Mail - ERROR NUMBER & Not Allocated - Follow-up",
-  subject: "Follow-up: Call Follow-up - ERROR NUMBER & Not Allocated - {{purchaseMonthLabel}} customers ({{followUpDate}})",
+  subject: "Re: Call Follow-up - ERROR NUMBER & Not Allocated - {{purchaseMonthLabel}} customers ({{firstMailDate}})",
   bodyHtml: `<p>Dear {{greetingName}},</p>
 <p>This is a follow-up on the mail sent on <strong>{{firstMailDate}}</strong> for customers who last purchased in
 <strong>{{purchaseMonthLabel}}</strong> but are not with a listed merchant (ERROR NUMBER, Not Allocated and unlisted merchants).
@@ -194,7 +194,7 @@ Calls are now counted from <strong>{{callWindowFrom}}</strong> to <strong>{{call
 export const CALL_FOLLOW_UP_SUMMARY_FOLLOWUP_MAIL_TEMPLATE = {
   key: CALL_FOLLOW_UP_SUMMARY_FOLLOWUP_MAIL_KEY,
   name: "Call Follow-up Summary - Follow-up",
-  subject: "Follow-up: Call Follow-up Summary - {{purchaseMonthLabel}} customers ({{followUpDate}})",
+  subject: "Re: Call Follow-up Summary - {{purchaseMonthLabel}} customers ({{firstMailDate}})",
   bodyHtml: `<p>Dear Team,</p>
 <p><strong>Last purchase month: {{purchaseMonthLabel}}</strong></p>
 <p>Follow-up of all merchants: counts on the first mail (<strong>{{firstMailDate}}</strong>) compared with today

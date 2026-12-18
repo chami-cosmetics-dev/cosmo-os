@@ -17,10 +17,7 @@
  */
 
 import { BOOK_NOTE_OUTLET_SHOP_MAP } from "@/lib/book-notes/shop-outlet-map";
-import {
-  firstOrderOf,
-  type CallConversionCall,
-} from "@/lib/customer-insight/call-conversion-calc";
+import { firstOrderOf, type CallConversionCall } from "@/lib/customer-insight/call-conversion-calc";
 
 export const CALL_CONVERSION_SHOP_COLUMNS = [
   { key: "ogf", label: "OGF" },
@@ -149,11 +146,19 @@ export function resolveOrderPlacement(
   if (!merchant) {
     // Web order (600 series) with no MER code / merchant → DM - General.
     if (webFallback && isWebSeries600(order)) {
-      return { group: "online", key: webFallback.key, label: webFallback.label };
+      return {
+        group: "online",
+        key: webFallback.key,
+        label: webFallback.label,
+      };
     }
     return null;
   }
-  return { group: "online", key: merchant, label: order.merchantLabel?.trim() || merchant };
+  return {
+    group: "online",
+    key: merchant,
+    label: order.merchantLabel?.trim() || merchant,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -168,16 +173,22 @@ export function emptyShopCounts(): CallConversionShopCounts {
   ) as CallConversionShopCounts;
 }
 
-export type PurchaseChannelRow = {
-  merchantKey: string;
-  merchantLabel: string;
-  /** Same as Table 1's Count of Active Orders for this merchant. */
+/** First orders of one kind of call (answered, or not answered), counted under whoever placed them. */
+export type PurchaseChannelCounts = {
+  /** Same as Table 1's Count of Active Orders for this merchant (and call kind). */
   activeOrders: number;
   /** ONLINE first orders by placing merchant key (see table.onlineColumns). */
   online: Record<string, number>;
   shop: CallConversionShopCounts;
   /** First orders with no column (shown as a note). */
   notMatched: number;
+};
+
+export type PurchaseChannelRow = PurchaseChannelCounts & {
+  merchantKey: string;
+  merchantLabel: string;
+  /** The same count for the merchant's not-answered calls. */
+  unanswered: PurchaseChannelCounts;
 };
 
 export type PurchaseChannelTable = {
@@ -187,54 +198,78 @@ export type PurchaseChannelTable = {
   totals: Omit<PurchaseChannelRow, "merchantKey" | "merchantLabel">;
 };
 
-/**
- * Same first orders as Table 1 (first order credited to each answered call),
- * each counted under whoever placed it. Per row: online + shop + notMatched
- * = Count of Active Orders. Rows and order follow Table 1 (answered calls).
- */
-export function buildPurchaseChannelTable(calls: CallConversionCall[]): PurchaseChannelTable {
-  const byMerchant = new Map<string, PurchaseChannelRow>();
-  const callsTaken = new Map<string, number>();
-  const onlineLabels = new Map<string, string>();
-  const totals: PurchaseChannelTable["totals"] = {
+function emptyChannelCounts(): PurchaseChannelCounts {
+  return {
     activeOrders: 0,
     online: {},
     shop: emptyShopCounts(),
     notMatched: 0,
   };
+}
 
-  for (const call of calls) {
+/**
+ * Same first orders as Table 1 (first order credited to each call), each
+ * counted under whoever placed it. Per row: online + shop + notMatched = Count
+ * of Active Orders. Rows and order follow Table 1. Not-answered calls get the
+ * same count on their own line (`unanswered`).
+ */
+export function buildPurchaseChannelTable(
+  calls: CallConversionCall[],
+  unanswered: CallConversionCall[] = []
+): PurchaseChannelTable {
+  const byMerchant = new Map<string, PurchaseChannelRow>();
+  const callsTaken = new Map<string, number>();
+  const unansweredTaken = new Map<string, number>();
+  const onlineLabels = new Map<string, string>();
+  const totals: PurchaseChannelTable["totals"] = {
+    ...emptyChannelCounts(),
+    unanswered: emptyChannelCounts(),
+  };
+
+  const rowFor = (call: CallConversionCall): PurchaseChannelRow => {
     let row = byMerchant.get(call.merchantKey);
     if (!row) {
       row = {
         merchantKey: call.merchantKey,
         merchantLabel: call.merchantLabel,
-        activeOrders: 0,
-        online: {},
-        shop: emptyShopCounts(),
-        notMatched: 0,
+        ...emptyChannelCounts(),
+        unanswered: emptyChannelCounts(),
       };
       byMerchant.set(call.merchantKey, row);
     }
-    callsTaken.set(call.merchantKey, (callsTaken.get(call.merchantKey) ?? 0) + 1);
-    const first = firstOrderOf(call);
-    if (!first) continue;
-    const placement = first.placement ?? null;
-    if (placement?.group === "online" && !onlineLabels.has(placement.key)) {
-      onlineLabels.set(placement.key, placement.label);
+    return row;
+  };
+
+  const addCalls = (list: CallConversionCall[], kind: "answered" | "unanswered") => {
+    for (const call of list) {
+      const row = rowFor(call);
+      const taken = kind === "answered" ? callsTaken : unansweredTaken;
+      taken.set(call.merchantKey, (taken.get(call.merchantKey) ?? 0) + 1);
+      const first = firstOrderOf(call);
+      if (!first) continue;
+      const placement = first.placement ?? null;
+      if (placement?.group === "online" && !onlineLabels.has(placement.key)) {
+        onlineLabels.set(placement.key, placement.label);
+      }
+      const targets = kind === "answered" ? [row, totals] : [row.unanswered, totals.unanswered];
+      for (const target of targets) {
+        target.activeOrders += 1;
+        if (!placement) target.notMatched += 1;
+        else if (placement.group === "shop") target.shop[placement.key] += 1;
+        else target.online[placement.key] = (target.online[placement.key] ?? 0) + 1;
+      }
     }
-    for (const target of [row, totals]) {
-      target.activeOrders += 1;
-      if (!placement) target.notMatched += 1;
-      else if (placement.group === "shop") target.shop[placement.key] += 1;
-      else target.online[placement.key] = (target.online[placement.key] ?? 0) + 1;
-    }
-  }
+  };
+  addCalls(calls, "answered");
+  addCalls(unanswered, "unanswered");
 
   const rows = [...byMerchant.values()].sort(
     (a, b) =>
       (callsTaken.get(b.merchantKey) ?? 0) - (callsTaken.get(a.merchantKey) ?? 0) ||
-      a.merchantLabel.localeCompare(b.merchantLabel, undefined, { sensitivity: "base" })
+      (unansweredTaken.get(b.merchantKey) ?? 0) - (unansweredTaken.get(a.merchantKey) ?? 0) ||
+      a.merchantLabel.localeCompare(b.merchantLabel, undefined, {
+        sensitivity: "base",
+      })
   );
 
   // Row merchants first (same order as the rows), then anyone else who placed online orders.
@@ -243,12 +278,14 @@ export function buildPurchaseChannelTable(calls: CallConversionCall[]): Purchase
     .filter((r) => !r.merchantKey.startsWith("__"))
     .map((r) => ({ key: r.merchantKey, label: r.merchantLabel }));
   const seen = new Set(onlineColumns.map((c) => c.key));
+  const placedOnline = (key: string) =>
+    (totals.online[key] ?? 0) + (totals.unanswered.online[key] ?? 0);
   const extras = [...onlineLabels]
     .filter(([key]) => !seen.has(key))
     .map(([key, label]) => ({ key, label }))
     .sort(
       (a, b) =>
-        (totals.online[b.key] ?? 0) - (totals.online[a.key] ?? 0) ||
+        placedOnline(b.key) - placedOnline(a.key) ||
         a.label.localeCompare(b.label, undefined, { sensitivity: "base" })
     );
   return { onlineColumns: [...onlineColumns, ...extras], rows, totals };
@@ -257,14 +294,14 @@ export function buildPurchaseChannelTable(calls: CallConversionCall[]): Purchase
 export type PurchaseChannelColumn = {
   key: string;
   label: string;
-  count: (r: PurchaseChannelTable["totals"]) => number;
+  count: (r: PurchaseChannelCounts) => number;
 };
 
-export function onlineTotal(r: PurchaseChannelTable["totals"]): number {
+export function onlineTotal(r: PurchaseChannelCounts): number {
   return Object.values(r.online).reduce((n, v) => n + v, 0);
 }
 
-export function shopTotal(r: PurchaseChannelTable["totals"]): number {
+export function shopTotal(r: PurchaseChannelCounts): number {
   return CALL_CONVERSION_SHOP_COLUMNS.reduce((n, c) => n + r.shop[c.key], 0);
 }
 
@@ -272,9 +309,11 @@ export function shopTotal(r: PurchaseChannelTable["totals"]): number {
  * ONLINE band (one column per merchant), SHOP band, then TOTAL band
  * (Online | Shop); shared by the UI and Excel.
  */
-export function purchaseChannelColumnGroups(
-  table: PurchaseChannelTable
-): Array<{ key: "online" | "shop" | "total"; label: string; columns: PurchaseChannelColumn[] }> {
+export function purchaseChannelColumnGroups(table: PurchaseChannelTable): Array<{
+  key: "online" | "shop" | "total";
+  label: string;
+  columns: PurchaseChannelColumn[];
+}> {
   return [
     {
       key: "online",
@@ -309,9 +348,8 @@ export function purchaseChannelColumnGroups(
 // Channel Chart — Table 2 rows folded into 3 groups
 // ---------------------------------------------------------------------------
 
-export type ChannelChartRow = {
-  merchantKey: string;
-  merchantLabel: string;
+/** One bar's three groups (plus not matched) for one kind of call. */
+export type ChannelChartCounts = {
   /** Placed by the calling merchant (Table 2's diagonal cell). */
   through: number;
   /** Placed by any other ONLINE merchant. */
@@ -324,21 +362,33 @@ export type ChannelChartRow = {
   total: number;
 };
 
-/** One bar per Table 2 row; merchants with no first order are left out. */
+export type ChannelChartRow = ChannelChartCounts & {
+  merchantKey: string;
+  merchantLabel: string;
+  /** The same bar for the merchant's not-answered calls. */
+  unanswered: ChannelChartCounts;
+};
+
+function chartCounts(merchantKey: string, r: PurchaseChannelCounts): ChannelChartCounts {
+  const online = Object.values(r.online).reduce((n, v) => n + v, 0);
+  const through = r.online[merchantKey] ?? 0;
+  return {
+    through,
+    otherOnline: online - through,
+    shop: Object.values(r.shop).reduce((n, v) => n + v, 0),
+    notMatched: r.notMatched,
+    total: r.activeOrders,
+  };
+}
+
+/** One bar per Table 2 row; merchants with no first order (either kind of call) are left out. */
 export function buildChannelChart(table: PurchaseChannelTable): ChannelChartRow[] {
   return table.rows
-    .filter((r) => r.activeOrders > 0)
-    .map((r) => {
-      const online = Object.values(r.online).reduce((n, v) => n + v, 0);
-      const through = r.online[r.merchantKey] ?? 0;
-      return {
-        merchantKey: r.merchantKey,
-        merchantLabel: r.merchantLabel,
-        through,
-        otherOnline: online - through,
-        shop: Object.values(r.shop).reduce((n, v) => n + v, 0),
-        notMatched: r.notMatched,
-        total: r.activeOrders,
-      };
-    });
+    .filter((r) => r.activeOrders > 0 || r.unanswered.activeOrders > 0)
+    .map((r) => ({
+      merchantKey: r.merchantKey,
+      merchantLabel: r.merchantLabel,
+      ...chartCounts(r.merchantKey, r),
+      unanswered: chartCounts(r.merchantKey, r.unanswered),
+    }));
 }

@@ -14,7 +14,7 @@
 
 import type { DiscontinuedItemStage } from "@prisma/client";
 
-import type { HoldDecision } from "@/lib/discontinued-items/hold";
+import { HOLD_DAYS, type HoldDecision } from "@/lib/discontinued-items/hold";
 import type { DiscontinueErp } from "@/lib/discontinued-items/purchasing-approval";
 
 export const STOCK_CHECK_REPORT_KEY = "stock_check_report";
@@ -188,8 +188,10 @@ export type StockCheckReport = {
   rows: StockCheckReportRow[];
   /** Applied runs: lines closed by this run (incl. ones settled by the Shopify check). */
   closed: number;
-  /** Phase C (one-month wait), after the stock check. Missing on reports from before Phase C. */
+  /** Phase C (4-day wait), after the stock check. Missing on reports from before Phase C. */
   holdRows?: HoldReportRow[];
+  /** The hold length (days) this run used; a deploy that changes it makes the catch-up run once straight away. */
+  holdDays?: number;
   /** Closed lines with priority Discontinue and stock 0 but no stock-out since enabled again (no new cycle). */
   closedNoNewStockout?: number;
   /** Phase F: ERP disable / enable-again changes seen on latest-cycle lines (each saved as an event). */
@@ -253,11 +255,16 @@ export function reportSignature(rows: StockCheckReportRow[], holdRows: HoldRepor
 /**
  * Catch-up run (every 10 minutes, normally does nothing): the check runs straight away instead of
  * waiting for 1:00 AM when it has never run (the first run after the deploy) or its last saved run
- * was only a preview. A failed run is not retried here: nothing was changed, and the 1:00 AM run
- * tries again.
+ * was only a preview, or when the last applied run used another hold length (a deploy that changes
+ * HOLD_DAYS applies it at once: lines whose new hold-until date has passed move to Waiting within
+ * minutes of the deploy). A failed run is not retried here: nothing was changed, and the 1:00 AM
+ * run tries again.
  */
-export function isCatchUpDue(last: Pick<StockCheckReport, "dryRun" | "ok"> | null): "firstRun" | "notApplied" | null {
+export function isCatchUpDue(
+  last: Pick<StockCheckReport, "dryRun" | "ok" | "holdDays"> | null,
+): "firstRun" | "notApplied" | "holdPeriodChanged" | null {
   if (!last) return "firstRun";
   if (last.ok && last.dryRun) return "notApplied";
+  if (last.ok && !last.dryRun && last.holdDays !== HOLD_DAYS) return "holdPeriodChanged";
   return null;
 }

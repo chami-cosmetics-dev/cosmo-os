@@ -37,7 +37,7 @@ export const NEWLY_ADDED_PRIORITY_FOLLOW_UP_KEY = "newly_added_priority_follow_u
 export const NEWLY_ADDED_PRIORITY_FOLLOW_UP_TEMPLATE = {
   key: NEWLY_ADDED_PRIORITY_FOLLOW_UP_KEY,
   name: "Newly Added Priority Review - Follow-up",
-  subject: "Follow-up: Newly Added Priority Review - {{reportMonth}}",
+  subject: "Re: Newly Added Priority Review - {{reportMonth}}",
   bodyHtml: `{{openingHtml}}
 {{changesHtml}}
 {{decisionTableHtml}}

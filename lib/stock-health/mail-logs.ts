@@ -49,7 +49,13 @@ type MailRow = {
 export function toStockHealthMailLogDto(row: MailRow, now: Date = new Date()): StockHealthMailLogDto {
   const stuck = row.status === "sending" && now.getTime() - row.updatedAt.getTime() > STOCK_HEALTH_MAIL_STUCK_MS;
   const status: StockHealthMailLogDto["status"] =
-    row.status === "sent" ? "sent" : row.status === "sending" && !stuck ? "sending" : "failed";
+    row.status === "sent"
+      ? "sent"
+      : row.status === "skipped"
+        ? "skipped"
+        : row.status === "sending" && !stuck
+          ? "sending"
+          : "failed";
   const attempts: StockHealthMailAttemptDto[] =
     row.attempts.length > 0
       ? row.attempts.map((a) => ({

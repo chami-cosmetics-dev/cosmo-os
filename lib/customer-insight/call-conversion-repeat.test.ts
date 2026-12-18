@@ -104,3 +104,26 @@ describe("buildRepeatOrdersTable", () => {
     expect(t3.totals.recurringOrders).toBe(2); // o2, o4
   });
 });
+
+describe("buildRepeatOrdersTable unanswered line", () => {
+  it("analyses the not-answered calls separately, per allocated merchant", () => {
+    const table = buildRepeatOrdersTable(
+      [call("a", "2026-08-01", "m1", [order("f", "2026-08-02"), order("r", "2026-08-05")])],
+      NOT_ALLOCATED,
+      [
+        call("u1", "2026-08-01", "m1", [order("f2", "2026-08-03"), order("r2", "2026-10-01")]),
+        call("u2", "2026-08-01", "m9", [order("f3", "2026-08-04"), order("r3", "2026-08-06")]),
+      ]
+    );
+    const m1 = table.rows.find((r) => r.merchantKey === "m1")!;
+    const m9 = table.rows.find((r) => r.merchantKey === "m9")!;
+    expect(m1.recurringOrders).toBe(1);
+    expect(m1.unanswered.recurringOrders).toBe(1);
+    expect(m1.unanswered.buckets.d31_60).toBe(1); // 2026-08-03 → 2026-10-01 = 59 days
+    expect(m1.unanswered.uniqueCustomers).toBe(1);
+    expect(m9.recurringOrders).toBe(0); // unanswered-only merchant still gets a row
+    expect(m9.unanswered.recurringOrders).toBe(1);
+    expect(table.totals.recurringOrders).toBe(1);
+    expect(table.totals.unanswered.recurringOrders).toBe(2);
+  });
+});

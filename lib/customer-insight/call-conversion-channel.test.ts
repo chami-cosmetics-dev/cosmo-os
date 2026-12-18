@@ -200,3 +200,42 @@ describe("buildChannelChart", () => {
     }
   });
 });
+
+describe("buildPurchaseChannelTable unanswered line", () => {
+  const placed = (key: string): CallConversionOrder => ({
+    orderId: `o-${key}`,
+    at: new Date("2026-08-05T10:00:00+05:30"),
+    ymd: "2026-08-05",
+    merchantKey: key,
+    placement: { group: "online", key, label: key.toUpperCase() },
+  });
+  const mk = (id: string, merchant: string, orders: CallConversionOrder[]): CallConversionCall => ({
+    callId: id,
+    contactId: `c-${id}`,
+    merchantKey: merchant,
+    merchantLabel: merchant.toUpperCase(),
+    callAt: new Date("2026-08-01T09:00:00+05:30"),
+    callYmd: "2026-08-01",
+    orders,
+  });
+
+  it("counts first orders after unanswered calls on their own line and in the chart", () => {
+    const table = buildPurchaseChannelTable(
+      [mk("a", "m1", [placed("m1")])],
+      [mk("u1", "m1", [placed("m2")]), mk("u2", "m3", [])]
+    );
+    const m1 = table.rows.find((r) => r.merchantKey === "m1")!;
+    const m3 = table.rows.find((r) => r.merchantKey === "m3")!;
+    expect(m1.activeOrders).toBe(1);
+    expect(m1.unanswered.activeOrders).toBe(1);
+    expect(m1.unanswered.online.m2).toBe(1);
+    expect(m3.activeOrders).toBe(0);
+    expect(table.totals.unanswered.activeOrders).toBe(1);
+    expect(table.onlineColumns.map((c) => c.key)).toContain("m2");
+    const chart = buildChannelChart(table);
+    const bar = chart.find((r) => r.merchantKey === "m1")!;
+    expect(bar.through).toBe(1);
+    expect(bar.unanswered.otherOnline).toBe(1);
+    expect(chart.some((r) => r.merchantKey === "m3")).toBe(false); // no first orders either way
+  });
+});

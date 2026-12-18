@@ -40,6 +40,8 @@ type DumpDownloadButtonProps = {
   onBusyChange?: (busy: boolean) => void;
   /** Button style; "default" (filled) unless set. */
   variant?: "default" | "outline";
+  /** Button size; the normal size unless set. */
+  size?: "default" | "sm";
 };
 
 function isDumpKeyWindow(value: unknown): value is DumpKeyWindow {
@@ -99,6 +101,7 @@ export function DumpDownloadButton({
   disabled,
   onBusyChange,
   variant = "default",
+  size,
 }: DumpDownloadButtonProps) {
   const toastId = useId();
   const [percent, setPercent] = useState<number | null>(null);
@@ -353,6 +356,7 @@ export function DumpDownloadButton({
           onClick={() => void handleClick()}
           aria-busy={busy}
           variant={variant}
+          size={size}
           className={cn(variant === "default" && "text-white", busy && "disabled:opacity-100", className)}
         >
           {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Download className="size-4" />}
