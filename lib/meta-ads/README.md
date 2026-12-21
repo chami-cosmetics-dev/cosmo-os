@@ -42,6 +42,16 @@ Warnings are shown after generation and copied into Excel comments. Unknown camp
 
 ## Verification
 
+### Scheduled email
+
+In Cosmo, configure **Settings → Email Templates → Meta Ads — Tuesday report (10:30am Sri Lanka)** and save To/CC recipients. The subject and body support `{{periodStart}}`, `{{periodEnd}}` and `{{sendDate}}`. Blank To recipients leave the schedule inactive for that company.
+
+`/api/cron/meta-ads-report-email` runs Tuesdays at 05:00 UTC (10:30 Asia/Colombo), authenticated with `CRON_SECRET`. It generates and attaches the same seven-sheet Excel report as the manual download, using `META_AD_ACCOUNT_ID` directly and company-scoped Cosmo/Shopify pricing. Multiple configured ad accounts produce separate attachments. Generation begins at the scheduled time; delivery follows generation.
+
+The cutoff is the send date minus three calendar days, inclusive: the 21st sends the 1st–18th. The range starts in the cutoff's month, so an email on December 1 covers November 1–28. Monthly Summary includes that month and the preceding five months. Test-send generates a real attachment using the test date minus three days, even outside Tuesday's schedule.
+
+Only delivery metadata is saved in the existing mail log table under `meta_ads_weekly_report`; no advertising data or Excel files are stored. The company/date/key reservation prevents duplicate cron sends. Generation failures can be retried on the same Tuesday by invoking the authenticated cron endpoint; uncertain deliveries are not automatically retried. A process interrupted during preparation or delivery remains reserved and needs operator inspection before any retry. No database migration is needed. Meta and Maileroo credentials must be configured on the deployed server; this template and sender are not available in Vault OS.
+
 Run `npx vitest run lib/meta-ads` for mocked API, permissions, pagination, rate limiting, expired tokens, optional fields, async reporting, date ranges, exact metrics, hierarchy, editable prices, formulas and template tests. Do not require a full production build for this feature's routine checks.
 
 Live API acceptance requires configured credentials. No Meta credentials were configured in the local Cosmo environment at implementation time. The supplied November exports can validate layouts and reference sums, but cannot validate undocumented action mappings or live token permissions. No live retrieval is claimed until that check is performed.
