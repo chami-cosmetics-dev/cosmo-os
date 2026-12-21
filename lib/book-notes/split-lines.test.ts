@@ -8,6 +8,7 @@ import {
   normalizeBookNoteSplitLines,
   normalizeKokoOrderReference,
   normalizeMintpayReference,
+  bookNoteDayAlreadyPunched,
 } from "@/lib/book-notes/split-lines";
 
 describe("columnsToSplitLines", () => {
@@ -235,6 +236,124 @@ describe("MintPay verify payload", () => {
         mintpay_reference: "3175577",
       },
     ]);
+  });
+});
+
+describe("charged_amount payload", () => {
+  const cardRow = {
+    idx_no: "1",
+    sales_invoice: "ACC-SINV-2026-01234",
+    cash: 0,
+    card: 5000,
+    card_last_4: "1234",
+    koko: 0,
+    mintpay: 0,
+    bank_transfer: 0,
+  };
+
+  it("keeps the original amount and adds charged_amount on a column card row", () => {
+    expect(
+      buildBookNoteErpVerifyRow({
+        ...cardRow,
+        column_charged_amounts: { card: 5500 },
+        send_charged_amount: true,
+      }).split_lines,
+    ).toEqual([
+      {
+        payment_method: "Card",
+        amount: 5000,
+        charged_amount: 5500,
+        card_last_4: "1234",
+      },
+    ]);
+  });
+
+  it("leaves charged_amount out while sending is disabled", () => {
+    expect(
+      buildBookNoteErpVerifyRow({
+        ...cardRow,
+        column_charged_amounts: { card: 5500 },
+        send_charged_amount: false,
+      }).split_lines,
+    ).toEqual([]);
+  });
+
+  it("leaves charged_amount out when it equals the original amount", () => {
+    expect(
+      buildBookNoteErpVerifyRow({
+        ...cardRow,
+        column_charged_amounts: { card: 5000 },
+        send_charged_amount: true,
+      }).split_lines,
+    ).toEqual([]);
+  });
+
+  it("adds charged_amount only to the changed split line and never to KOKO", () => {
+    expect(
+      buildBookNoteErpVerifyRow({
+        ...cardRow,
+        send_charged_amount: true,
+        split_lines: [
+          { paymentMethod: "Cash", amount: 2000 },
+          {
+            paymentMethod: "Card",
+            amount: 3000,
+            chargedAmount: 3100,
+            cardLast4: "4321",
+          },
+          {
+            paymentMethod: "KOKO",
+            amount: 1000,
+            chargedAmount: 1200,
+            kokoReference: "123",
+          },
+        ],
+      }).split_lines,
+    ).toEqual([
+      { payment_method: "Cash", amount: 2000 },
+      {
+        payment_method: "Card",
+        amount: 3000,
+        charged_amount: 3100,
+        card_last_4: "4321",
+      },
+      { payment_method: "KOKO", amount: 1000, koko_reference: "123" },
+    ]);
+  });
+
+  it("sends a lower charged amount", () => {
+    expect(
+      buildBookNoteErpVerifyRow({
+        ...cardRow,
+        send_charged_amount: true,
+        split_lines: [
+          {
+            paymentMethod: "Bank Transfer",
+            amount: 2000,
+            chargedAmount: 1800,
+            bankReference: "REF123",
+          },
+        ],
+      }).split_lines,
+    ).toEqual([
+      {
+        payment_method: "Bank Transfer",
+        amount: 2000,
+        charged_amount: 1800,
+        bank_reference: "REF123",
+      },
+    ]);
+  });
+});
+
+describe("already punched book notes", () => {
+  it("treats sheets created before 21 December 2026 in Colombo as already punched", () => {
+    expect(
+      bookNoteDayAlreadyPunched(new Date("2026-12-20T18:29:59.000Z")),
+    ).toBe(true);
+    expect(
+      bookNoteDayAlreadyPunched(new Date("2026-12-20T18:30:00.000Z")),
+    ).toBe(false);
   });
 });
 

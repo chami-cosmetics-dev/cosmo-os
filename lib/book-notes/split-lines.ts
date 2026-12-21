@@ -20,6 +20,8 @@ export type BookNoteErpPaymentMethod =
 export type BookNoteSplitLine = {
   paymentMethod: BookNoteErpPaymentMethod;
   amount: number;
+  /** Amount actually charged, when it differs from the original ERP amount. */
+  chargedAmount?: number | null;
   cardLast4?: string | null;
   kokoReference?: string | null;
   mintpayReference?: string | null;
@@ -29,11 +31,87 @@ export type BookNoteSplitLine = {
 export type BookNoteSplitLineInput = {
   paymentMethod: string;
   amount: unknown;
+  chargedAmount?: unknown;
   cardLast4?: string | null;
   kokoReference?: string | null;
   mintpayReference?: string | null;
   bankReference?: string | null;
 };
+
+/** Charged amounts for rows entered in the Cash / Card / Bank columns. */
+export type BookNoteColumnChargedAmounts = {
+  cash?: number | null;
+  card?: number | null;
+  bankTransfer?: number | null;
+};
+
+export function chargedAmountAppliesTo(paymentMethod: string): boolean {
+  return (
+    paymentMethod === "Card" ||
+    paymentMethod === "Bank Transfer" ||
+    paymentMethod === "Cash"
+  );
+}
+
+/** Positive charged amount that differs from the original amount, otherwise null. */
+export function differingChargedAmount(
+  amount: number,
+  charged: unknown,
+): number | null {
+  const value = money(charged);
+  if (value <= 0) return null;
+  if (Math.abs(value - amount) < 0.005) return null;
+  return value;
+}
+
+/**
+ * Sending charged_amount stays off until the ERP verify script that reads it
+ * is confirmed live. Set BOOK_NOTE_SEND_CHARGED_AMOUNT=true to enable it.
+ */
+export function bookNoteChargedAmountSendingEnabled(): boolean {
+  return process.env.BOOK_NOTE_SEND_CHARGED_AMOUNT?.trim().toLowerCase() === "true";
+}
+
+/** Book note sheets created before this Colombo day were already punched. */
+export const BOOK_NOTE_CHARGED_AMOUNT_DEPLOY_DAY = "2026-12-21";
+
+export function bookNoteDayAlreadyPunched(createdAt: Date): boolean {
+  const cutoff = new Date(
+    `${BOOK_NOTE_CHARGED_AMOUNT_DEPLOY_DAY}T00:00:00+05:30`,
+  );
+  return createdAt.getTime() < cutoff.getTime();
+}
+
+export function parseStoredColumnChargedAmounts(
+  value: unknown,
+): BookNoteColumnChargedAmounts | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const record = value as {
+    mode?: unknown;
+    chargedAmounts?: BookNoteColumnChargedAmounts;
+  };
+  if (record.mode !== "columns" || !record.chargedAmounts) return null;
+  const source = record.chargedAmounts;
+  const result: BookNoteColumnChargedAmounts = {};
+  const cash = money(source.cash);
+  const card = money(source.card);
+  const bank = money(source.bankTransfer);
+  if (cash > 0) result.cash = cash;
+  if (card > 0) result.card = card;
+  if (bank > 0) result.bankTransfer = bank;
+  return Object.keys(result).length > 0 ? result : null;
+}
+
+export function storedColumnChargedAmounts(
+  amounts: BookNoteColumnChargedAmounts | null | undefined,
+): { mode: "columns"; chargedAmounts: BookNoteColumnChargedAmounts } | null {
+  if (!amounts) return null;
+  const parsed = parseStoredColumnChargedAmounts({
+    mode: "columns",
+    chargedAmounts: amounts,
+  });
+  return parsed ? { mode: "columns", chargedAmounts: parsed } : null;
+}
 
 export type BookNotePaymentColumnsInput = {
   cash: unknown;
@@ -240,9 +318,14 @@ export function normalizeBookNoteSplitLines(
       };
     }
 
+    const chargedAmount = chargedAmountAppliesTo(pm)
+      ? differingChargedAmount(amount, sl.chargedAmount)
+      : null;
+
     lines.push({
       paymentMethod: pm,
       amount,
+      ...(chargedAmount != null ? { chargedAmount } : {}),
       cardLast4,
       kokoReference:
         pm === "KOKO" ? normalizeKokoOrderReference(sl.kokoReference) : null,
@@ -314,6 +397,7 @@ export type BookNoteErpVerifyRowPayload = {
   split_lines: Array<{
     payment_method: BookNoteErpPaymentMethod;
     amount: number;
+    charged_amount?: number;
     card_last_4?: string;
     koko_reference?: string;
     mintpay_reference?: string;
@@ -336,17 +420,36 @@ export function buildBookNoteErpVerifyRow(input: {
   mintpay_reference?: string | null;
   bank_transfer: number;
   split_lines?: BookNoteSplitLine[] | null;
+  /** Charged amounts for a row entered in the payment columns. */
+  column_charged_amounts?: BookNoteColumnChargedAmounts | null;
+  /** Off until ERP support for charged_amount is confirmed live. */
+  send_charged_amount?: boolean;
 }): BookNoteErpVerifyRowPayload {
   const explicit = bookNoteRowUsesSplitPayload(input.split_lines)
     ? input.split_lines!
     : null;
+  const sendCharged = input.send_charged_amount === true;
+  const columnCharged = input.column_charged_amounts;
+  const columnHasCharged =
+    sendCharged &&
+    !explicit &&
+    columnCharged != null &&
+    ((input.cash > 0 &&
+      differingChargedAmount(input.cash, columnCharged.cash) != null) ||
+      (input.card > 0 &&
+        differingChargedAmount(input.card, columnCharged.card) != null) ||
+      (input.bank_transfer > 0 &&
+        differingChargedAmount(
+          input.bank_transfer,
+          columnCharged.bankTransfer,
+        ) != null));
   const mintpayReference =
     input.mintpay > 0
       ? normalizeMintpayReference(input.mintpay_reference)
       : null;
   const lines =
     explicit ??
-    (input.koko > 0 || input.mintpay > 0
+    (input.koko > 0 || input.mintpay > 0 || columnHasCharged
       ? columnsToSplitLines({
           cash: input.cash,
           card: input.card,
@@ -363,6 +466,7 @@ export function buildBookNoteErpVerifyRow(input: {
         const line: {
           payment_method: BookNoteErpPaymentMethod;
           amount: number;
+          charged_amount?: number;
           card_last_4?: string;
           koko_reference?: string;
           mintpay_reference?: string;
@@ -371,6 +475,21 @@ export function buildBookNoteErpVerifyRow(input: {
           payment_method: sl.paymentMethod,
           amount: sl.amount,
         };
+        if (sendCharged && chargedAmountAppliesTo(sl.paymentMethod)) {
+          const fromColumn =
+            !explicit && columnCharged
+              ? sl.paymentMethod === "Cash"
+                ? columnCharged.cash
+                : sl.paymentMethod === "Card"
+                  ? columnCharged.card
+                  : columnCharged.bankTransfer
+              : null;
+          const charged = differingChargedAmount(
+            sl.amount,
+            explicit ? sl.chargedAmount : fromColumn,
+          );
+          if (charged != null) line.charged_amount = charged;
+        }
         if (sl.paymentMethod === "Card" && sl.cardLast4) {
           line.card_last_4 = sl.cardLast4;
         }
