@@ -11,6 +11,8 @@ import {
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/rbac";
 import { LIMITS, trimmedString } from "@/lib/validation";
+import { META_ADS_REPORT_EMAIL_KEY, normalizeMetaAdsEmailBody } from "@/lib/meta-ads/email-template";
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 
 export type EmailTemplateDto = {
   id: string | null;
@@ -68,7 +70,7 @@ function mergeTemplates(
       key: builtin.key,
       name: forceFinanceReceivableDefaults ? builtin.name : row?.name ?? builtin.name,
       subject: forceFinanceReceivableDefaults ? builtin.subject : row?.subject ?? builtin.subject,
-      bodyHtml: forceFinanceReceivableDefaults ? builtin.bodyHtml : row?.bodyHtml ?? builtin.bodyHtml,
+      bodyHtml: builtin.key === META_ADS_REPORT_EMAIL_KEY ? normalizeMetaAdsEmailBody(row?.bodyHtml ?? builtin.bodyHtml) : forceFinanceReceivableDefaults ? builtin.bodyHtml : row?.bodyHtml ?? builtin.bodyHtml,
       recipients: row?.recipients ?? builtin.recipients,
       ccRecipients: row?.ccRecipients ?? builtin.ccRecipients,
       placeholders: builtin.placeholders,
@@ -81,6 +83,7 @@ function mergeTemplates(
 
   for (const row of byKey.values()) {
     if (row.key === "inventory_ageing_summary_daily") continue;
+    if (row.key === META_ADS_REPORT_EMAIL_KEY && isVaultOsDeployment()) continue;
     out.push({
       id: row.id,
       key: row.key,
@@ -163,6 +166,9 @@ export async function POST(request: NextRequest) {
   }
 
   const { key, name, subject, bodyHtml, recipients, ccRecipients } = parsed.data;
+  if (key === META_ADS_REPORT_EMAIL_KEY && isVaultOsDeployment()) {
+    return NextResponse.json({ error: "Template not available" }, { status: 404 });
+  }
   const builtin = builtinTemplateByKey(key);
 
   const existing = await prisma.emailTemplate.findUnique({
@@ -231,6 +237,9 @@ export async function PATCH(request: NextRequest) {
   }
 
   const { key, name, subject, bodyHtml, recipients, ccRecipients } = parsed.data;
+  if (key === META_ADS_REPORT_EMAIL_KEY && isVaultOsDeployment()) {
+    return NextResponse.json({ error: "Template not available" }, { status: 404 });
+  }
   const builtin = builtinTemplateByKey(key);
   const resolvedName = builtin?.name ?? name;
 

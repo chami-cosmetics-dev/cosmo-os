@@ -13,6 +13,8 @@ import { BUILTIN_EMAIL_TEMPLATES, GRN_PENDING_DAILY_KEY, RECEIVABLE_DELIVERY_PAY
 import { prisma } from "@/lib/prisma";
 import { hasAnyPermission, hasPermission, requireAnyPermission } from "@/lib/rbac";
 import { ChevronLeft, Mail } from "lucide-react";
+import { META_ADS_REPORT_EMAIL_KEY, normalizeMetaAdsEmailBody } from "@/lib/meta-ads/email-template";
+import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +40,7 @@ function mergeTemplates(
       key: builtin.key,
       name: forceFinanceReceivableDefaults ? builtin.name : row?.name ?? builtin.name,
       subject: forceFinanceReceivableDefaults ? builtin.subject : row?.subject ?? builtin.subject,
-      bodyHtml: forceFinanceReceivableDefaults ? builtin.bodyHtml : row?.bodyHtml ?? builtin.bodyHtml,
+      bodyHtml: builtin.key === META_ADS_REPORT_EMAIL_KEY ? normalizeMetaAdsEmailBody(row?.bodyHtml ?? builtin.bodyHtml) : forceFinanceReceivableDefaults ? builtin.bodyHtml : row?.bodyHtml ?? builtin.bodyHtml,
       recipients: row?.recipients ?? builtin.recipients,
       ccRecipients: row?.ccRecipients ?? builtin.ccRecipients,
       placeholders: builtin.placeholders,
@@ -52,6 +54,7 @@ function mergeTemplates(
   for (const row of byKey.values()) {
     // Match the API list: saved legacy templates must not reappear on initial load.
     if (row.key === "inventory_ageing_summary_daily") continue;
+    if (row.key === META_ADS_REPORT_EMAIL_KEY && isVaultOsDeployment()) continue;
     out.push({
       id: row.id,
       key: row.key,
