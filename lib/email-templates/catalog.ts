@@ -9,6 +9,7 @@ import {
 } from "@/lib/citypak-overdue/mail-templates";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { MERCHANT_REVIEW_REPORT_TEMPLATE } from "@/lib/merchant-review-report-email-template";
+import { META_ADS_REPORT_EMAIL_TEMPLATE, META_ADS_REPORT_EMAIL_KEY } from "@/lib/meta-ads/email-template";
 
 import {
   STOCK_AVAILABILITY_STATUS_WEEKLY_TEMPLATE,
@@ -217,6 +218,7 @@ export function stockPriceMissingBuiltinTemplate(): EmailTemplateDefinition {
 }
 
 export const BUILTIN_EMAIL_TEMPLATES: EmailTemplateDefinition[] = [
+  ...(!isVaultOsDeployment() ? [META_ADS_REPORT_EMAIL_TEMPLATE] : []),
   ...(!isVaultOsDeployment() ? [PRICE_UPDATE_ANNOUNCEMENT_TEMPLATE] : []),
   MERCHANT_REVIEW_REPORT_TEMPLATE,
   {
@@ -343,6 +345,7 @@ export const BUILTIN_EMAIL_TEMPLATES: EmailTemplateDefinition[] = [
 ];
 
 export function builtinTemplateByKey(key: string): EmailTemplateDefinition | undefined {
+  if (key === META_ADS_REPORT_EMAIL_KEY && isVaultOsDeployment()) return undefined;
   if (key === PRICE_UPDATE_ANNOUNCEMENT_KEY && isVaultOsDeployment()) return undefined;
   if (key === STOCK_PRICE_MISSING_DAILY_KEY) return stockPriceMissingBuiltinTemplate();
   return BUILTIN_EMAIL_TEMPLATES.find((t) => t.key === key);

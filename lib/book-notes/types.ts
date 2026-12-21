@@ -34,6 +34,12 @@ export type BookNoteRowDto = {
   special_note: string | null;
   /** Present when outlet used SPLIT — sent to ERP as split_lines. */
   split_lines: BookNoteSplitLine[] | null;
+  /** Charged amounts entered beside the Cash, Card and Bank columns. */
+  charged_amounts?: {
+    cash?: number | null;
+    card?: number | null;
+    bankTransfer?: number | null;
+  } | null;
   orderId?: string | null;
 };
 

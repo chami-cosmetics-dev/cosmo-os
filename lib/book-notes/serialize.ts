@@ -6,6 +6,7 @@ import {
   aggregateSplitLines,
   normalizeMintpayReference,
   parseStoredSplitLines,
+  parseStoredColumnChargedAmounts,
 } from "@/lib/book-notes/split-lines";
 import type {
   BookNoteDayDto,
@@ -100,6 +101,9 @@ export function serializeBookNoteRow(row: {
     is_multi_method: nonzero > 1,
     special_note: note.length > 0 ? note : null,
     split_lines,
+    charged_amounts: split_lines
+      ? null
+      : parseStoredColumnChargedAmounts(row.splitLines),
     orderId: row.orderId ?? null,
   };
 }

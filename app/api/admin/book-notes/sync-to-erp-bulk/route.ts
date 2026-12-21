@@ -127,6 +127,7 @@ export async function POST(request: NextRequest) {
 
   let succeeded = 0;
   let failed = 0;
+  let skipped = 0;
   const failures: Array<{
     id: string;
     shopName: string;
@@ -147,6 +148,8 @@ export async function POST(request: NextRequest) {
     });
     if (result.ok) {
       succeeded += 1;
+    } else if (result.code === "ALREADY_PUNCHED") {
+      skipped += 1;
     } else {
       failed += 1;
       if (failures.length < 15) {
@@ -171,6 +174,7 @@ export async function POST(request: NextRequest) {
     limit: BULK_DAY_LIMIT,
     succeeded,
     failed,
+    skipped,
     failures,
   });
 }

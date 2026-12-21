@@ -15,7 +15,7 @@ import {
   sampleQueueWhere,
 } from "@/lib/fulfillment-queue-filters";
 import { getLegacyAccSinvFulfillmentWhere } from "@/lib/legacy-acc-sinv";
-import { getHeadMerchantUserId } from "@/lib/merchant-intern";
+import { getHeadMerchantUserIds } from "@/lib/merchant-intern";
 import {
   CITYPAK_WAYBILL_SOURCE,
   readCitypakWaybillStatus,
@@ -295,14 +295,14 @@ function merchantOrderOwnershipOr(
 
 type ReminderMerchant = { id: string; codes: string[] };
 
-/** The viewer, plus the head merchant when the viewer is an intern. Each keeps their own MER codes. */
+/** The viewer, plus their head merchants when the viewer is an intern. Each keeps their own MER codes. */
 async function loadReminderMerchants(
   companyId: string,
   userId: string,
 ): Promise<ReminderMerchant[]> {
-  const headId = await getHeadMerchantUserId(userId, companyId);
+  const headIds = await getHeadMerchantUserIds(userId, companyId);
   const merchants: ReminderMerchant[] = [];
-  for (const id of headId ? [userId, headId] : [userId]) {
+  for (const id of [userId, ...headIds]) {
     const user = await prisma.user.findFirst({
       where: { id, companyId },
       select: { couponCodes: true, wholesaleCouponCodes: true },
@@ -538,7 +538,7 @@ async function fetchSampleReminders(
 ): Promise<CappedReminders> {
   const tomorrow = startOfTomorrowUtc();
   const scopedUserId = shouldScopeSampleRemindersToMerchant(context) ? context.userId : undefined;
-  const headId = scopedUserId ? await getHeadMerchantUserId(scopedUserId, companyId) : null;
+  const headIds = scopedUserId ? await getHeadMerchantUserIds(scopedUserId, companyId) : [];
   const orders = await prisma.order.findMany({
     where: {
       companyId,
@@ -548,7 +548,7 @@ async function fetchSampleReminders(
       sourceName: { in: ["web", "manual"] },
       fulfillmentStage: { in: ["order_received", "sample_free_issue"] },
       ...(scopedUserId
-        ? { assignedMerchantId: { in: headId ? [scopedUserId, headId] : [scopedUserId] } }
+        ? { assignedMerchantId: { in: [scopedUserId, ...headIds] } }
         : {}),
       AND: [
         getLegacyAccSinvFulfillmentWhere(),

@@ -32,6 +32,8 @@ import { loadReviewReportEmailPreview } from "@/lib/merchant-review-report-email
 import { PRICE_UPDATE_ANNOUNCEMENT_KEY } from "@/lib/email-templates/catalog";
 import { priceUpdateEmailSample, renderPriceUpdateEmail } from "@/lib/price-updates/mail";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
+import { META_ADS_REPORT_EMAIL_KEY, normalizeMetaAdsEmailBody } from "@/lib/meta-ads/email-template";
+import { buildMetaAdsEmail } from "@/lib/meta-ads/email";
 
 export const dynamic = "force-dynamic";
 /** Stock Health / receivable tests may rebuild ERP data before sending. */
@@ -118,7 +120,7 @@ export async function POST(request: NextRequest) {
   }
 
   const toEmails = parseEmailAddressList(parsed.data.recipients);
-  if (parsed.data.key === PRICE_UPDATE_ANNOUNCEMENT_KEY && isVaultOsDeployment()) {
+  if ([PRICE_UPDATE_ANNOUNCEMENT_KEY, META_ADS_REPORT_EMAIL_KEY].includes(parsed.data.key) && isVaultOsDeployment()) {
     return NextResponse.json({ error: "Template not available" }, { status: 404 });
   }
   const ccEmails = parseEmailAddressList(parsed.data.ccRecipients);
@@ -132,6 +134,14 @@ export async function POST(request: NextRequest) {
   if (parsed.data.key === PRICE_UPDATE_ANNOUNCEMENT_KEY) {
     const company = await prisma.company.findUnique({ where: { id: user.companyId }, select: { name: true } });
     priceUpdateMail = renderPriceUpdateEmail(parsed.data, priceUpdateEmailSample(company?.name ?? ""));
+  } else if (parsed.data.key === META_ADS_REPORT_EMAIL_KEY) {
+    try {
+      const actual = await buildMetaAdsEmail(user.companyId);
+      placeholders = actual.placeholders;
+      attachments = actual.attachments;
+    } catch {
+      return NextResponse.json({ error: "Could not generate the Meta Ads Excel attachment. Check META_ACCESS_TOKEN, META_AD_ACCOUNT_ID and Meta API availability before trying again." }, { status: 502 });
+    }
   } else if (parsed.data.key === MERCHANT_REVIEW_REPORT_KEY) {
     try {
       const actual = await loadReviewReportEmailPreview(user.companyId);
@@ -231,7 +241,7 @@ export async function POST(request: NextRequest) {
   const subject = `[TEST] ${priceUpdateMail?.subject ?? renderEmailTemplatePlaceholders(templateSubject, placeholders)}`;
   const templateBody = parsed.data.key === GRN_PENDING_DAILY_KEY
     ? normalizeGrnPendingTemplateBody(parsed.data.bodyHtml)
-    : parsed.data.bodyHtml;
+    : parsed.data.key === META_ADS_REPORT_EMAIL_KEY ? normalizeMetaAdsEmailBody(parsed.data.bodyHtml) : parsed.data.bodyHtml;
   const html = `<p style="color:#666;font-size:12px;">Test email for template <strong>${escapeEmailHtml(parsed.data.name)}</strong> (${escapeEmailHtml(parsed.data.key)}).</p>${priceUpdateMail?.html ?? renderEmailTemplatePlaceholders(templateBody, placeholders)}`;
   const plain = priceUpdateMail?.plain || htmlToPlain(html) || subject;
 

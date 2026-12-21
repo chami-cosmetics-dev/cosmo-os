@@ -29,6 +29,12 @@ export type BookNoteErpVerifyRowInput = {
   bank_transfer: number;
   /** When set, ERP receives split_lines instead of legacy columns. */
   split_lines?: BookNoteSplitLine[] | null;
+  column_charged_amounts?: {
+    cash?: number | null;
+    card?: number | null;
+    bankTransfer?: number | null;
+  } | null;
+  send_charged_amount?: boolean;
 };
 
 export type BookNoteErpVerifySummary = {

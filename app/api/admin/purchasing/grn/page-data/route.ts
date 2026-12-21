@@ -1,4 +1,5 @@
 import { grnInvoiceReceiptKey, loadGrnLinkedInvoiceKeys } from "@/lib/grn-linked-invoices";
+import { gzipJson } from "@/lib/gzip-json";
 import { NextRequest, NextResponse } from "next/server";
 
 import { resolveViewerFinanceLocationIds } from "@/lib/approval-workflow";
@@ -1079,7 +1080,7 @@ export async function GET(request: NextRequest) {
     return { recommendation, conflict, conflictMatches: conflict ? cleanCandidates : [] };
   };
 
-  return NextResponse.json({
+  return gzipJson({
     purchaseReceipts: [...purchaseReceipts.map((row) => {
       const linkedStockReturnNames = [...new Set([
         row.supplierStockReturnName,

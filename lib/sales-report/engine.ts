@@ -1,6 +1,7 @@
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-nocheck
 /* Sale report engine – pure logic, shared by the web tool and the test harness. */
+import { writeSalesReportSheets } from './workbook-layout';
 const SaleEngine = (() => {
   'use strict';
   const EPOCH = Date.UTC(1899, 11, 30);
@@ -1029,10 +1030,6 @@ const SaleEngine = (() => {
     const wb = new ExcelJS.Workbook();
     wb.creator = 'Cosmo OS';
     wb.created = new Date();
-    // These fills match the original manual Sales Report workbook exactly.
-    const NAVY = 'FF8EA9DB', TARGET = 'FFFFF2CC', VAT_SALE = 'FFCCCCFF', VAT_PERCENT = 'FFF0E1FF', TOTAL = 'FFFCE4D6', ONLINE = 'FFE2EFDA', SPECIAL = 'FFFFC58B', BORDER = 'FF000000', WHITE = 'FFFFFFFF';
-    const money = '#,##0;[Red](#,##0);-';
-    const percent = '0.0%;[Red](0.0%);-';
     const d = res.days;
     const title = `COSMETICS.LK ${d.monthName} MONTH TARGET`;
     const daysElapsed = Math.max(1, Number(d.dayNo) || 1);
@@ -1048,12 +1045,11 @@ const SaleEngine = (() => {
     const shopMetric = (map, shop, key) => keyNames(key).reduce((sum, name) => sum + (map?.get(low(shop) + '|' + name) || 0), 0);
     const configuredRows = (S.rows || []).map((row, index) => ({ ...row, index, outlet: norm(row.outlet), name: norm(row.name), key: norm(row.key || row.name) }));
     const onlineOwner = (row) => {
-      const candidates = configuredRows.filter((candidate) => keyNames(candidate.key).some((name) => keyNames(row.key).includes(name)));
+      const candidates = allRows.filter((candidate) => keyNames(candidate.key).some((name) => keyNames(row.key).includes(name)));
       return candidates.find((candidate) => Number(candidate.onlineTarget) > 0) || candidates.find((candidate) => low(candidate.outlet) === 'online') || candidates[0] || row;
     };
     const remainingWorkingDays = (outlet) => {
-      const month = serialToISO(d.report).slice(0, 7);
-      const entry = (S.workingDays || []).find((item) => low(item[0]) === low(outlet) && norm(item[1]) === month);
+      const entry = (S.workingDays || []).find((item) => low(item[0]) === low(outlet));
       return entry ? Math.max(0, Number(entry[1]) - Number(entry[2])) : Math.max(0, Number(d.remDays) || 0);
     };
     const metricRow = (row, fallbackShop = '') => {
@@ -1066,14 +1062,14 @@ const SaleEngine = (() => {
         return [sum[0] + values[0], sum[1] + values[1]];
       }, [0, 0]);
       const onlineMerchant = low(row.outlet) === 'online';
-      const pepiliyanaSales = keyNames(row.key).reduce((sum, name) => sum + (res.byShopKey?.get(low(pepiliyanaShop) + '|' + name)?.[1] || 0), 0);
+      const hasPepiliyanaRow = allRows.some((candidate) => low(candidate.outlet) !== 'online' && low(shopForOutlet(candidate.outlet)) === low(pepiliyanaShop) && keyNames(candidate.key).some((name) => keyNames(row.key).includes(name)));
+      const pepiliyanaSales = hasPepiliyanaRow ? 0 : keyNames(row.key).reduce((sum, name) => sum + (res.byShopKey?.get(low(pepiliyanaShop) + '|' + name)?.[1] || 0), 0);
       const showroom = onlineMerchant ? pepiliyanaSales : shopSales[1];
-      const showroomVat = onlineMerchant ? shopMetric(res.vat?.byShopKey, pepiliyanaShop, row.key) : shopMetric(res.vat?.byShopKey, shop, row.key);
-      const showroomPalmers = onlineMerchant ? shopMetric(res.vat?.palmByShopKey, pepiliyanaShop, row.key) : shopMetric(res.vat?.palmByShopKey, shop, row.key);
+      const showroomVat = onlineMerchant ? (hasPepiliyanaRow ? 0 : shopMetric(res.vat?.byShopKey, pepiliyanaShop, row.key)) : shopMetric(res.vat?.byShopKey, shop, row.key);
+      const showroomPalmers = onlineMerchant ? (hasPepiliyanaRow ? 0 : shopMetric(res.vat?.palmByShopKey, pepiliyanaShop, row.key)) : shopMetric(res.vat?.palmByShopKey, shop, row.key);
       const physicalVat = (res.pivot || []).filter((pivot) => low(pivot.shop) !== 'online').reduce((sum, pivot) => sum + shopMetric(res.vat?.byShopKey, pivot.shop, row.key), 0);
       const physicalPalmers = (res.pivot || []).filter((pivot) => low(pivot.shop) !== 'online').reduce((sum, pivot) => sum + shopMetric(res.vat?.palmByShopKey, pivot.shop, row.key), 0);
-      const configuredMatch = configuredRows.find((candidate) => keyNames(candidate.key).some((name) => keyNames(row.key).includes(name)));
-      const ownsOnline = (configuredMatch ? onlineOwner(configuredMatch) : row).index === row.index;
+      const ownsOnline = onlineOwner(row).index === row.index;
       const online = ownsOnline ? globalSales[0] : 0;
       const vat = showroomVat + (ownsOnline ? Math.max(0, globalVat - physicalVat) : 0);
       const palmers = showroomPalmers + (ownsOnline ? Math.max(0, globalPalmers - physicalPalmers) : 0);
@@ -1106,118 +1102,24 @@ const SaleEngine = (() => {
       if (!group) groups.push(group = { outlet, shop: shopForOutlet(outlet), rows: [] });
       group.rows.push(metricRow(row, group.shop));
     }
-    const total = (rows) => rows.reduce((sum, row) => ({ perDayTarget: sum.perDayTarget + (row.perDayTarget || 0), showroom: sum.showroom + row.showroom, online: sum.online + row.online, vat: sum.vat + row.vat, palmers: sum.palmers + row.palmers, showroomTarget: sum.showroomTarget + (row.showroomTarget || 0), onlineTarget: sum.onlineTarget + (row.onlineTarget || 0), vatTarget: sum.vatTarget + (row.vatTarget || 0), palmersTarget: sum.palmersTarget + (row.palmersTarget || 0) }), { perDayTarget: 0, showroom: 0, online: 0, vat: 0, palmers: 0, showroomTarget: 0, onlineTarget: 0, vatTarget: 0, palmersTarget: 0 });
-    const metrics = (row) => {
-      const showroomTarget = row.showroomTarget || 0, onlineTarget = row.onlineTarget || 0, totalTarget = showroomTarget + onlineTarget;
-      const showroom = row.showroom || 0, online = row.online || 0, sale = showroom + online;
-      const forecast = sale / daysElapsed * daysInMonth;
-      return [showroomTarget || null, onlineTarget || null, totalTarget || null, showroom, online, sale, row.vat || null, row.palmers || null, showroomTarget ? showroom / showroomTarget : null, onlineTarget ? online / onlineTarget : null, totalTarget ? sale / totalTarget : null, row.vatTarget ? row.vat / row.vatTarget : totalTarget ? row.vat / totalTarget * 10 : null, row.palmersTarget ? row.palmers / row.palmersTarget : totalTarget ? row.palmers / totalTarget * 20 : null, totalTarget ? totalTarget - sale : null, totalTarget ? totalTarget / daysInMonth : null, totalTarget ? forecast : null, totalTarget ? forecast / totalTarget : null];
-    };
-    const sheetHeaders = ['No', 'Outlet / Merchant Name', 'Merchant Name', 'Showroom Target', 'Online Target', 'Total Target', 'Showroom Sale', 'Online Sale', 'Total Sale', 'VAT Sale', 'Palmers Sale', 'Showroom Sale %', 'Online Sale %', 'Total Sale %', 'VAT Sale %', 'Palmers Sale %', 'Balance', 'Per Day Target', 'Forecast Month End Achievement', 'Forecast Achievement %'];
-    const widths = [7, 22, 27, 15, 15, 15, 15, 15, 15, 14, 15, 13, 13, 13, 13, 14, 15, 16, 19, 16];
-    const writeSheet = (name, detailed) => {
-      const ws = wb.addWorksheet(name, { views: [{ state: 'frozen', ySplit: 4 }] });
-      widths.forEach((width, index) => { ws.getColumn(index + 1).width = width; });
-      // Keep the forecast inputs in hidden cells so the report remains clean while
-      // the displayed Balance and forecast columns remain live Excel formulas.
-      ws.getCell('V1').value = daysElapsed;
-      ws.getCell('W1').value = Math.max(1, Number(d.remDays) || 1);
-      ws.getCell('X1').value = daysInMonth;
-      for (let col = 22; col <= 24; col++) ws.getColumn(col).hidden = true;
-      ws.mergeCells('A1:T1');
-      const titleCell = ws.getCell('A1'); titleCell.value = title; titleCell.font = { bold: true, size: 14 }; titleCell.alignment = { horizontal: 'center' };
-      ws.mergeCells('D3:F3'); ws.mergeCells('G3:K3'); ws.mergeCells('L3:P3');
-      ws.getCell('D3').value = 'Target'; ws.getCell('G3').value = 'Achievement'; ws.getCell('L3').value = 'Achievement %';
-      for (const range of ['A3:A4', 'B3:B4', 'C3:C4', 'Q3:Q4', 'R3:R4', 'S3:S4', 'T3:T4']) ws.mergeCells(range);
-      const row3 = ws.getRow(3), row4 = ws.getRow(4);
-      for (let col = 1; col <= 20; col++) for (const row of [row3, row4]) { const cell = row.getCell(col); cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: NAVY } }; cell.font = { bold: true, color: { argb: 'FF000000' } }; cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }; cell.border = { top: { style: 'thin', color: { argb: BORDER } }, bottom: { style: 'thin', color: { argb: BORDER } }, left: { style: 'thin', color: { argb: BORDER } }, right: { style: 'thin', color: { argb: BORDER } } }; }
-      row3.height = 22; row4.height = 30;
-      ['No', 'Outlet / Merchant Name', 'Merchant Name', 'Balance', 'Per Day Target', 'Forecast Month End Achievement', 'Forecast Achievement %'].forEach((label, index) => row3.getCell([1, 2, 3, 17, 18, 19, 20][index]).value = label);
-      sheetHeaders.slice(3, 16).forEach((label, index) => row4.getCell(index + 4).value = label);
-      let groupNo = 0;
-      const applyForecastFormulas = (row, source) => {
-        const number = row.number;
-        const target = Number(row.getCell(6).value) || 0;
-        const sales = Number(row.getCell(9).value) || 0;
-        const balance = target ? target - sales : null;
-        const perDay = source.workingDaysLeft === 0 ? null : source.perDayTarget;
-        const forecast = target ? sales / daysElapsed * daysInMonth : null;
-        row.getCell(17).value = { formula: `IFERROR(F${number}-I${number},\"\")`, result: balance };
-        row.getCell(18).value = source.workingDaysLeft == null ? perDay : { formula: `IFERROR(Q${number}/${source.workingDaysLeft},\"\")`, result: perDay };
-        row.getCell(19).value = { formula: `IFERROR(I${number}/$V$1*$X$1,\"\")`, result: forecast };
-        row.getCell(20).value = { formula: `IFERROR(S${number}/F${number},\"\")`, result: target ? forecast / target : null };
+    // The outlet table includes every physical sale, including showroom purchases
+    // credited to online merchants. Merchant summaries remain disjoint so these
+    // cross-channel purchases are not counted twice in the grand total.
+    const outlets = groups.filter((group) => low(group.outlet) !== 'online').map((group) => {
+      const pivot = (res.pivot || []).find((item) => low(item.shop) === low(group.shop));
+      const sumShop = (map) => [...(map || new Map())].reduce((sum, [key, value]) => key.startsWith(low(group.shop) + '|') ? sum + value : sum, 0);
+      return {
+        outlet: group.outlet,
+        showroomTarget: group.rows.reduce((sum, row) => sum + (row.showroomTarget || 0), 0),
+        showroom: pivot?.showroom || 0,
+        vat: sumShop(res.vat?.byShopKey),
+        palmers: sumShop(res.vat?.palmByShopKey),
+        vatTarget: group.rows.reduce((sum, row) => sum + (row.vatTarget || 0), 0),
+        palmersTarget: group.rows.reduce((sum, row) => sum + (row.palmersTarget || 0), 0),
+        workingDaysLeft: remainingWorkingDays(group.outlet),
       };
-      const displayedGroups = detailed ? groups : groups.map((group) => low(group.outlet) === 'online' ? group : { ...group, rows: [{ ...total(group.rows), name: 'Total', key: '', outlet: group.outlet, generated: false }] });
-      for (const group of displayedGroups) {
-        const rows = group.rows.filter((row) => row.name || row.showroom || row.online);
-        if (!rows.length) continue;
-        groupNo += 1;
-        const start = ws.rowCount + 1;
-        for (const source of rows) {
-          const row = ws.addRow([null, null, source.name, ...metrics(source)]);
-          applyForecastFormulas(row, source);
-          row.height = 22;
-          for (let col = 1; col <= 20; col++) {
-            const cell = row.getCell(col); cell.border = { top: { style: 'thin', color: { argb: BORDER } }, bottom: { style: 'thin', color: { argb: BORDER } }, left: { style: 'thin', color: { argb: BORDER } }, right: { style: 'thin', color: { argb: BORDER } } }; cell.alignment = { vertical: 'middle', horizontal: col >= 4 ? 'right' : 'left' };
-            if (col >= 4 && col <= 11 || col >= 17 && col <= 19) cell.numFmt = money;
-            if (col >= 12 && col <= 16 || col === 20) cell.numFmt = percent;
-            const fill = low(group.outlet) === 'online' ? ONLINE : TARGET;
-            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: fill } };
-            if (col === 10 || col === 11 || col === 15 || col === 16) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: VAT_SALE } };
-            if (low(group.outlet) !== 'online' && col >= 17) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TOTAL } };
-          }
-          if (/palmers/i.test(source.name)) row.eachCell({ includeEmpty: true }, (cell, col) => {
-            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: col <= 2 ? ONLINE : SPECIAL } };
-          });
-          if (/staff sales/i.test(source.name)) row.eachCell({ includeEmpty: true }, (cell, col) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: col <= 2 ? ONLINE : WHITE } }; if (col === 10 || col === 11 || col === 15 || col === 16) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: VAT_SALE } }; });
-        }
-        const groupTotals = total(rows);
-        if (detailed && rows.length > 1) {
-          const row = ws.addRow([null, null, 'Total', ...metrics(groupTotals)]);
-          applyForecastFormulas(row, groupTotals);
-          row.font = { bold: true };
-          row.eachCell({ includeEmpty: true }, (cell, col) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: TOTAL } }; cell.border = { top: { style: 'thin', color: { argb: BORDER } }, bottom: { style: 'thin', color: { argb: BORDER } }, left: { style: 'thin', color: { argb: BORDER } }, right: { style: 'thin', color: { argb: BORDER } } }; if (col >= 4 && col <= 11 || col >= 17 && col <= 19) cell.numFmt = money; if (col >= 12 && col <= 16 || col === 20) cell.numFmt = percent; });
-        }
-        const end = ws.rowCount;
-        ws.getCell(start, 1).value = groupNo;
-        ws.getCell(start, 2).value = group.outlet;
-        if (end > start) { ws.mergeCells(start, 1, end, 1); ws.mergeCells(start, 2, end, 2); }
-      }
-      const onlineRows = displayedGroups
-        .filter((group) => low(group.outlet) === 'online')
-        .flatMap((group) => group.rows);
-      const showroomRows = displayedGroups
-        .filter((group) => low(group.outlet) !== 'online')
-        .flatMap((group) => group.rows);
-      const summaryRows: Array<[string, ReturnType<typeof total>]> = [
-        ['Showroom Total', total(showroomRows)],
-        ['Merchant Total', total(onlineRows.filter((row) => !/dm\s*general|palmers|staff\s*sales/i.test(row.name || '')))],
-        ['DM General Total', total(onlineRows.filter((row) => /dm\s*general/i.test(row.name || '')))],
-        ['Maheshi - Palmers', total(onlineRows.filter((row) => /palmers/i.test(row.name || '')))],
-      ];
-      ws.addRow([]).height = 10;
-      for (const [label, values] of summaryRows) {
-        const summary = ws.addRow([null, label, '', ...metrics(values)]);
-        applyForecastFormulas(summary, values);
-        summary.font = { bold: true };
-        summary.eachCell((cell, col) => {
-          cell.border = {
-            top: { style: 'thin', color: { argb: BORDER } },
-            bottom: { style: 'thin', color: { argb: BORDER } },
-          };
-          if ((col >= 4 && col <= 11) || (col >= 17 && col <= 19)) cell.numFmt = money;
-          if ((col >= 12 && col <= 16) || col === 20) cell.numFmt = percent;
-        });
-      }
-      const all = total(displayedGroups.flatMap((group) => group.rows));
-      const grand = ws.addRow([null, 'Grand Total', '', ...metrics(all)]);
-      applyForecastFormulas(grand, all);
-      grand.font = { bold: true }; grand.eachCell((cell, col) => { cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: ONLINE } }; cell.border = { top: { style: 'medium', color: { argb: BORDER } }, bottom: { style: 'medium', color: { argb: BORDER } }, left: { style: 'thin', color: { argb: BORDER } }, right: { style: 'thin', color: { argb: BORDER } } }; if (col >= 4 && col <= 11 || col >= 17 && col <= 19) cell.numFmt = money; if (col >= 12 && col <= 16 || col === 20) cell.numFmt = percent; });
-      ws.autoFilter = { from: { row: 4, column: 1 }, to: { row: 4, column: 20 } };
-      return ws;
-    };
-    writeSheet('Merchant Wise', true);
-    writeSheet('Outlet Wise', false);
+    });
+    writeSalesReportSheets(wb, { title, daysElapsed, daysInMonth, groups, outlets });
     return fixOoxml(await wb.xlsx.writeBuffer());
   }
 
