@@ -306,7 +306,7 @@ describe("mid-month follow-up", () => {
     // The review template's To / CC, not the follow-up template's own.
     expect(input.toEmails).toEqual(["a@x.lk", "b@x.lk"]);
     expect(input.ccEmails).toEqual(["c@x.lk"]);
-    expect(input.subject).toBe("Follow-up: Newly Added Priority Review - December 2026");
+    expect(input.subject).toBe("Re: Newly Added Priority Review - December 2026");
     expect(input.html).toContain("<strong>1</strong> item is still Newly Added after 3 months or more");
     expect(input.plain).toContain("has no priority decision yet");
     expect(input.attachments.map((a) => a.fileName)).toEqual(["newly-added-priority-review-2026-12-follow-up.xlsx"]);
@@ -352,13 +352,16 @@ describe("mid-month follow-up", () => {
     erp.priorities.set("NEW_1", null);
     expect((await run("2026-12-15", "follow_up"))[0].status).toBe("sent");
     const mail = lastMail();
-    expect(mail.html).toContain("<strong>2 items have changed</strong> since the first mail (1 December 2026):");
-    expect(mail.plain).toContain("- OLD_1 Old item: Top\n- NEW_1 New item: No priority");
+    // NEW_1 was created in October: the December mail only listed it for information (Sheet 2),
+    // so its change is not follow-up material. OLD_1 (May) was in the decision list.
+    expect(mail.html).toContain("<strong>1 item has changed</strong> since the first mail (1 December 2026):");
+    expect(mail.plain).toContain("- OLD_1 Old item: Top");
+    expect(mail.plain).not.toContain("NEW_1");
     expect(mail.plain).not.toContain("No changes were made");
     const ws = (await sheetsOf(mail)).getWorksheet("Changes Since First Mail")!;
     const rows = ws.getSheetValues().filter(Array.isArray).map((r) => (r as unknown[]).slice(1));
     expect(rows).toContainEqual(["OLD_1", "Old item", "Newly Added", "Top"]);
-    expect(rows).toContainEqual(["NEW_1", "New item", "Newly Added", "No priority"]);
+    expect(rows.some((r) => r[0] === "NEW_1")).toBe(false);
   });
 
   it("says no changes were made when nothing moved", async () => {

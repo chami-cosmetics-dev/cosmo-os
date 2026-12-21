@@ -36,7 +36,7 @@ import {
   type NewlyAddedMailKind,
   type NewlyAddedReview,
 } from "@/lib/newly-added-review/calc";
-import type { NewlyAddedChanges } from "@/lib/newly-added-review/changes";
+import { keepFirstMailDecisionItems, type NewlyAddedChanges } from "@/lib/newly-added-review/changes";
 import { loadChangesSinceFirstMail, saveFirstMailItems } from "@/lib/newly-added-review/changes.server";
 import { buildNewlyAddedReviewMail, newlyAddedReviewPlaceholders } from "@/lib/newly-added-review/mail-html";
 import { NEWLY_ADDED_MAIL_TEMPLATES } from "@/lib/newly-added-review/mail-templates";
@@ -46,7 +46,7 @@ import { resolveProductPriority } from "@/lib/osf/assist-window";
 import { prisma } from "@/lib/prisma";
 import { fetchErpProductPriorities, normalizeSkuKey, resolveErpSlots } from "@/lib/product-items/erp-priority-sync";
 import { getSalesBudgetSalesData } from "@/lib/sales-budget/sales-data";
-import { stockHealthStatusOf } from "@/lib/stock-health/calc";
+import { commonSkuOf, stockHealthStatusOf } from "@/lib/stock-health/calc";
 
 type MailAttachment = { fileName: string; contentType: string; contentBase64: string };
 
@@ -164,10 +164,55 @@ type MailData = {
   changes: NewlyAddedChanges | null;
 };
 
+/** Item Trends' created date (earliest stock-in, every warehouse / ERP) per variant SKU. */
+async function loadCreatedDates(companyId: string, skus: string[]): Promise<Map<string, string | null>> {
+  const instances = await getAllOsfErpInstances(companyId);
+  const perInstanceRows = await Promise.all(instances.map((instance) => fetchStockLedgerEntries(instance.cfg, skus, null)));
+  const ledgerBySku = new Map<string, StockLedgerEntry[]>();
+  for (const rows of perInstanceRows) {
+    for (const row of rows) {
+      const list = ledgerBySku.get(row.itemCode);
+      if (list) list.push(row);
+      else ledgerBySku.set(row.itemCode, [row]);
+    }
+  }
+  return new Map(
+    skus.map((sku) => {
+      const ledger = ledgerBySku.get(sku) ?? [];
+      return [sku, ledger.length ? computeStockTrendMetrics(ledger, { fromYmd: "", toYmd: "" }).createdDate : null];
+    }),
+  );
+}
+
+/**
+ * Created date per changed item. A changed item is a variant SKU, or a Common SKU when the first
+ * mail predates its saved items; a Common SKU takes its oldest variant's created date.
+ */
+async function loadChangedItemCreatedDates(
+  companyId: string,
+  changedSkus: string[],
+  catalog: CatalogPriority[],
+): Promise<Map<string, string | null>> {
+  const variantsOf = new Map<string, string[]>();
+  for (const sku of changedSkus) {
+    const variants = catalog
+      .filter(({ entry }) => entry.sku === sku || commonSkuOf({ sku: entry.sku, brand: entry.brand, siteStatus: null, itemName: null, priority: null }) === sku)
+      .map(({ entry }) => entry.sku);
+    variantsOf.set(sku, variants.length > 0 ? variants : [sku]);
+  }
+  const created = await loadCreatedDates(companyId, [...new Set([...variantsOf.values()].flat())]);
+  return new Map(
+    changedSkus.map((sku) => {
+      const dates = variantsOf.get(sku)!.map((v) => created.get(v)).filter((d): d is string => !!d);
+      return [sku, dates.length > 0 ? dates.sort()[0] : null];
+    }),
+  );
+}
+
 async function loadMailData(companyId: string, kind: NewlyAddedMailKind, mailMonth: string): Promise<MailData> {
   const isFollowUp = kind === "follow_up";
   const catalog = await loadCatalogPriorities(companyId, isFollowUp);
-  const [review, changes] = await Promise.all([
+  const [review, allChanges] = await Promise.all([
     loadNewlyAddedReview(companyId, mailMonth, catalog),
     isFollowUp
       ? loadChangesSinceFirstMail(
@@ -177,6 +222,16 @@ async function loadMailData(companyId: string, kind: NewlyAddedMailKind, mailMon
         )
       : null,
   ]);
+  // The follow-up is about the items the first mail asked a decision on (created M-4 or
+  // earlier), not every item that was Newly Added that day.
+  const changes =
+    allChanges && allChanges.items.length > 0
+      ? keepFirstMailDecisionItems(
+          allChanges,
+          await loadChangedItemCreatedDates(companyId, allChanges.items.map((item) => item.sku), catalog),
+          mailMonth,
+        )
+      : allChanges;
   return { review, changes };
 }
 

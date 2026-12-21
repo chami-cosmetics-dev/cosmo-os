@@ -32,6 +32,8 @@ export type RepeatOrderDetailRow = {
   customerName: string;
   phone: string;
   callAt: Date;
+  /** "Answered" or "Unanswered": which line of Table 3 the order is counted in. */
+  callType: "Answered" | "Unanswered";
   callMerchant: string;
   firstOrderYmd: string;
   firstOrderInvoiceNo: string;
@@ -63,7 +65,11 @@ export async function loadRepeatOrderDetails(
   companyId: string,
   range: CallConversionRange
 ): Promise<RepeatOrderDetailRow[]> {
-  const { calls } = await loadCallConversion(companyId, range);
+  const { calls: answeredCalls, unanswered } = await loadCallConversion(companyId, range);
+  const kindOf = new Map<string, "Answered" | "Unanswered">();
+  for (const c of answeredCalls) kindOf.set(c.callId, "Answered");
+  for (const c of unanswered) kindOf.set(c.callId, "Unanswered");
+  const calls = [...answeredCalls, ...unanswered];
 
   const withRepeats = calls.filter((c) => firstOrderOf(c) && recurringOrdersOf(c).length > 0);
   if (withRepeats.length === 0) return [];
@@ -120,6 +126,7 @@ export async function loadRepeatOrderDetails(
         customerName: contact?.name ?? "",
         phone: contact?.phoneNumber ?? "",
         callAt: call.callAt,
+        callType: kindOf.get(call.callId) ?? "Answered",
         callMerchant: call.merchantLabel,
         firstOrderYmd: first.ymd,
         firstOrderInvoiceNo: firstOrder ? invoiceNoOf(firstOrder) : "",

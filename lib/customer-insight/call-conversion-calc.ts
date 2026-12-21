@@ -9,7 +9,8 @@
  * - Orders: completed Cosmo orders matched by phone, up to today. Each order
  *   goes to the customer's latest answered call BEFORE it, by date and time
  *   (call day = day 0), so it counts once. Per call, the earliest credited order is
- *   the first order; the rest are recurring orders.
+ *   the first order; the rest are recurring orders. Orders the same customer placed
+ *   on one day count as one.
  */
 
 import type { CallConversionPlacement } from "@/lib/customer-insight/call-conversion-channel";
@@ -33,6 +34,22 @@ export function isAnsweredCallCategory(category: string | null | undefined): boo
   return !(CALL_CONVERSION_NOT_ANSWERED as readonly string[]).includes(key);
 }
 
+/**
+ * Bulk sheet imports (e.g. "BlackList sheet import", remark "Bulk set from ...")
+ * write one Call History row per customer with no user attached. They are data
+ * clean-up, not calls, so they are left out of every Call Conversion count.
+ */
+export function isBulkImportCallRow(row: {
+  merchantId: string | null;
+  merchantName: string | null;
+  remark?: string | null;
+}): boolean {
+  if (row.merchantId) return false;
+  const name = (row.merchantName ?? "").trim().toLowerCase();
+  const remark = (row.remark ?? "").trim().toLowerCase();
+  return /\bimport$/.test(name) || remark.startsWith("bulk set");
+}
+
 export const CALL_CONVERSION_BUCKETS = [
   { key: "d0_30", label: "0-30 days", min: 0, max: 30 },
   { key: "d31_60", label: "31-60 days", min: 31, max: 60 },
@@ -46,7 +63,14 @@ export type CallConversionBucketKey = (typeof CALL_CONVERSION_BUCKETS)[number]["
 export type CallConversionBucketCounts = Record<CallConversionBucketKey, number>;
 
 export function emptyBucketCounts(): CallConversionBucketCounts {
-  return { d0_30: 0, d31_60: 0, d61_90: 0, d91_180: 0, d181_365: 0, over365: 0 };
+  return {
+    d0_30: 0,
+    d31_60: 0,
+    d61_90: 0,
+    d91_180: 0,
+    d181_365: 0,
+    over365: 0,
+  };
 }
 
 /** Bucket for a whole-day gap; null for a negative gap (order before the call). */
@@ -136,8 +160,25 @@ export function assignOrdersToCalls(
     }
     if (owner) out.get(owner.callId)!.push(order);
   }
-  for (const list of out.values()) list.sort(byOrderTime);
+  for (const [callId, list] of out) {
+    list.sort(byOrderTime);
+    out.set(callId, onePerDay(list));
+  }
   return out;
+}
+
+/**
+ * Orders the same customer (phone) placed on the same day count as ONE order:
+ * the earliest of that day stays. Applied per call, after crediting, so a later
+ * order is never lost to an earlier one that came before the call.
+ */
+function onePerDay(sorted: CallConversionOrder[]): CallConversionOrder[] {
+  const seen = new Set<string>();
+  return sorted.filter((o) => {
+    if (seen.has(o.ymd)) return false;
+    seen.add(o.ymd);
+    return true;
+  });
 }
 
 export function firstOrderOf(call: CallConversionCall): CallConversionOrder | null {
@@ -153,37 +194,53 @@ export function recurringOrdersOf(call: CallConversionCall): CallConversionOrder
 // Table 1 — First Purchase
 // ---------------------------------------------------------------------------
 
-export type FirstPurchaseRow = {
-  merchantKey: string;
-  merchantLabel: string;
+/** Calls analysed one way: calls = active orders + no purchase; active orders = sum of buckets. */
+export type FirstPurchaseCounts = {
   callsTaken: number;
   activeOrders: number;
   buckets: CallConversionBucketCounts;
   noPurchase: number;
-  /** Not-answered calls in the range (N/A, Not Responding, Busy, Wrong Number, Black List). */
-  unansweredCalls: number;
 };
 
-/** A not-answered call in the range, by the merchant who logged it. */
-export type CallConversionUnansweredCall = { merchantKey: string; merchantLabel: string };
+/** Share of all calls (answered + unanswered) in percent, one decimal; 0 when there are no calls. */
+export function callSharePercent(part: number, other: number): number {
+  const total = part + other;
+  return total > 0 ? Math.round((part / total) * 1000) / 10 : 0;
+}
+
+export type FirstPurchaseRow = FirstPurchaseCounts & {
+  merchantKey: string;
+  merchantLabel: string;
+  /**
+   * The same analysis for the not-answered calls in the range (N/A, Not
+   * Responding, Busy, Wrong Number, Black List); callsTaken = Unanswered calls.
+   */
+  unanswered: FirstPurchaseCounts;
+};
+
+/** A not-answered call: same shape as an answered one, credited with orders the same way. */
+export type CallConversionUnansweredCall = CallConversionCall;
 
 export type FirstPurchaseTable = {
   rows: FirstPurchaseRow[];
   totals: Omit<FirstPurchaseRow, "merchantKey" | "merchantLabel">;
 };
 
-function emptyFirstPurchaseCounts(): FirstPurchaseTable["totals"] {
+function emptyCounts(): FirstPurchaseCounts {
   return {
     callsTaken: 0,
     activeOrders: 0,
     buckets: emptyBucketCounts(),
     noPurchase: 0,
-    unansweredCalls: 0,
   };
 }
 
+function emptyFirstPurchaseCounts(): FirstPurchaseTable["totals"] {
+  return { ...emptyCounts(), unanswered: emptyCounts() };
+}
+
 function addFirstPurchase(
-  target: FirstPurchaseTable["totals"],
+  target: FirstPurchaseCounts,
   bucket: CallConversionBucketKey | null
 ): void {
   target.callsTaken += 1;
@@ -197,8 +254,11 @@ function addFirstPurchase(
 
 /**
  * One count per answered call. Per merchant: calls taken = Active Orders +
- * No purchase; Active Orders = sum of buckets. Unanswered calls sit beside
- * them, so calls taken + unanswered = every call in the range.
+ * No purchase; Active Orders = sum of buckets. Not-answered calls get the same
+ * analysis on their own line (`unanswered`), each one credited with the orders
+ * placed after it by the same rule. So calls taken + unanswered = every call in
+ * the range. An order can show on both lines when the customer had answered
+ * and unanswered calls before it.
  */
 export function buildFirstPurchaseTable(
   calls: CallConversionCall[],
@@ -224,15 +284,19 @@ export function buildFirstPurchaseTable(
   }
 
   for (const call of unanswered) {
-    rowFor(call.merchantKey, call.merchantLabel).unansweredCalls += 1;
-    totals.unansweredCalls += 1;
+    const first = firstOrderOf(call);
+    const bucket = first ? bucketForDays(daysBetweenYmd(call.callYmd, first.ymd)) : null;
+    addFirstPurchase(rowFor(call.merchantKey, call.merchantLabel).unanswered, bucket);
+    addFirstPurchase(totals.unanswered, bucket);
   }
 
   const rows = [...byMerchant.values()].sort(
     (a, b) =>
       b.callsTaken - a.callsTaken ||
-      b.unansweredCalls - a.unansweredCalls ||
-      a.merchantLabel.localeCompare(b.merchantLabel, undefined, { sensitivity: "base" })
+      b.unanswered.callsTaken - a.unanswered.callsTaken ||
+      a.merchantLabel.localeCompare(b.merchantLabel, undefined, {
+        sensitivity: "base",
+      })
   );
   return { rows, totals };
 }
@@ -241,10 +305,8 @@ export function buildFirstPurchaseTable(
 // Table 3 — Repeat Orders
 // ---------------------------------------------------------------------------
 
-export type RepeatOrdersRow = {
-  /** Allocated merchant of the called customer. */
-  merchantKey: string;
-  merchantLabel: string;
+/** Recurring orders of one kind of call (answered, or not answered). */
+export type RepeatOrdersCounts = {
   /** Distinct called customers (contacts) behind the recurring orders. */
   uniqueCustomers: number;
   /** = sum of buckets. */
@@ -252,71 +314,105 @@ export type RepeatOrdersRow = {
   buckets: CallConversionBucketCounts;
 };
 
+export type RepeatOrdersRow = RepeatOrdersCounts & {
+  /** Allocated merchant of the called customer. */
+  merchantKey: string;
+  merchantLabel: string;
+  /** The same analysis for the not-answered calls. */
+  unanswered: RepeatOrdersCounts;
+};
+
 export type RepeatOrdersTable = {
   rows: RepeatOrdersRow[];
   totals: Omit<RepeatOrdersRow, "merchantKey" | "merchantLabel">;
 };
+
+function emptyRepeatCounts(): RepeatOrdersCounts {
+  return {
+    uniqueCustomers: 0,
+    recurringOrders: 0,
+    buckets: emptyBucketCounts(),
+  };
+}
 
 /**
  * Recurring orders = the completed orders credited to a call after its first
  * order (the one counted in Table 1), whoever placed them. Days run from that
  * FIRST ORDER date (same day = 0). Rows by the customer's allocated merchant.
  * Unique customers = distinct contacts with at least one recurring order (a
- * customer called twice in the range counts once).
+ * customer called twice in the range counts once). Not-answered calls get the
+ * same analysis on their own line (`unanswered`).
  */
 export function buildRepeatOrdersTable(
   calls: CallConversionCall[],
-  fallback: { key: string; label: string }
+  fallback: { key: string; label: string },
+  unanswered: CallConversionCall[] = []
 ): RepeatOrdersTable {
   const byMerchant = new Map<string, RepeatOrdersRow>();
   const totals: RepeatOrdersTable["totals"] = {
-    uniqueCustomers: 0,
-    recurringOrders: 0,
-    buckets: emptyBucketCounts(),
+    ...emptyRepeatCounts(),
+    unanswered: emptyRepeatCounts(),
   };
-  const customersByMerchant = new Map<string, Set<string>>();
-  const allCustomers = new Set<string>();
+  const kinds = ["answered", "unanswered"] as const;
+  const customersByMerchant = {
+    answered: new Map<string, Set<string>>(),
+    unanswered: new Map<string, Set<string>>(),
+  };
+  const allCustomers = {
+    answered: new Set<string>(),
+    unanswered: new Set<string>(),
+  };
 
-  for (const call of calls) {
-    const key = call.allocatedKey ?? fallback.key;
-    let row = byMerchant.get(key);
-    if (!row) {
-      row = {
-        merchantKey: key,
-        merchantLabel: call.allocatedLabel ?? fallback.label,
-        uniqueCustomers: 0,
-        recurringOrders: 0,
-        buckets: emptyBucketCounts(),
-      };
-      byMerchant.set(key, row);
-      customersByMerchant.set(key, new Set());
-    }
-    const first = firstOrderOf(call);
-    if (!first) continue;
-    const recurring = recurringOrdersOf(call);
-    if (recurring.length > 0) {
-      customersByMerchant.get(key)!.add(call.contactId);
-      allCustomers.add(call.contactId);
-    }
-    for (const order of recurring) {
-      const bucket = bucketForDays(daysBetweenYmd(first.ymd, order.ymd));
-      if (!bucket) continue; // cannot happen: orders are sorted, so never before the first
-      for (const target of [row, totals]) {
-        target.recurringOrders += 1;
-        target.buckets[bucket] += 1;
+  const addCalls = (list: CallConversionCall[], kind: (typeof kinds)[number]) => {
+    for (const call of list) {
+      const key = call.allocatedKey ?? fallback.key;
+      let row = byMerchant.get(key);
+      if (!row) {
+        row = {
+          merchantKey: key,
+          merchantLabel: call.allocatedLabel ?? fallback.label,
+          ...emptyRepeatCounts(),
+          unanswered: emptyRepeatCounts(),
+        };
+        byMerchant.set(key, row);
+      }
+      const first = firstOrderOf(call);
+      if (!first) continue;
+      const recurring = recurringOrdersOf(call);
+      if (recurring.length > 0) {
+        const set = customersByMerchant[kind].get(key) ?? new Set<string>();
+        set.add(call.contactId);
+        customersByMerchant[kind].set(key, set);
+        allCustomers[kind].add(call.contactId);
+      }
+      const targets = kind === "answered" ? [row, totals] : [row.unanswered, totals.unanswered];
+      for (const order of recurring) {
+        const bucket = bucketForDays(daysBetweenYmd(first.ymd, order.ymd));
+        if (!bucket) continue; // cannot happen: orders are sorted, so never before the first
+        for (const target of targets) {
+          target.recurringOrders += 1;
+          target.buckets[bucket] += 1;
+        }
       }
     }
-  }
+  };
+  addCalls(calls, "answered");
+  addCalls(unanswered, "unanswered");
 
   for (const row of byMerchant.values()) {
-    row.uniqueCustomers = customersByMerchant.get(row.merchantKey)!.size;
+    row.uniqueCustomers = customersByMerchant.answered.get(row.merchantKey)?.size ?? 0;
+    row.unanswered.uniqueCustomers = customersByMerchant.unanswered.get(row.merchantKey)?.size ?? 0;
   }
-  totals.uniqueCustomers = allCustomers.size;
+  totals.uniqueCustomers = allCustomers.answered.size;
+  totals.unanswered.uniqueCustomers = allCustomers.unanswered.size;
 
   const rows = [...byMerchant.values()].sort(
     (a, b) =>
       b.recurringOrders - a.recurringOrders ||
-      a.merchantLabel.localeCompare(b.merchantLabel, undefined, { sensitivity: "base" })
+      b.unanswered.recurringOrders - a.unanswered.recurringOrders ||
+      a.merchantLabel.localeCompare(b.merchantLabel, undefined, {
+        sensitivity: "base",
+      })
   );
   return { rows, totals };
 }

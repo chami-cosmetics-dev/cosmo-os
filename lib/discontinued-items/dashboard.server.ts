@@ -19,7 +19,7 @@ import { getLiveStockHealthData } from "@/lib/stock-health/weekly-summary";
 /**
  * Dashboard (read only: it never changes any data): the Purchasing Approval items, one row per
  * variant SKU, with Common SKU, created date (ERP Item list "Created On"), current stock, OSF ROP,
- * Max Sale Qty and which ERP(s) it is in; the doughnuts; the lines on the one-month hold.
+ * Max Sale Qty and which ERP(s) it is in; the doughnuts; the lines on the 4-day hold.
  * Creating new lines, closing Excluded SKUs and completing already-drafted items happen when the
  * other tabs / badges load, so a newly qualifying item can show here a little later.
  */
@@ -58,7 +58,7 @@ export async function loadItemDraftingDashboard(
         draftAttempts: { orderBy: { clickedAt: "desc" }, take: 1, select: { result: true } },
       },
     }),
-    // On the one-month hold (Phase C): only on the "On hold" card.
+    // On the 4-day hold (Phase C): only on the "On hold" card.
     prisma.discontinuedItem.findMany({
       where: { ...LATEST_CYCLE, onHold: true },
       orderBy: [{ holdUntil: "asc" }, { sku: "asc" }],

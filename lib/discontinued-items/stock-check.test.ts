@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { HOLD_DAYS } from "@/lib/discontinued-items/hold";
 import {
   CLOSED_ENABLED_AGAIN,
   CLOSED_ENABLED_AGAIN_STOCK,
@@ -200,8 +201,14 @@ describe("isCatchUpDue", () => {
     expect(isCatchUpDue({ dryRun: true, ok: true })).toBe("notApplied");
   });
 
+  it("runs once after a deploy that changes the hold length, then settles", () => {
+    expect(isCatchUpDue({ dryRun: false, ok: true })).toBe("holdPeriodChanged"); // saved before holdDays existed
+    expect(isCatchUpDue({ dryRun: false, ok: true, holdDays: 30 })).toBe("holdPeriodChanged");
+    expect(isCatchUpDue({ dryRun: false, ok: true, holdDays: HOLD_DAYS })).toBeNull();
+  });
+
   it("otherwise leaves it to the 1:00 AM run", () => {
-    expect(isCatchUpDue({ dryRun: false, ok: true })).toBeNull();
+    expect(isCatchUpDue({ dryRun: false, ok: true, holdDays: HOLD_DAYS })).toBeNull();
     // A failed run changed nothing; not retried every 10 minutes.
     expect(isCatchUpDue({ dryRun: true, ok: false })).toBeNull();
     expect(isCatchUpDue({ dryRun: false, ok: false })).toBeNull();

@@ -20,8 +20,8 @@ export type StockHealthMailLogDto = {
    * active_again: "YYYY-MM-DD HH:mm:ss" (Asia/Colombo) the batch was first tried.
    */
   mailDate: string;
-  /** failed also covers a send stuck at "sending" (it died part-way). */
-  status: "sent" | "failed" | "sending";
+  /** failed also covers a send stuck at "sending" (it died part-way); skipped = nothing to send, no mail went out. */
+  status: "sent" | "failed" | "sending" | "skipped";
   recipients: string;
   /** Why the latest attempt failed (null unless failed). */
   error: string | null;
@@ -39,7 +39,7 @@ export type StockHealthMailLogDto = {
  * mid-month follow-up; active_again = Drafted items that
  * became active again (Item Drafting).
  */
-export const PURCHASING_MAIL_PARTS = ["rop", "weekly", "newly_added_review", "newly_added_follow_up", "active_again"] as const;
+export const PURCHASING_MAIL_PARTS = ["rop", "weekly", "newly_added_review", "newly_added_follow_up", "active_again", "discontinued_weekly_reminder"] as const;
 export type PurchasingMailPart = (typeof PURCHASING_MAIL_PARTS)[number];
 
 export function isPurchasingMailPart(part: string): part is PurchasingMailPart {
@@ -61,4 +61,5 @@ export const STOCK_HEALTH_MAIL_PART_LABELS: Record<PurchasingMailPart, string> =
   newly_added_review: "Newly Added Priority Review",
   newly_added_follow_up: "Newly Added Priority Review - Follow-up",
   active_again: "Drafted items active again",
+  discontinued_weekly_reminder: "Item Drafting weekly reminder",
 };
