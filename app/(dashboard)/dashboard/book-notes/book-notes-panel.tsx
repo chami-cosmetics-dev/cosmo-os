@@ -59,6 +59,7 @@ type SplitLineForm = {
   key: string;
   paymentMethod: BookNoteErpPaymentMethod;
   amount: string;
+  chargedAmount: string;
   cardLast4: string;
   kokoReference: string;
   mintpayReference: string;
@@ -77,6 +78,9 @@ type LedgerRow = {
   mintpay: string;
   mintpayReference: string;
   bankTransfer: string;
+  cashChargedAmount: string;
+  cardChargedAmount: string;
+  bankChargedAmount: string;
   /** Bank-recon special note (ERP, max 1500). */
   specialNote: string;
   splitMode: boolean;
@@ -111,6 +115,7 @@ function emptySplitLine(paymentMethod: BookNoteErpPaymentMethod = "Card"): Split
     key: `sl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     paymentMethod,
     amount: "",
+    chargedAmount: "",
     cardLast4: "",
     kokoReference: "",
     mintpayReference: "",
@@ -190,6 +195,7 @@ function splitLineToForm(sl: BookNoteSplitLine): SplitLineForm {
     key: `sl-${sl.paymentMethod}-${Math.random().toString(36).slice(2, 7)}`,
     paymentMethod: sl.paymentMethod,
     amount: sl.amount ? String(sl.amount) : "",
+    chargedAmount: sl.chargedAmount ? String(sl.chargedAmount) : "",
     cardLast4: sl.cardLast4 ?? "",
     kokoReference: sl.kokoReference ?? "",
     mintpayReference: sl.mintpayReference ?? "",
@@ -202,6 +208,13 @@ function splitLinesToPayload(lines: SplitLineForm[]): BookNoteSplitLine[] {
     .map((sl) => ({
       paymentMethod: sl.paymentMethod,
       amount: toNum(sl.amount),
+      chargedAmount:
+        (sl.paymentMethod === "Card" ||
+          sl.paymentMethod === "Cash" ||
+          sl.paymentMethod === "Bank Transfer") &&
+        toNum(sl.chargedAmount) > 0
+          ? toNum(sl.chargedAmount)
+          : null,
       cardLast4:
         sl.paymentMethod === "Card" && sl.cardLast4.trim()
           ? sl.cardLast4.trim()
@@ -248,6 +261,9 @@ function emptyRow(idx: number): LedgerRow {
     mintpay: "",
     mintpayReference: "",
     bankTransfer: "",
+    cashChargedAmount: "",
+    cardChargedAmount: "",
+    bankChargedAmount: "",
     specialNote: "",
     splitMode: false,
     splitLines: [],
@@ -279,6 +295,15 @@ function dayToRows(day: BookNoteDayDto | null): LedgerRow[] {
       mintpay: r.mintpay ? String(r.mintpay) : "",
       mintpayReference: splitMode ? "" : (r.mintpay_reference ?? ""),
       bankTransfer: r.bank_transfer ? String(r.bank_transfer) : "",
+      cashChargedAmount: r.charged_amounts?.cash
+        ? String(r.charged_amounts.cash)
+        : "",
+      cardChargedAmount: r.charged_amounts?.card
+        ? String(r.charged_amounts.card)
+        : "",
+      bankChargedAmount: r.charged_amounts?.bankTransfer
+        ? String(r.charged_amounts.bankTransfer)
+        : "",
       specialNote: r.special_note ?? "",
       splitMode,
       splitLines: splitMode
@@ -307,11 +332,15 @@ function rowsFingerprint(rows: LedgerRow[]): string {
       r.mintpay,
       r.mintpayReference,
       r.bankTransfer,
+      r.cashChargedAmount,
+      r.cardChargedAmount,
+      r.bankChargedAmount,
       r.specialNote,
       r.splitMode,
       r.splitLines.map((sl) => [
         sl.paymentMethod,
         sl.amount,
+        sl.chargedAmount,
         sl.cardLast4,
         sl.kokoReference,
         sl.mintpayReference,
@@ -582,6 +611,25 @@ export function BookNotesPanel({
             ...r,
             splitMode: false,
             splitLines: [],
+            cashChargedAmount:
+              payload.filter((sl) => sl.paymentMethod === "Cash").length === 1
+                ? String(
+                    payload.find((sl) => sl.paymentMethod === "Cash")
+                      ?.chargedAmount ?? "",
+                  )
+                : "",
+            cardChargedAmount:
+              cardLines.length === 1 && cardLines[0]?.chargedAmount
+                ? String(cardLines[0].chargedAmount)
+                : "",
+            bankChargedAmount:
+              payload.filter((sl) => sl.paymentMethod === "Bank Transfer")
+                .length === 1
+                ? String(
+                    payload.find((sl) => sl.paymentMethod === "Bank Transfer")
+                      ?.chargedAmount ?? "",
+                  )
+                : "",
             cash: cash ? String(cash) : "",
             card: card ? String(card) : "",
             koko: koko ? String(koko) : "",
@@ -613,7 +661,18 @@ export function BookNotesPanel({
         });
         const splitLines =
           fromColumns.length > 0
-            ? fromColumns.map(splitLineToForm)
+            ? fromColumns.map((line) => {
+                const form = splitLineToForm(line);
+                const charged =
+                  line.paymentMethod === "Cash"
+                    ? r.cashChargedAmount
+                    : line.paymentMethod === "Card"
+                      ? r.cardChargedAmount
+                      : line.paymentMethod === "Bank Transfer"
+                        ? r.bankChargedAmount
+                        : "";
+                return { ...form, chargedAmount: charged };
+              })
             : [emptySplitLine("Card"), emptySplitLine("Cash")];
         return {
           ...r,
@@ -659,6 +718,14 @@ export function BookNotesPanel({
               patch.paymentMethod !== "Bank Transfer"
             ) {
               next.bankReference = "";
+            }
+            if (
+              "paymentMethod" in patch &&
+              patch.paymentMethod !== "Card" &&
+              patch.paymentMethod !== "Cash" &&
+              patch.paymentMethod !== "Bank Transfer"
+            ) {
+              next.chargedAmount = "";
             }
             return next;
           }),
@@ -957,6 +1024,13 @@ export function BookNotesPanel({
           bankTransfer: r.splitMode ? 0 : toNum(r.bankTransfer),
           specialNote: r.specialNote.trim() || null,
           splitLines,
+          chargedAmounts: r.splitMode
+            ? null
+            : {
+                cash: toNum(r.cashChargedAmount) || null,
+                card: toNum(r.cardChargedAmount) || null,
+                bankTransfer: toNum(r.bankChargedAmount) || null,
+              },
           orderId: r.orderId,
         };
       }),
@@ -1867,6 +1941,21 @@ export function BookNotesPanel({
                         updateRow(row.key, { cash: e.target.value })
                       }
                     />
+                    {cash > 0 && !row.splitMode ? (
+                      <Input
+                        inputMode="decimal"
+                        value={row.cashChargedAmount}
+                        disabled={isBusy || readOnly}
+                        placeholder="Charged"
+                        aria-label={`Cash amount actually charged for row ${row.idxNo}`}
+                        className="mt-1 h-7 text-right font-mono text-xs"
+                        onChange={(e) =>
+                          updateRow(row.key, {
+                            cashChargedAmount: e.target.value,
+                          })
+                        }
+                      />
+                    ) : null}
                   </td>
                   <td className="p-1 align-top">
                     <Input
@@ -1878,6 +1967,21 @@ export function BookNotesPanel({
                         updateRow(row.key, { card: e.target.value })
                       }
                     />
+                    {card > 0 && !row.splitMode ? (
+                      <Input
+                        inputMode="decimal"
+                        value={row.cardChargedAmount}
+                        disabled={isBusy || readOnly}
+                        placeholder="Charged"
+                        aria-label={`Card amount actually charged for row ${row.idxNo}`}
+                        className="mt-1 h-7 text-right font-mono text-xs"
+                        onChange={(e) =>
+                          updateRow(row.key, {
+                            cardChargedAmount: e.target.value,
+                          })
+                        }
+                      />
+                    ) : null}
                     {card > 0 && !row.splitMode ? (
                       <Input
                         inputMode="numeric"
@@ -1951,6 +2055,21 @@ export function BookNotesPanel({
                         updateRow(row.key, { bankTransfer: e.target.value })
                       }
                     />
+                    {bank > 0 && !row.splitMode ? (
+                      <Input
+                        inputMode="decimal"
+                        value={row.bankChargedAmount}
+                        disabled={isBusy || readOnly}
+                        placeholder="Charged"
+                        aria-label={`Bank transfer amount actually charged for row ${row.idxNo}`}
+                        className="mt-1 h-7 text-right font-mono text-xs"
+                        onChange={(e) =>
+                          updateRow(row.key, {
+                            bankChargedAmount: e.target.value,
+                          })
+                        }
+                      />
+                    ) : null}
                   </td>
                   <td className="p-2 text-right font-mono font-semibold">
                     {rowTotalAmt.toFixed(2)}
@@ -2010,6 +2129,7 @@ export function BookNotesPanel({
                               <tr className="border-b text-left text-[10px] uppercase tracking-wide text-muted-foreground">
                                 <th className="p-2">Method</th>
                                 <th className="p-2 w-28 text-right">Amount</th>
+                                <th className="p-2 w-28 text-right">Charged</th>
                                 <th className="p-2 w-24">Card last 4</th>
                                 <th className="p-2">{KOKO_ORDER_ID_LABEL}</th>
                                 <th className="p-2 min-w-[16rem] normal-case tracking-normal">
@@ -2056,6 +2176,27 @@ export function BookNotesPanel({
                                         })
                                       }
                                     />
+                                  </td>
+                                  <td className="p-1">
+                                    {sl.paymentMethod === "Card" ||
+                                    sl.paymentMethod === "Cash" ||
+                                    sl.paymentMethod === "Bank Transfer" ? (
+                                      <Input
+                                        inputMode="decimal"
+                                        value={sl.chargedAmount}
+                                        disabled={isBusy || readOnly}
+                                        placeholder="If different"
+                                        aria-label="Amount actually charged"
+                                        className="h-8 text-right font-mono"
+                                        onChange={(e) =>
+                                          updateSplitLine(row.key, sl.key, {
+                                            chargedAmount: e.target.value,
+                                          })
+                                        }
+                                      />
+                                    ) : (
+                                      <span className="text-muted-foreground px-2">—</span>
+                                    )}
                                   </td>
                                   <td className="p-1">
                                     {sl.paymentMethod === "Card" ? (

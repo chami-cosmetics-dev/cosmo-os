@@ -3,7 +3,6 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { writeAuditLog } from "@/lib/audit-log";
-import { getMerchantDisplayName } from "@/lib/merchant-groups";
 import { splitStaffMerCodes } from "@/lib/merchant-wholesale";
 import { listMerchantRoleUsers } from "@/lib/page-data/merchant-dashboard";
 import { prisma } from "@/lib/prisma";
@@ -314,16 +313,6 @@ export async function PATCH(
       !merchants.some((m) => m.id === data.internUserId)
     ) {
       return NextResponse.json({ error: "Invalid intern" }, { status: 400 });
-    }
-    const taken = await prisma.employeeProfile.findUnique({
-      where: { internUserId: data.internUserId },
-      select: { user: { select: { knownName: true, name: true, email: true } } },
-    });
-    if (taken) {
-      return NextResponse.json(
-        { error: `Already the intern of ${getMerchantDisplayName(taken.user)}. Remove that first.` },
-        { status: 400 },
-      );
     }
   }
   const parsedDob = data.dateOfBirth?.trim() ? new Date(data.dateOfBirth) : null;

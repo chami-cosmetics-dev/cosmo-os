@@ -15,6 +15,9 @@ import {
   missingMintpaySplitReference,
   normalizeKokoOrderReference,
   normalizeMintpayReference,
+  bookNoteDayAlreadyPunched,
+  bookNoteChargedAmountSendingEnabled,
+  BOOK_NOTE_CHARGED_AMOUNT_DEPLOY_DAY,
 } from "@/lib/book-notes/split-lines";
 import {
   collectBookNoteNamesFromVerifyRows,
@@ -107,6 +110,22 @@ export async function pushBookNoteDayToErp(input: {
       code: "ERP_INSTANCE_MISSING",
       error: err,
       step: "load_location",
+      locationName: shopLabel,
+      postingDate: input.postingDateYmd,
+    };
+  }
+
+  const storedDay = await prisma.bookNoteDay.findFirst({
+    where: { id: input.bookNoteDayId, companyId: input.companyId },
+    select: { createdAt: true },
+  });
+  if (storedDay && bookNoteDayAlreadyPunched(storedDay.createdAt)) {
+    return {
+      ok: false,
+      status: 409,
+      code: "ALREADY_PUNCHED",
+      error: `Book note for shop "${shopLabel}" on ${input.postingDateYmd} was created before ${BOOK_NOTE_CHARGED_AMOUNT_DEPLOY_DAY}, so it is already punched. It was not resent to ERP. Finance handles it manually.`,
+      step: "already_punched",
       locationName: shopLabel,
       postingDate: input.postingDateYmd,
     };
@@ -207,6 +226,7 @@ export async function pushBookNoteDayToErp(input: {
   }
 
   const company = companyLabelForLocation(location);
+  const sendChargedAmount = bookNoteChargedAmountSendingEnabled();
   const result = await sendBookNoteRowsToErp({
     erpnextInstance: location.erpnextInstance,
     bookNoteId: day.id,
@@ -224,6 +244,8 @@ export async function pushBookNoteDayToErp(input: {
       mintpay_reference: r.mintpay_reference,
       bank_transfer: r.bank_transfer,
       split_lines: r.split_lines,
+      column_charged_amounts: r.charged_amounts,
+      send_charged_amount: sendChargedAmount,
     })),
   });
 

@@ -95,9 +95,24 @@ export const bookNoteSuggestionsQuerySchema = z.object({
 });
 
 
+const chargedAmountSchema = z
+  .union([moneySchema, z.literal(""), z.null()])
+  .optional()
+  .transform((v) => (typeof v === "number" && v > 0 ? v : null));
+
+const bookNoteColumnChargedAmountsSchema = z
+  .object({
+    cash: chargedAmountSchema,
+    card: chargedAmountSchema,
+    bankTransfer: chargedAmountSchema,
+  })
+  .optional()
+  .nullable();
+
 const bookNoteSplitLineSchema = z.object({
   paymentMethod: z.enum(BOOK_NOTE_ERP_PAYMENT_METHODS),
   amount: moneySchema,
+  chargedAmount: chargedAmountSchema,
   cardLast4: z
     .string()
     .trim()
@@ -164,6 +179,7 @@ export const bookNotePutRowSchema = z
         return t.length === 0 ? null : t;
       }),
     splitLines: z.array(bookNoteSplitLineSchema).max(LIMITS.bookNoteSplitLinesMax).optional().nullable(),
+    chargedAmounts: bookNoteColumnChargedAmountsSchema,
     orderId: cuidSchema.nullable().optional(),
   })
   .superRefine((row, ctx) => {

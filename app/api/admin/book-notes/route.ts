@@ -26,6 +26,8 @@ import {
   aggregateSplitLines,
   bookNoteRowUsesSplitPayload,
   normalizeBookNoteSplitLines,
+  differingChargedAmount,
+  storedColumnChargedAmounts,
 } from "@/lib/book-notes/split-lines";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -331,7 +333,28 @@ export async function PUT(request: NextRequest) {
             : null,
         bankTransfer: agg ? agg.bankTransfer : r.bankTransfer,
         specialNote: r.specialNote ?? null,
-        splitLines: usesSplit ? splitLines : null,
+        splitLines: usesSplit
+          ? splitLines
+          : storedColumnChargedAmounts({
+              cash:
+                r.cash > 0 &&
+                differingChargedAmount(r.cash, r.chargedAmounts?.cash) != null
+                  ? r.chargedAmounts?.cash
+                  : null,
+              card:
+                r.card > 0 &&
+                differingChargedAmount(r.card, r.chargedAmounts?.card) != null
+                  ? r.chargedAmounts?.card
+                  : null,
+              bankTransfer:
+                r.bankTransfer > 0 &&
+                differingChargedAmount(
+                  r.bankTransfer,
+                  r.chargedAmounts?.bankTransfer,
+                ) != null
+                  ? r.chargedAmounts?.bankTransfer
+                  : null,
+            }),
         orderId: r.orderId ?? null,
       };
     })
@@ -428,7 +451,9 @@ export async function PUT(request: NextRequest) {
           specialNote: r.specialNote
             ? r.specialNote.slice(0, LIMITS.bookNoteSpecialNote.max)
             : null,
-          splitLines: r.splitLines ?? Prisma.JsonNull,
+          splitLines: r.splitLines
+            ? (r.splitLines as Prisma.InputJsonValue)
+            : Prisma.JsonNull,
           orderId: r.orderId,
           sortOrder,
         })),
