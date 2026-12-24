@@ -18,9 +18,12 @@ describe("isCosmeticsBookNoteLocation", () => {
 });
 
 describe("collectBookNoteTradingShortNames", () => {
-  it("maps Nittambuwa outlet to SPK without granting Cosmetics POS access", () => {
+  it("maps Nittambuwa outlet to SPK and its Cosmetics POS", () => {
     expect(collectBookNoteTradingShortNames({ outletName: "Nittambuwa" })).toEqual(["SPK"]);
-    expect(collectBookNoteCosmeticsPosScope({ outletName: "Nittambuwa" })).toBeNull();
+    expect(collectBookNoteCosmeticsPosScope({ outletName: "Nittambuwa" })).toEqual({
+      posProfiles: ["Nittambuwa Shop"],
+      warehouses: ["Nittambuwa Shop Warehouse - Cosmo"],
+    });
   });
   it("maps CoolPlanet outlet to MNK", () => {
     expect(
@@ -55,12 +58,15 @@ describe("collectBookNoteCosmeticsPosScope", () => {
     });
   });
 
-  it("returns null for SPK (no Cosmetics POS)", () => {
+  it("scopes SPK to Nittambuwa Cosmetics POS", () => {
     expect(
       collectBookNoteCosmeticsPosScope({
         locationShortNames: ["SPK"],
       }),
-    ).toBeNull();
+    ).toEqual({
+      posProfiles: ["Nittambuwa Shop"],
+      warehouses: ["Nittambuwa Shop Warehouse - Cosmo"],
+    });
   });
 
   it("maps MNK location shortName to Cool Planet POS", () => {
