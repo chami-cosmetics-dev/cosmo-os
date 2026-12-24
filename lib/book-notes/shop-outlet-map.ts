@@ -50,7 +50,7 @@ export const BOOK_NOTE_OUTLET_SHOP_MAP: readonly BookNoteOutletShopMap[] = [
     cosmeticsWarehouses: ["Negombo Shop Warehouse - Cosmo"],
   },
   {
-    outletName: null,
+    outletName: "Nittambuwa",
     tradingShortName: "SPK",
     cosmeticsPosProfile: null,
     cosmeticsWarehouses: [],

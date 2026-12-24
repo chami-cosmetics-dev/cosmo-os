@@ -18,6 +18,10 @@ describe("isCosmeticsBookNoteLocation", () => {
 });
 
 describe("collectBookNoteTradingShortNames", () => {
+  it("maps Nittambuwa outlet to SPK without granting Cosmetics POS access", () => {
+    expect(collectBookNoteTradingShortNames({ outletName: "Nittambuwa" })).toEqual(["SPK"]);
+    expect(collectBookNoteCosmeticsPosScope({ outletName: "Nittambuwa" })).toBeNull();
+  });
   it("maps CoolPlanet outlet to MNK", () => {
     expect(
       collectBookNoteTradingShortNames({ outletName: "CoolPlanet" }),
