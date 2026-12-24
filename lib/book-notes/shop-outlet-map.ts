@@ -1,7 +1,7 @@
 /**
  * Floor outlet ↔ trading company ↔ Cosmetics.lk POS.
  * Outlet names match Settings → Outlets. Trading shortName matches CompanyLocation.shortName.
- * SPK/Nittabuwa has no Cosmetics POS Profile yet — trading shop only.
+ * Nittambuwa maps to SPK and its Cosmetics.lk POS shop.
  */
 
 export type BookNoteOutletShopMap = {
@@ -52,8 +52,8 @@ export const BOOK_NOTE_OUTLET_SHOP_MAP: readonly BookNoteOutletShopMap[] = [
   {
     outletName: "Nittambuwa",
     tradingShortName: "SPK",
-    cosmeticsPosProfile: null,
-    cosmeticsWarehouses: [],
+    cosmeticsPosProfile: "Nittambuwa Shop",
+    cosmeticsWarehouses: ["Nittambuwa Shop Warehouse - Cosmo"],
   },
   {
     outletName: "OGF",
