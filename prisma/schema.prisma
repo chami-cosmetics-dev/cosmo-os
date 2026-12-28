@@ -5080,3 +5080,96 @@ model PriceUpdateLock {
   request PriceUpdateRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
   @@unique([companyId, sku, slot, priceList])
 }
+
+enum GoogleShopConnectionStatus {
+  RECONNECT_REQUIRED
+  CONNECTED
+}
+
+model GoogleShopConnection {
+  id              String                     @id @default(cuid())
+  googleEmail     String                     @unique
+  googleAccountId String?
+  status          GoogleShopConnectionStatus @default(RECONNECT_REQUIRED)
+  accessToken     String?
+  refreshToken    String?
+  tokenExpiryAt   DateTime?
+  oauthClientId   String?
+  createdAt       DateTime                   @default(now())
+  updatedAt       DateTime                   @updatedAt
+  locations       GoogleShopLocation[]
+}
+
+model GoogleShopLocation {
+  id           String               @id @default(cuid())
+  connectionId String
+  connection   GoogleShopConnection @relation(fields: [connectionId], references: [id], onDelete: Restrict)
+  locationName String
+  accountName  String
+  displayName  String
+  address      String?
+  isEnabled    Boolean              @default(true)
+  ctaUrl       String?
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+
+  @@unique([connectionId, locationName])
+  @@index([isEnabled, displayName])
+}
+
+model GoogleShopScan {
+  id           String   @id @default(cuid())
+  businessName String
+  placeId      String
+  keyword      String
+  center       Json
+  gridSize     Int
+  spacingKm    Float
+  gridPoints   Json
+  competitors  Json
+  avgRank      Float?
+  top3Pct      Float?
+  totalPoints  Int
+  rankOnly     Boolean  @default(false)
+  scanMode     String   @default("pro_full")
+  createdAt    DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model GoogleShopBudget {
+  month                        String @id
+  textSearchCalls              Int    @default(0)
+  textSearchEssentialsCalls    Int    @default(0)
+  nearbySearchCalls            Int    @default(0)
+  geminiSearchGroundingPrompts Int    @default(0)
+}
+
+model GoogleShopSetting {
+  key       String   @id
+  value     Json
+  updatedAt DateTime @updatedAt
+}
+
+model GoogleShopReviewReport {
+  id             String   @id @default(cuid())
+  title          String
+  startDate      DateTime @db.Date
+  endDate        DateTime @db.Date
+  monthLabel     String
+  locations      Json
+  manualValues   Json
+  computedValues Json
+  createdAt      DateTime @default(now())
+
+  @@index([createdAt])
+}
+
+model GoogleShopImage {
+  id                 String   @id @default(cuid())
+  cloudinaryPublicId String   @unique
+  publicUrl          String   @unique
+  createdAt          DateTime @default(now())
+
+  @@index([createdAt])
+}

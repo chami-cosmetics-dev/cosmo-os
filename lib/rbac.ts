@@ -13,6 +13,11 @@ import {
 } from "@/lib/reminder-permissions";
 
 const DEFAULT_PERMISSIONS = [
+  ...(!isVaultOsDeployment() ? [
+    { key: "google_shops.read", description: "View Google shops, scans, reviews, posts and reports" },
+    { key: "google_shops.manage", description: "Run scans, publish posts and replies, manage reports and use Google shops AI" },
+    { key: "settings.google_shops", description: "Connect Google accounts and manage Google shops locations" },
+  ] : []),
   {
     key: "users.read",
     description: "View users and their roles",
