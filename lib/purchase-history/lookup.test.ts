@@ -130,6 +130,27 @@ describe("purpose-scoped history endpoint", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it("accepts a durable history binding with no expiry", async () => {
+    const load = vi.fn().mockResolvedValue({ status: "OK", instanceLabel: "ERP1", records: [], truncated: false, hasUnusableRows: false });
+    const durable = createPurchaseHistoryHandler({
+      config: () => JSON.stringify({ portal: { ...binding, expiresAt: null } }),
+      load,
+      now: () => Date.parse("2100-01-01"),
+    });
+    expect((await durable(request())).status).toBe(200);
+    const omitted = {
+      purpose: binding.purpose, companyId: binding.companyId,
+      tokenHash: binding.tokenHash, erpCompanies: binding.erpCompanies,
+    };
+    const noField = createPurchaseHistoryHandler({
+      config: () => JSON.stringify({ portal: omitted }),
+      load,
+      now: () => Date.parse("2100-01-01"),
+    });
+    expect((await noField(request())).status).toBe(200);
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it("keeps colliding supplier IDs separate for ERP1 and ERP2 and paginates by the chosen instance", async () => {
     const transport = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ data: [invoice] }))
       .mockResolvedValueOnce(Response.json({ data: [{ ...invoice, company: "Company B", supplier_name: "Other supplier" }] }));
