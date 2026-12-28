@@ -11,7 +11,7 @@ const activeKokoOrderWhere = {
   orderId: { not: null },
   order: {
     NOT: {
-      financialStatus: { equals: "voided", mode: "insensitive" as const },
+      financialStatus: "voided",
     },
   },
 };

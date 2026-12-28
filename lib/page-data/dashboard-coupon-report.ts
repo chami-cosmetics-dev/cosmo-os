@@ -28,6 +28,7 @@ import {
   canonicalPhoneForErpCustomerId,
   phoneDigitsOnly,
 } from "@/lib/phone-lookup";
+import { findContactMastersByPhones } from "@/lib/contacts/find-by-phones";
 import { prisma } from "@/lib/prisma";
 import { salesAmountExcludingShipping } from "@/lib/sales-amount-excluding-shipping";
 
@@ -360,26 +361,39 @@ export async function loadRegisteredCustomerKeys(
 
   const phoneVariants = [...new Set(phones.flatMap((phone) => buildPhoneLookupVariants(phone)))];
   const uniqueEmails = [...new Set(emails)];
-  const or: Array<Record<string, unknown>> = [];
+  if (phoneVariants.length === 0 && uniqueEmails.length === 0) return registered;
+
+  const contactSelect = {
+    phoneNumber: true,
+    email: true,
+    phones: { select: { phoneNumber: true } },
+    emails: { select: { email: true } },
+  } as const;
+  const byId = new Map<string, {
+    phoneNumber: string | null;
+    email: string | null;
+    phones: Array<{ phoneNumber: string }>;
+    emails: Array<{ email: string }>;
+  }>();
   if (phoneVariants.length > 0) {
-    or.push({ phoneNumber: { in: phoneVariants } });
-    or.push({ phones: { some: { phoneNumber: { in: phoneVariants } } } });
+    for (const row of await findContactMastersByPhones(companyId, phoneVariants, contactSelect)) {
+      byId.set(row.id, row);
+    }
   }
   if (uniqueEmails.length > 0) {
-    or.push({ email: { in: uniqueEmails, mode: "insensitive" } });
-    or.push({ emails: { some: { email: { in: uniqueEmails, mode: "insensitive" } } } });
+    const emailRows = await prisma.contactMaster.findMany({
+      where: {
+        companyId,
+        OR: [
+          { email: { in: uniqueEmails, mode: "insensitive" } },
+          { emails: { some: { email: { in: uniqueEmails, mode: "insensitive" } } } },
+        ],
+      },
+      select: { id: true, ...contactSelect },
+    });
+    for (const row of emailRows) byId.set(row.id, row);
   }
-  if (or.length === 0) return registered;
-
-  const contacts = await prisma.contactMaster.findMany({
-    where: { companyId, OR: or },
-    select: {
-      phoneNumber: true,
-      email: true,
-      phones: { select: { phoneNumber: true } },
-      emails: { select: { email: true } },
-    },
-  });
+  const contacts = [...byId.values()];
 
   const contactPhones = new Set<string>();
   const contactEmails = new Set<string>();

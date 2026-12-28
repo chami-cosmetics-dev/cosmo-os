@@ -1,4 +1,6 @@
 import "server-only";
+import { findContactMastersByPhones } from "@/lib/contacts/find-by-phones";
+import { attachSlimOrderRawPayloads } from "@/lib/orders/slim-raw-payload";
 import { prisma } from "@/lib/prisma";
 import { buildCouponToMerchantMap, buildResignedCouponMap, getMerchantGroupUserMap, resignedMerchantUserWhere } from "@/lib/merchant-groups";
 import { resolveCustomerPhone, resolveShippingPhone } from "@/lib/order-sms-resolvers";
@@ -20,13 +22,13 @@ export async function loadErrorNumbersReport(companyId: string, from: string, to
   const invoices: CustomerNumberInvoice[] = [];
   let cursor: string | undefined;
   while (true) {
-    const orders = await prisma.order.findMany({
+    const orders = await attachSlimOrderRawPayloads(await prisma.order.findMany({
       where: { companyId, createdAt: { gte: parseAppCalendarDayStart(from)!, lte: parseAppCalendarDayEnd(to)! } },
       orderBy: { id: "asc" }, take: 1000, ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { id: true, name: true, orderNumber: true, shopifyOrderId: true, erpnextInvoiceId: true, createdAt: true, sourceName: true, customerPhone: true, shippingAddress: true, billingAddress: true, rawPayload: true, erpnextCustomerId: true, financialStatus: true, fulfillmentStage: true, erpnextWarehouse: true, discountCodes: true,
+      select: { id: true, name: true, orderNumber: true, shopifyOrderId: true, erpnextInvoiceId: true, createdAt: true, sourceName: true, customerPhone: true, shippingAddress: true, billingAddress: true, erpnextCustomerId: true, financialStatus: true, fulfillmentStage: true, erpnextWarehouse: true, discountCodes: true,
         customer: { select: { id: true, companyId: true, createdAt: true } },
         assignedMerchant: { select: { id: true, knownName: true, name: true, email: true, couponCodes: true } } },
-    });
+    }));
     for (const order of orders) {
       const shippingPhone = resolveShippingPhone(order) ?? "";
       const customerPhone = resolveCustomerPhone(order) ?? "";
@@ -52,11 +54,13 @@ export async function loadErrorNumbersReport(companyId: string, from: string, to
     const variants = [...selected].flatMap(phone => phone.length === 9 ? [phone, `0${phone}`, `94${phone}`, `+94${phone}`] : [phone]);
     // Include original formatting as well as normalized local/international forms.
     for (const invoice of invoices) if (selected.has(errorNumberPhone(invoice.customerPhone || invoice.shippingPhone))) variants.push(invoice.customerPhone || invoice.shippingPhone);
-    const contacts = await prisma.contactMaster.findMany({
-      where: { companyId, OR: [{ phoneNumber: { in: variants } }, { phones: { some: { phoneNumber: { in: variants } } } }] },
-      select: { id: true, createdAt: true, phoneNumber: true, phones: { select: { phoneNumber: true } } },
-      orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    });
+    const contacts = (
+      await findContactMastersByPhones(companyId, variants, {
+        createdAt: true,
+        phoneNumber: true,
+        phones: { select: { phoneNumber: true } },
+      })
+    ).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
     for (const contact of contacts) for (const phone of [contact.phoneNumber, ...contact.phones.map(p => p.phoneNumber)]) {
       const normalized = errorNumberPhone(phone);
       const addedOn = formatAppIsoDate(contact.createdAt);

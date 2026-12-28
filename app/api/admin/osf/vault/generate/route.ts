@@ -117,7 +117,10 @@ export async function POST(request: NextRequest) {
     await ensureVaultForceIncludedRops(companyId);
     const [catalogRaw, ropRows, profiles, historyRows, allowedSuppliers] = await Promise.all([
       fetchVaultCatalog(erp1.cfg),
-      prisma.productOsfRop.findMany({ where: { companyId } }),
+      prisma.productOsfRop.findMany({
+        where: { companyId },
+        select: { sku: true, columnKey: true, ropQty: true },
+      }),
       prisma.productOsfProfile.findMany({
         where: { companyId },
         select: { sku: true, targetPurchaseRate: true },

@@ -6,11 +6,12 @@ import { prisma } from "@/lib/prisma";
 const NO_ASSIGNED_MERCHANT_MATCH = "__no_assigned_merchant_match__";
 
 const loadStoredAssignedMerchantLabels = cache(async (companyId: string) => {
-  const rows = await prisma.contactMaster.findMany({
-    where: { companyId, assignedMerchant: { not: null } },
-    distinct: ["assignedMerchant"],
-    select: { assignedMerchant: true },
-  });
+  const rows = await prisma.$queryRaw<Array<{ assignedMerchant: string | null }>>`
+    SELECT DISTINCT "assignedMerchant"
+    FROM "ContactMaster"
+    WHERE "companyId" = ${companyId}
+      AND "assignedMerchant" IS NOT NULL
+  `;
   return rows
     .map((row) => row.assignedMerchant)
     .filter((label): label is string => Boolean(label && label.trim()));

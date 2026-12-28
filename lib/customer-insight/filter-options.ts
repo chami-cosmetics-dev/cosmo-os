@@ -378,16 +378,14 @@ export async function listInsightOsRegLocationOptions(
   companyId: string,
   q?: string
 ): Promise<FilterOptionDto[]> {
-  const rows = await prisma.contactMaster.findMany({
-    where: {
-      companyId,
-      osRegLocation: { not: null },
-    },
-    distinct: ["osRegLocation"],
-    select: { osRegLocation: true },
-    take: 400,
-    orderBy: { osRegLocation: "asc" },
-  });
+  const rows = await prisma.$queryRaw<Array<{ osRegLocation: string | null }>>`
+    SELECT DISTINCT "osRegLocation"
+    FROM "ContactMaster"
+    WHERE "companyId" = ${companyId}
+      AND "osRegLocation" IS NOT NULL
+    ORDER BY "osRegLocation" ASC
+    LIMIT 400
+  `;
   const seen = new Set<string>();
   const options: FilterOptionDto[] = [];
   const needle = q?.trim().toLowerCase();

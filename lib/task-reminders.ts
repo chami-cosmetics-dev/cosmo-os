@@ -207,10 +207,10 @@ async function fetchFinanceApprovalReminders(
     ...(locationScope ?? {}),
     NOT: {
       OR: [
-        { order: { financialStatus: { equals: "voided", mode: "insensitive" } } },
+        { order: { financialStatus: "voided" } },
         {
           orderReturn: {
-            order: { financialStatus: { equals: "voided", mode: "insensitive" } },
+            order: { financialStatus: "voided" },
           },
         },
       ],
@@ -361,7 +361,7 @@ export function buildMerchantPaymentApprovalWhere(
     type: ORDER_PAYMENT_APPROVAL,
     status: "pending",
     order: {
-      NOT: { financialStatus: { equals: "voided", mode: "insensitive" } },
+      NOT: { financialStatus: "voided" },
       OR: merchantOrderOwnershipOr(merchantUserId, merchantCouponCodes),
     },
   };
@@ -460,7 +460,7 @@ export function buildMerchantDispatchPendingWhere(
     dispatchedAt: null,
     fulfillmentStage: { in: [...MERCHANT_DISPATCH_PENDING_STAGES] },
     ...excludePosOrdersWhere,
-    NOT: { financialStatus: { equals: "voided", mode: "insensitive" } },
+    NOT: { financialStatus: "voided" },
     OR: merchantOrderOwnershipOr(merchantUserId, merchantCouponCodes),
   };
 }

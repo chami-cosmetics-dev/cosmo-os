@@ -144,7 +144,7 @@ export async function fetchReturnsTrackingData(input: {
       where: {
         companyId: input.companyId,
         actionStatus: "pending",
-        order: { financialStatus: { equals: "voided", mode: "insensitive" } },
+        order: { financialStatus: "voided" },
       },
       data: { actionStatus: "solved", actionDate: new Date() },
     });

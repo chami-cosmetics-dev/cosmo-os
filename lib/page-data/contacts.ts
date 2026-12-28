@@ -149,19 +149,15 @@ async function fetchContactsPageOptions(companyId: string): Promise<ContactsPage
   const merchantRoleIds = roles.filter((r) => isMerchantRoleName(r.name)).map((r) => r.id);
 
   const [assignedRows, vendors, brandConfigs, assigneeRows, roster] = await Promise.all([
-    prisma.contactMaster.findMany({
-      where: {
-        companyId,
-        AND: [
-          { assignedMerchant: { not: null } },
-          { assignedMerchant: { not: "" } },
-        ],
-      },
-      distinct: ["assignedMerchant"],
-      select: { assignedMerchant: true },
-      orderBy: { assignedMerchant: "asc" },
-      take: 500,
-    }),
+    prisma.$queryRaw<Array<{ assignedMerchant: string | null }>>`
+      SELECT DISTINCT "assignedMerchant"
+      FROM "ContactMaster"
+      WHERE "companyId" = ${companyId}
+        AND "assignedMerchant" IS NOT NULL
+        AND "assignedMerchant" <> ''
+      ORDER BY "assignedMerchant" ASC
+      LIMIT 500
+    `,
     prisma.vendor.findMany({
       where: { companyId },
       orderBy: { name: "asc" },

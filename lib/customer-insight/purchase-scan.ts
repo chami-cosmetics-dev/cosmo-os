@@ -3,6 +3,7 @@
  * Soft `take` caps biased recent rows and dropped older buyers — page everything.
  */
 
+import { findContactMastersByPhones } from "@/lib/contacts/find-by-phones";
 import { prisma } from "@/lib/prisma";
 
 export const INSIGHT_SCAN_PAGE = 1_000;
@@ -99,12 +100,13 @@ export async function findAllContactsForPurchaseLookup(input: {
 
   for (const phones of chunkArray(input.phoneVariants, INSIGHT_LOOKUP_CHUNK)) {
     if (phones.length === 0) continue;
-    await loadWhere({
-      OR: [
-        { phoneNumber: { in: phones } },
-        { phones: { some: { phoneNumber: { in: phones } } } },
-      ],
+    const rows = await findContactMastersByPhones(input.companyId, phones, {
+      phoneNumber: true,
+      email: true,
+      phones: { select: { phoneNumber: true } },
+      emails: { select: { email: true } },
     });
+    for (const row of rows) byId.set(row.id, row);
   }
 
   for (const emails of chunkArray(input.emails, INSIGHT_LOOKUP_CHUNK)) {

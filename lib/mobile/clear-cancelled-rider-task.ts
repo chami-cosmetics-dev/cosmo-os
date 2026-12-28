@@ -17,7 +17,7 @@ export function mobileActiveOrderWhere(): Prisma.OrderWhereInput {
   return {
     cancelledAt: null,
     NOT: {
-      financialStatus: { equals: "voided", mode: "insensitive" },
+      financialStatus: "voided",
     },
   };
 }

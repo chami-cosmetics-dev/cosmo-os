@@ -274,19 +274,27 @@ type DistinctTextField =
   | "recentMerchant";
 
 async function fetchDistinct(companyId: string, field: DistinctTextField) {
-  const rows = await prisma.contactMaster.findMany({
-    where: {
-      companyId,
-      [field]: { not: null },
-    },
-    distinct: [field],
-    orderBy: { [field]: "asc" },
-    select: { [field]: true },
-    take: 250,
-  });
+  const rows =
+    field === "gender"
+      ? await prisma.$queryRaw<Array<{ value: string | null }>>`
+          SELECT DISTINCT gender AS value
+          FROM "ContactMaster"
+          WHERE "companyId" = ${companyId}
+            AND gender IS NOT NULL
+          ORDER BY gender ASC
+          LIMIT 250
+        `
+      : await prisma.$queryRaw<Array<{ value: string | null }>>`
+          SELECT DISTINCT "recentMerchant" AS value
+          FROM "ContactMaster"
+          WHERE "companyId" = ${companyId}
+            AND "recentMerchant" IS NOT NULL
+          ORDER BY "recentMerchant" ASC
+          LIMIT 250
+        `;
 
   return rows
-    .map((row) => row[field] as unknown as string | null)
+    .map((row) => row.value)
     .filter((value): value is string => Boolean(value?.trim()));
 }
 

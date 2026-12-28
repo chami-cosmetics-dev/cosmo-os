@@ -2,6 +2,7 @@ import { Prisma } from "@prisma/client";
 
 import { applySkuImageFallback, loadSkuImageUrls } from "@/lib/merchant-orders/sku-images";
 import { buildPhoneLookupVariants } from "@/lib/phone-lookup";
+import { attachSlimOrderRawPayloads } from "@/lib/orders/slim-raw-payload";
 import { prisma } from "@/lib/prisma";
 import type { MerchantOrderRecord } from "@/lib/merchant-orders/present";
 
@@ -22,7 +23,6 @@ const orderSelect = {
   totalPrice: true,
   shippingAddress: true,
   billingAddress: true,
-  rawPayload: true,
   lineItems: {
     select: {
       shopifyLineItemId: true,
@@ -76,7 +76,7 @@ export async function resolveMerchantOrdersCompanyId(): Promise<string | null> {
   return companies.length === 1 ? companies[0].id : null;
 }
 
-function toRecord(order: SelectedOrder): MerchantOrderRecord {
+function toRecord(order: SelectedOrder & { rawPayload: unknown }): MerchantOrderRecord {
   return {
     id: order.id,
     shopifyOrderId: order.shopifyOrderId,
@@ -117,7 +117,7 @@ export async function listMerchantOrders(input: {
   limit: number;
 }): Promise<{ total: number; orders: MerchantOrderRecord[] }> {
   const where = buildMerchantOrderWhere(input);
-  const [total, orders] = await prisma.$transaction([
+  const [total, found] = await prisma.$transaction([
     prisma.order.count({ where }),
     prisma.order.findMany({
       where,
@@ -127,6 +127,7 @@ export async function listMerchantOrders(input: {
       select: orderSelect,
     }),
   ]);
+  const orders = await attachSlimOrderRawPayloads(found);
 
   const records = orders.map(toRecord);
   const imagesBySku = await loadSkuImageUrls(

@@ -1,6 +1,6 @@
 import { beforeEach, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ orders: vi.fn(), contacts: vi.fn(), users: vi.fn() }));
-vi.mock("@/lib/prisma", () => ({ prisma: { order: { findMany: mocks.orders }, contactMaster: { findMany: mocks.contacts }, user: { findMany: mocks.users } } }));
+const mocks = vi.hoisted(() => ({ orders: vi.fn(), contacts: vi.fn(), phones: vi.fn(), users: vi.fn() }));
+vi.mock("@/lib/prisma", () => ({ prisma: { order: { findMany: mocks.orders }, contactMaster: { findMany: mocks.contacts }, contactPhone: { findMany: mocks.phones }, user: { findMany: mocks.users }, $queryRaw: vi.fn(async () => []) } }));
 vi.mock("@/lib/merchant-groups", () => ({ buildCouponToMerchantMap: () => new Map(), buildResignedCouponMap: () => new Map(), getMerchantGroupUserMap: async () => new Map(), resignedMerchantUserWhere: (companyId: string) => ({ companyId }) }));
 vi.mock("@/lib/reports/order-dump", () => ({ resolveDumpMerchantName: () => "Merchant" }));
 vi.mock("@/lib/order-sms-resolvers", () => ({ resolveShippingPhone: (order: { customerPhone: string }) => order.customerPhone, resolveCustomerPhone: (order: { customerPhone: string }) => order.customerPhone }));
@@ -8,7 +8,7 @@ vi.mock("@/lib/order-merchant-coupon", () => ({ getMerchantCouponCode: () => "" 
 vi.mock("@/lib/order-discount-coupon", () => ({ getOrderDiscountCouponCode: () => "" }));
 import { loadErrorNumbersReport } from "./error-numbers-data";
 const order = (id: string, phone: string, sourceName = "pos") => ({ id, name: id, createdAt: new Date("2026-12-05T00:00:00Z"), customerPhone: phone, sourceName, erpnextWarehouse: "Shop Warehouse - LWK", fulfillmentStage: "DELIVERED", financialStatus: "paid", customer: null });
-beforeEach(() => { vi.resetAllMocks(); mocks.users.mockResolvedValue([]); mocks.contacts.mockResolvedValue([]); });
+beforeEach(() => { vi.resetAllMocks(); mocks.users.mockResolvedValue([]); mocks.contacts.mockResolvedValue([]); mocks.phones.mockResolvedValue([]); });
 it("uses CRM registration and alternate numbers, includes online orders, and limits error filters to the error sheet", async () => {
   mocks.orders.mockResolvedValue([order("1", "0771234567"), order("2", "0777654321"), order("3", "0777654321", "web"), order("4", "123455555")]);
   mocks.contacts.mockResolvedValue([{ id: "a", createdAt: new Date("2026-11-01T00:00:00Z"), phoneNumber: "0771234567", phones: [{ phoneNumber: "0777654321" }] }]);

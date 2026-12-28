@@ -10,6 +10,7 @@ import type { DashboardSalesDateType } from "@/lib/page-data/dashboard-overview-
 import { matchesMerchantAllocation } from "@/lib/customer-insight/ownership";
 import { normalizeContactEmail } from "@/lib/contact-identifiers";
 import { buildPhoneLookupVariants, phoneDigitsOnly } from "@/lib/phone-lookup";
+import { findContactMastersByPhones } from "@/lib/contacts/find-by-phones";
 import { prisma } from "@/lib/prisma";
 import { getMerchantCouponCode } from "@/lib/order-merchant-coupon";
 import { getOrderDiscountCouponCode } from "@/lib/order-discount-coupon";
@@ -396,32 +397,41 @@ export async function fetchMerchantDailyInvoices(
     if (email?.includes("@")) emails.add(email);
   }
 
-  const contactOr: Array<Record<string, unknown>> = [];
+  const contactSelect = {
+    assignedMerchant: true,
+    phoneNumber: true,
+    email: true,
+    phones: { select: { phoneNumber: true } },
+    emails: { select: { email: true } },
+  } as const;
+  const contactById = new Map<string, {
+    assignedMerchant: string | null;
+    phoneNumber: string | null;
+    email: string | null;
+    phones: Array<{ phoneNumber: string }>;
+    emails: Array<{ email: string }>;
+  }>();
   if (phoneVariants.size > 0) {
-    const phones = [...phoneVariants];
-    contactOr.push({ phoneNumber: { in: phones } });
-    contactOr.push({ phones: { some: { phoneNumber: { in: phones } } } });
+    for (const row of await findContactMastersByPhones(companyId, [...phoneVariants], contactSelect)) {
+      contactById.set(row.id, row);
+    }
   }
   if (emails.size > 0) {
     const emailList = [...emails];
-    contactOr.push({ email: { in: emailList, mode: "insensitive" } });
-    contactOr.push({ emails: { some: { email: { in: emailList, mode: "insensitive" } } } });
+    const emailRows = await prisma.contactMaster.findMany({
+      where: {
+        companyId,
+        OR: [
+          { email: { in: emailList, mode: "insensitive" } },
+          { emails: { some: { email: { in: emailList, mode: "insensitive" } } } },
+        ],
+      },
+      select: { id: true, ...contactSelect },
+      take: 2_000,
+    });
+    for (const row of emailRows) contactById.set(row.id, row);
   }
-
-  const contacts =
-    contactOr.length > 0
-      ? await prisma.contactMaster.findMany({
-          where: { companyId, OR: contactOr },
-          select: {
-            assignedMerchant: true,
-            phoneNumber: true,
-            email: true,
-            phones: { select: { phoneNumber: true } },
-            emails: { select: { email: true } },
-          },
-          take: 2_000,
-        })
-      : [];
+  const contacts = [...contactById.values()].slice(0, 2_000);
 
   const allocatedByPhone = new Map<string, string>();
   const allocatedByEmail = new Map<string, string>();

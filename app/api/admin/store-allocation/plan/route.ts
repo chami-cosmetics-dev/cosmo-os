@@ -57,6 +57,7 @@ export async function GET(request: NextRequest) {
     computeTotalOrderQtyForSkus(auth.companyId, [sku]),
     prisma.productOsfRop.findMany({
       where: { companyId: auth.companyId, sku },
+      select: { columnKey: true, ropQty: true },
     }),
     salesByOsfColumnLast90d(auth.companyId, sku, columns),
   ]);

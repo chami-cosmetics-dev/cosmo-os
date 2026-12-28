@@ -21,6 +21,7 @@ import {
 import { buildCouponToMerchantMap, getMerchantGroupUserMap } from "@/lib/merchant-groups";
 import { getOrderDiscountCouponCode } from "@/lib/order-discount-coupon";
 import { getMerchantCouponCode } from "@/lib/order-merchant-coupon";
+import { attachSlimOrderRawPayloads } from "@/lib/orders/slim-raw-payload";
 import { prisma } from "@/lib/prisma";
 import { joinDumpCouponCodes, resolveDumpMerchantName } from "@/lib/reports/order-dump";
 
@@ -188,7 +189,6 @@ async function loadDumpOrders(companyId: string, ids: string[]) {
           erpnextInvoiceId: true,
           sourceName: true,
           discountCodes: true,
-          rawPayload: true,
           posProfile: true,
           erpnextWarehouse: true,
           totalPrice: true,
@@ -200,5 +200,5 @@ async function loadDumpOrders(companyId: string, ids: string[]) {
       })
     );
   }
-  return results.flat();
+  return attachSlimOrderRawPayloads(results.flat());
 }

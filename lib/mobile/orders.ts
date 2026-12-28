@@ -10,7 +10,7 @@ export async function findRiderTaskById(taskId: string, riderId: string) {
       order: {
         cancelledAt: null,
         NOT: {
-          financialStatus: { equals: "voided", mode: "insensitive" },
+          financialStatus: "voided",
         },
       },
     },

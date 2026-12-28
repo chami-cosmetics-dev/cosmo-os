@@ -27,6 +27,7 @@ export async function fetchSkuColumnLiveStock(
     resolveOsfColumns(companyId),
     prisma.productOsfRop.findMany({
       where: { companyId, sku: trimmed },
+      select: { columnKey: true, ropQty: true },
     }),
   ]);
 

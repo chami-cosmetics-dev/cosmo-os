@@ -130,6 +130,7 @@ export async function PATCH(
 
   const rops = await prisma.productOsfRop.findMany({
     where: { companyId, sku },
+    select: { columnKey: true, ropQty: true },
   });
   const ropsMap: Record<string, number> = {};
   for (const r of rops) ropsMap[r.columnKey] = r.ropQty;

@@ -19,6 +19,7 @@ import {
 import { uniqueContactPhones } from "@/lib/customer-insight/allocation-summary";
 import { lifetimeTotalsByContactId } from "@/lib/customer-insight/lifetime-totals-batch";
 import { loyaltyOutreachStageLabel } from "@/lib/customer-insight/loyalty-outreach";
+import { findContactMastersByPhones } from "@/lib/contacts/find-by-phones";
 import { assignedMerchantExactWhere } from "@/lib/customer-insight/assigned-merchant-where";
 import {
   findMerchantUserForFilterValue,
@@ -858,22 +859,12 @@ export async function assignCallQueueFromPhones(input: {
   const variantChunks = chunkArray([...allVariants], 500);
   for (const phones of variantChunks) {
     if (phones.length === 0) continue;
-    const rows = await prisma.contactMaster.findMany({
-      where: {
-        companyId: input.companyId,
-        OR: [
-          { phoneNumber: { in: phones } },
-          { phones: { some: { phoneNumber: { in: phones } } } },
-        ],
-      },
-      select: {
-        id: true,
-        phoneNumber: true,
-        phones: { select: { phoneNumber: true } },
-        email: true,
-        emails: { select: { email: true } },
-        assignedMerchant: true,
-      },
+    const rows = await findContactMastersByPhones(input.companyId, phones, {
+      phoneNumber: true,
+      phones: { select: { phoneNumber: true } },
+      email: true,
+      emails: { select: { email: true } },
+      assignedMerchant: true,
     });
     for (const row of rows) byId.set(row.id, row);
   }

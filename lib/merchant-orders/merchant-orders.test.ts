@@ -14,6 +14,7 @@ const { prismaMock } = vi.hoisted(() => ({
       findMany: vi.fn(),
     },
     $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
+    $queryRaw: vi.fn(async () => [{ id: "clorder1001", payload: sampleOrder().rawPayload }]),
   },
 }));
 
