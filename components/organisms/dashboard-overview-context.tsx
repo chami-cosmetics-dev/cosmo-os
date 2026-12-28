@@ -233,17 +233,6 @@ export function DashboardOverviewProvider({
     if (next.length !== selectedCouponCodes.length) setSelectedCouponCodes(next);
   }, [couponCodes, selectedCouponCodes]);
 
-  useEffect(() => {
-    if (hasInvalidRange) return;
-
-    const intervalId = window.setInterval(() => {
-      if (document.visibilityState !== "visible") return;
-      void loadSales({ silent: true });
-    }, 60_000);
-
-    return () => window.clearInterval(intervalId);
-  }, [hasInvalidRange, loadSales]);
-
   const value = useMemo<DashboardOverviewContextValue>(
     () => ({
       fromDate,

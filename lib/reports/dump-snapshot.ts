@@ -6,6 +6,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 
 import { readStoredRawFile, replaceStoredRawFile } from "@/lib/file-storage";
 import { resolveCustomerPhone } from "@/lib/order-sms-resolvers";
+import { attachSlimOrderRawPayloads } from "@/lib/orders/slim-raw-payload";
 import { prisma } from "@/lib/prisma";
 import { dumpPhoneKeys } from "@/lib/reports/dump-contact-fields";
 
@@ -58,9 +59,8 @@ export async function findSnapshotChanges(companyId: string, since: Date) {
         erpnextCustomerId: true,
         shippingAddress: true,
         billingAddress: true,
-        rawPayload: true,
       },
-    }),
+    }).then(attachSlimOrderRawPayloads),
     prisma.orderReturn.findMany({ where: { companyId, updatedAt }, select: { orderId: true } }),
     prisma.orderPaymentEntry.findMany({ where: { updatedAt, order: { companyId } }, select: { orderId: true } }),
     prisma.approvalRequest.findMany({

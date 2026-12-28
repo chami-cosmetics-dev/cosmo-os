@@ -25,6 +25,8 @@ function item(
     locations: locations.map((l) => ({
       columnKey: l.columnKey,
       label: l.label,
+      erpnextInstanceId: null,
+      warehouses: [],
       locationRop: 10,
       stock: 0,
       need: 10,

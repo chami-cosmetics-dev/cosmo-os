@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
+import { assignedMerchantExactWhere } from "@/lib/customer-insight/assigned-merchant-where";
 import { resolveAssignedMerchantFilterLabels } from "@/lib/customer-insight/merchant-label-aliases";
 import {
   fetchContactAllocationIds,
@@ -249,9 +250,7 @@ export async function POST(request: NextRequest) {
   const contacts = await prisma.contactMaster.findMany({
     where: {
       companyId,
-      OR: sourceLabels.map((alias) => ({
-        assignedMerchant: { equals: alias, mode: "insensitive" as const },
-      })),
+      ...(await assignedMerchantExactWhere(companyId, sourceLabels)),
     },
     select: { id: true },
     take: 5000,

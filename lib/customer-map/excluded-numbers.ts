@@ -11,6 +11,7 @@ import {
   STAFF_SALES_ASSIGNED_MERCHANT,
   STAFF_SALES_DISPLAY_LABEL,
 } from "@/lib/contacts/staff-sales-allocation";
+import { assignedMerchantExactWhere } from "@/lib/customer-insight/assigned-merchant-where";
 import { canonicalPhoneForErpCustomerId } from "@/lib/phone-lookup";
 import { prisma } from "@/lib/prisma";
 
@@ -68,9 +69,7 @@ export async function loadExcludedKeys(companyId: string): Promise<Set<string>> 
     await prisma.contactMaster.findMany({
       where: {
         companyId,
-        OR: LEFT_OUT_ALLOCATIONS.map((value) => ({
-          assignedMerchant: { equals: value, mode: "insensitive" as const },
-        })),
+        ...(await assignedMerchantExactWhere(companyId, [...LEFT_OUT_ALLOCATIONS])),
       },
       select: PHONES_SELECT,
     })

@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireRiderMobileSession } from "@/lib/mobile/api";
 import { endOfDay, startOfDay } from "@/lib/mobile/dates";
 import { formatBusinessOrderNumber } from "@/lib/order-display-label";
+import { attachSlimOrderRawPayloads } from "@/lib/orders/slim-raw-payload";
 import { prisma } from "@/lib/prisma";
 import { isIncentiveEligibleOrder } from "@/lib/rider-incentive";
 import { incentiveForOrder, loadRiderIncentiveContext } from "@/lib/rider-incentive-resolve";
@@ -19,10 +20,10 @@ function decimalToFixed(value: Prisma.Decimal) {
 }
 
 const orderIncentiveSelect = {
+  id: true,
   totalShipping: true,
   shippingLines: true,
   shippingAddress: true,
-  rawPayload: true,
   sourceName: true,
   discountCodes: true,
   financialStatus: true,
@@ -61,6 +62,7 @@ export async function GET(request: NextRequest) {
       order: { select: orderIncentiveSelect },
     },
   });
+  await attachSlimOrderRawPayloads(todayTasks.map((task) => task.order));
 
   let todayCompletedCount = 0;
   let todayIncentive = new Prisma.Decimal(0);
@@ -94,7 +96,6 @@ export async function GET(request: NextRequest) {
         manualIncentiveAmount: true,
         order: {
           select: {
-            id: true,
             orderNumber: true,
             name: true,
             shopifyOrderId: true,
@@ -112,6 +113,7 @@ export async function GET(request: NextRequest) {
       },
     }),
   ]);
+  await attachSlimOrderRawPayloads(completedTasks.map((task) => task.order));
 
   let completedCount = 0;
   let incentiveTotal = new Prisma.Decimal(0);

@@ -32,7 +32,6 @@ import {
 } from "@/lib/page-data/merchant-dashboard-peers";
 import {
   fetchMerchantDailyInvoices,
-  fetchMerchantTopCustomersBySales,
   fetchMerchantReturnStats,
   fetchMerchantUserSales,
   type MerchantDailyInvoiceRow,
@@ -166,25 +165,6 @@ export type MerchantDashboardPageData = {
     shop: { orderCount: number; amount: number };
     online: { orderCount: number; amount: number };
   };
-  topCustomersToday: Array<{
-    key: string;
-    name: string;
-    phone: string | null;
-    email: string | null;
-    total: number;
-    orderCount: number;
-    purchaseDays: number;
-  }>;
-  topCustomersLifetime: Array<{
-    key: string;
-    name: string;
-    phone: string | null;
-    email: string | null;
-    total: number;
-    orderCount: number;
-    purchaseDays: number;
-  }>;
-  topCustomersTodayYmd: string;
   nearestBirthdays: Array<{
     contactId: string;
     name: string;
@@ -213,7 +193,6 @@ export type MerchantDashboardPageData = {
   dailyInvoices: MerchantDailyInvoiceRow[];
   dailyInvoicesTotal: number;
   dailyInvoicesOrderCount: number;
-  showCustomerLists: boolean;
   rangeFromYmd: string;
   rangeToYmd: string;
   loyaltyOutreach: Array<{
@@ -557,7 +536,6 @@ export async function getMerchantDashboardPageData(input: {
   canManageTargets: boolean;
   selectedMerchantId?: string | null;
   yearMonth?: string | null;
-  showCustomerLists?: boolean;
   fromDate?: string | null;
   toDate?: string | null;
 }): Promise<MerchantDashboardPageData | { error: string; status: number }> {
@@ -634,7 +612,6 @@ export async function getMerchantDashboardPageData(input: {
     wholesaleCouponCodes: wholesaleCouponById.get(m.id) ?? [],
   }));
 
-  const showCustomerLists = Boolean(input.showCustomerLists);
   const rangeFromYmd =
     input.fromDate && /^\d{4}-\d{2}-\d{2}$/.test(input.fromDate)
       ? input.fromDate
@@ -652,16 +629,6 @@ export async function getMerchantDashboardPageData(input: {
     });
   }
 
-  const emptyTop = {
-    today: [] as Awaited<
-      ReturnType<typeof fetchMerchantTopCustomersBySales>
-    >["today"],
-    lifetime: [] as Awaited<
-      ReturnType<typeof fetchMerchantTopCustomersBySales>
-    >["lifetime"],
-    todayYmd,
-  };
-
   const [
     mtdCohort,
     todayCohort,
@@ -670,7 +637,6 @@ export async function getMerchantDashboardPageData(input: {
     salesHistory,
     targetRow,
     historyEvents,
-    topCustomersSplit,
     nearestBirthdays,
     dailyInvoicesResult,
     loyaltyOutreachResult,
@@ -721,11 +687,6 @@ export async function getMerchantDashboardPageData(input: {
         },
       },
     }),
-    showCustomerLists
-      ? fetchMerchantTopCustomersBySales(input.companyId, selectedMerchantId, {
-          limit: 25,
-        })
-      : Promise.resolve(emptyTop),
     fetchMerchantNearestBirthdays(input.companyId, profileUser, {
       limit: 15,
       withinDays: 45,
@@ -855,8 +816,16 @@ export async function getMerchantDashboardPageData(input: {
   ].slice(0, 6);
 
   const pastAchieved = new Map<string, number>();
+  const historyMonthTotal = new Map(
+    salesHistory.monthly.map((row) => [row.yearMonth, row.total]),
+  );
   await Promise.all(
     pastMonths.map(async (ym) => {
+      const fromHistory = historyMonthTotal.get(ym);
+      if (fromHistory != null) {
+        pastAchieved.set(ym, fromHistory);
+        return;
+      }
       const bounds = monthBounds(ym);
       const past = await fetchMerchantUserSales(input.companyId, selectedMerchantId!, {
         fromYmd: bounds.fromYmd,
@@ -1122,9 +1091,6 @@ export async function getMerchantDashboardPageData(input: {
     gmAlerts,
     gmChannelFooter,
     viewedMerchantChannelMtd,
-    topCustomersToday: topCustomersSplit.today,
-    topCustomersLifetime: topCustomersSplit.lifetime,
-    topCustomersTodayYmd: topCustomersSplit.todayYmd,
     nearestBirthdays,
     returns,
     today,
@@ -1137,7 +1103,6 @@ export async function getMerchantDashboardPageData(input: {
     dailyInvoices: dailyInvoicesResult.rows,
     dailyInvoicesTotal: dailyInvoicesResult.total,
     dailyInvoicesOrderCount: dailyInvoicesResult.orderCount,
-    showCustomerLists,
     rangeFromYmd,
     rangeToYmd: chartRangeToYmd,
     loyaltyOutreach: loyaltyOutreachResult.items,

@@ -34,6 +34,17 @@ describe("product-media lookup", () => {
     expect(load).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [null, 200], [undefined, 200], ["2026-11-20T00:00:00Z", 401],
+  ])("with expiresAt %s responds %i", async (expiresAt, status) => {
+    const handler = createProductMediaHandler({
+      config: () => JSON.stringify({ ...binding, expiresAt }), now: () => Date.parse("2026-11-21"),
+      load: vi.fn().mockResolvedValue([row]),
+    });
+    expect((await handler(request(["SKU"]))).status).toBe(status);
+    expect((await handler(request(["SKU"], destinationCompanyId, "x".repeat(40)))).status).toBe(401);
+  });
+
   it("keeps the approved source binding and returns metadata only for exact matches", async () => {
     const { handler, load } = fixture([{ ...row, stock: 12, price: "123.00", token } as typeof row]);
     const response = await handler(request(["SKU", "sku"]));

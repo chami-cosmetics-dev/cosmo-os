@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { scopeOrderReturnWhere, type MerchantOrderScope } from "@/lib/merchant-order-scope";
 import { formatInvoiceOrderReference } from "@/lib/fulfillment-order-reference";
 import {
   getMerchantCouponCode,
@@ -134,6 +135,7 @@ function isMissingOrderReturnTableError(error: unknown) {
 
 export async function fetchReturnsTrackingData(input: {
   companyId: string;
+  merchantScope?: MerchantOrderScope | null;
 }): Promise<ReturnsTrackingData> {
   try {
     await reconcilePendingApprovalsForErpResolvedOrders(input.companyId);
@@ -144,16 +146,14 @@ export async function fetchReturnsTrackingData(input: {
       where: {
         companyId: input.companyId,
         actionStatus: "pending",
-        order: { financialStatus: { equals: "voided", mode: "insensitive" } },
+        order: { financialStatus: "voided" },
       },
       data: { actionStatus: "solved", actionDate: new Date() },
     });
 
-    // Anyone with returns.read can see all company returns (not scoped to assigned merchant).
+    // Merchants see only their own returns; everyone else sees all company returns.
     const rows = await prisma.orderReturn.findMany({
-      where: {
-        companyId: input.companyId,
-      },
+      where: await scopeOrderReturnWhere({ companyId: input.companyId }, input.merchantScope, 300),
       orderBy: [{ returnDate: "desc" }, { createdAt: "desc" }],
       take: 300,
       select: {
@@ -189,7 +189,6 @@ export async function fetchReturnsTrackingData(input: {
             paymentGatewayNames: true,
             sourceName: true,
             discountCodes: true,
-            rawPayload: true,
             shippingAddress: true,
             revertedFromInvoiceCompleteAt: true,
             customer: { select: { firstName: true, lastName: true } },
@@ -223,14 +222,14 @@ export async function fetchReturnsTrackingData(input: {
         assignedMerchant: item.merchantUser ?? item.order.assignedMerchant,
         sourceName: item.order.sourceName,
         discountCodes: item.order.discountCodes,
-        rawPayload: item.order.rawPayload,
+        rawPayload: null,
         assignedMerchantCouponCodes:
           item.order.assignedMerchant?.couponCodes ?? item.merchantUser?.couponCodes ?? null,
       }),
       merchantCouponCode: getMerchantCouponCode({
         sourceName: item.order.sourceName,
         discountCodes: item.order.discountCodes,
-        rawPayload: item.order.rawPayload,
+        rawPayload: null,
         assignedMerchantCouponCodes:
           item.order.assignedMerchant?.couponCodes ?? item.merchantUser?.couponCodes ?? null,
       }),
@@ -288,6 +287,7 @@ export async function fetchReturnsTrackingData(input: {
 export async function fetchReturnsReasonAnalytics(input: {
   companyId: string;
   yearMonth: string;
+  merchantScope?: MerchantOrderScope | null;
 }): Promise<ReturnsReasonAnalytics> {
   const yearMonth = isReturnsYearMonth(input.yearMonth)
     ? input.yearMonth
@@ -300,10 +300,13 @@ export async function fetchReturnsReasonAnalytics(input: {
   try {
     const groups = await prisma.orderReturn.groupBy({
       by: ["remarkTemplate", "actionStatus"],
-      where: {
-        companyId: input.companyId,
-        returnDate: { gte: range.start, lt: range.end },
-      },
+      where: await scopeOrderReturnWhere(
+        {
+          companyId: input.companyId,
+          returnDate: { gte: range.start, lt: range.end },
+        },
+        input.merchantScope,
+      ),
       _count: { _all: true },
     });
 

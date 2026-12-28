@@ -38,6 +38,18 @@ describe("createOsfRefreshHandler", () => {
     expect(run).toHaveBeenCalledWith("cosmo_1");
   });
 
+  it.each([null, undefined])("accepts a durable binding with expiresAt %s", async (expiresAt) => {
+    const bindings = JSON.parse(config);
+    const handle = createOsfRefreshHandler({
+      config: () => JSON.stringify({ portal_1: { ...bindings.portal_1, expiresAt } }),
+      run: vi.fn(async () => {}),
+      defer: vi.fn(),
+    });
+    const send = (headers: Record<string, string>) => handle(new Request("https://cosmo.test", { method: "POST", headers }));
+    expect((await send(good)).status).toBe(202);
+    expect((await send({ ...good, authorization: `Bearer ${"b".repeat(40)}` })).status).toBe(401);
+  });
+
   it.each([
     ["wrong token", { ...good, authorization: `Bearer ${"b".repeat(40)}` }, undefined],
     ["unknown company", { ...good, "x-portal-company-id": "portal_2" }, undefined],

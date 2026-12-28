@@ -631,7 +631,7 @@ export function TaskReminderBubbles() {
     const poll = () => {
       if (document.visibilityState === "visible") void loadReminders();
     };
-    const interval = window.setInterval(poll, 60_000);
+    const interval = window.setInterval(poll, 5 * 60_000);
     document.addEventListener("visibilitychange", poll);
     // Pages that change a reminder's source (e.g. Discontinued Items buttons) fire this so the
     // bubbles update at once instead of on the next poll.

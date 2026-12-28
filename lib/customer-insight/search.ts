@@ -12,6 +12,7 @@ import {
   releasePreviousNumberAllocations,
 } from "@/lib/customer-insight/phone-contact-collapse";
 import { pendingLoyaltySuggestion } from "@/lib/customer-insight/loyalty-outreach";
+import { findContactMastersByPhones } from "@/lib/contacts/find-by-phones";
 import { prisma } from "@/lib/prisma";
 import {
   CUSTOMER_INSIGHT_SEARCH_CAP,
@@ -97,40 +98,52 @@ export async function searchContactsByPhone(
     return { matches: [], truncated: false };
   }
 
-  const orFilters = queries.flatMap((query) => {
-    const complete = isCompletePhoneSearch(query);
-    return complete
-      ? buildExactPhoneSearchOrFilters(query)
-      : buildContactPhoneSearchOrFilters(query);
-  });
-  if (orFilters.length === 0) {
+  const searchSelect = {
+    id: true,
+    name: true,
+    phoneNumber: true,
+    email: true,
+    assignedMerchant: true,
+    loyaltyAssignedTier: true,
+    osRegLocation: true,
+    osRegBadgeStart: true,
+    osRegBadgeEnd: true,
+    phones: { select: { phoneNumber: true } },
+    emails: { select: { email: true } },
+    updatedAt: true,
+  } as const;
+  const allComplete = queries.every((query) => isCompletePhoneSearch(query));
+  const orFilters = allComplete
+    ? []
+    : queries.flatMap((query) =>
+        isCompletePhoneSearch(query)
+          ? buildExactPhoneSearchOrFilters(query)
+          : buildContactPhoneSearchOrFilters(query),
+      );
+  if (!allComplete && orFilters.length === 0) {
     return { matches: [], truncated: false };
   }
 
-  const rows = await prisma.contactMaster.findMany({
-    where: {
-      companyId,
-      OR: orFilters,
-    },
-    orderBy: [{ name: "asc" }, { id: "asc" }],
-    take: SEARCH_FETCH_LIMIT,
-    select: {
-      id: true,
-      name: true,
-      phoneNumber: true,
-      email: true,
-      assignedMerchant: true,
-      loyaltyAssignedTier: true,
-      osRegLocation: true,
-      osRegBadgeStart: true,
-      osRegBadgeEnd: true,
-      phones: { select: { phoneNumber: true } },
-      emails: { select: { email: true } },
-      updatedAt: true,
-    },
-  });
+  const rows = allComplete
+    ? (
+        await findContactMastersByPhones(
+          companyId,
+          [...new Set(queries.flatMap((query) => buildPhoneLookupVariants(query)))],
+          searchSelect,
+        )
+      )
+        .sort((a, b) => (a.name ?? "").localeCompare(b.name ?? "") || a.id.localeCompare(b.id))
+        .slice(0, SEARCH_FETCH_LIMIT)
+    : await prisma.contactMaster.findMany({
+        where: {
+          companyId,
+          OR: orFilters,
+        },
+        orderBy: [{ name: "asc" }, { id: "asc" }],
+        take: SEARCH_FETCH_LIMIT,
+        select: searchSelect,
+      });
 
-  const allComplete = queries.every((query) => isCompletePhoneSearch(query));
   const filtered = allComplete
     ? rows.filter((row) => contactMatchesAnyPhoneQuery(row, queries))
     : rows;

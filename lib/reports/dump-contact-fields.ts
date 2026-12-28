@@ -2,7 +2,7 @@ import {
   lastPurchaseAtForCheckoutPhones,
   lookupLastPurchaseAtByPhones,
 } from "@/lib/abandoned-checkout-last-purchase"
-import { prisma } from "@/lib/prisma"
+import { findContactMastersByPhones } from "@/lib/contacts/find-by-phones"
 import {
   buildPhoneLookupVariants,
   canonicalPhoneForErpCustomerId,
@@ -74,21 +74,12 @@ export async function loadDumpContactFieldsByPhones(
     (async () => {
       for (let i = 0; i < variantList.length; i += 400) {
         const chunk = variantList.slice(i, i + 400)
-        const rows = await prisma.contactMaster.findMany({
-          where: {
-            companyId,
-            OR: [
-              { phoneNumber: { in: chunk } },
-              { phones: { some: { phoneNumber: { in: chunk } } } },
-            ],
-          },
-          select: {
-            phoneNumber: true,
-            lastPurchaseAt: true,
-            purchaseLastOrderAt: true,
-            assignedMerchant: true,
-            phones: { select: { phoneNumber: true } },
-          },
+        const rows = await findContactMastersByPhones(companyId, chunk, {
+          phoneNumber: true,
+          lastPurchaseAt: true,
+          purchaseLastOrderAt: true,
+          assignedMerchant: true,
+          phones: { select: { phoneNumber: true } },
         })
         contacts.push(...rows)
       }

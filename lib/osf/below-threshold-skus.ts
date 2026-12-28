@@ -46,8 +46,20 @@ export async function listBelowThresholdSkus(
   const q = opts?.q?.trim().toLowerCase() ?? "";
   const [columns, profiles, ropRows, catalog] = await Promise.all([
     resolveOsfColumns(companyId),
-    prisma.productOsfProfile.findMany({ where: { companyId } }),
-    prisma.productOsfRop.findMany({ where: { companyId } }),
+    prisma.productOsfProfile.findMany({
+      where: { companyId },
+      select: {
+        sku: true,
+        shopAvailability: true,
+        ogfPrice: true,
+        targetPurchaseRate: true,
+        reorderThresholdPercent: true,
+      },
+    }),
+    prisma.productOsfRop.findMany({
+      where: { companyId },
+      select: { sku: true, columnKey: true, ropQty: true },
+    }),
     prisma.productItem.findMany({
       where: {
         companyId,

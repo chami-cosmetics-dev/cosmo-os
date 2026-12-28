@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 
+import { attachSlimOrderRawPayloads } from "@/lib/orders/slim-raw-payload";
 import { prisma } from "@/lib/prisma";
 import { getCustomerName, formatAddress, formatIsoDate } from "@/lib/reports/csv";
 import { joinDumpCouponCodes } from "@/lib/reports/order-dump";
@@ -58,14 +59,14 @@ export async function loadSalesReportInputs(companyId: string, fromDate: string,
   const rangeStart = new Date(`${fromDate}T00:00:00.000Z`);
   const reportEnd = new Date(`${toDate}T00:00:00.000Z`);
   reportEnd.setUTCDate(reportEnd.getUTCDate() + 1);
-  const orders = await prisma.order.findMany({
+  const orders = await attachSlimOrderRawPayloads(await prisma.order.findMany({
     where: { companyId, createdAt: { gte: rangeStart, lt: reportEnd } }, orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
-      name: true, orderNumber: true, shopifyOrderId: true, erpnextInvoiceId: true, sourceName: true, totalPrice: true, totalDiscounts: true, totalShipping: true, shippingLines: true, createdAt: true, financialStatus: true, fulfillmentStage: true, deliveryCompleteAt: true, invoiceCompleteAt: true, customerEmail: true, customerPhone: true, shippingAddress: true, billingAddress: true, rawPayload: true, discountCodes: true, erpnextWarehouse: true,
+      id: true, name: true, orderNumber: true, shopifyOrderId: true, erpnextInvoiceId: true, sourceName: true, totalPrice: true, totalDiscounts: true, totalShipping: true, shippingLines: true, createdAt: true, financialStatus: true, fulfillmentStage: true, deliveryCompleteAt: true, invoiceCompleteAt: true, customerEmail: true, customerPhone: true, shippingAddress: true, billingAddress: true, discountCodes: true, erpnextWarehouse: true,
       assignedMerchant: { select: { email: true, couponCodes: true } }, companyLocation: { select: { name: true, erpnextCompany: true, erpnextInstance: { select: { baseUrl: true, apiKey: true, apiSecret: true } } } },
       lineItems: { select: { quantity: true, price: true, productItem: { select: { sku: true, vendor: { select: { name: true } } } } } },
     },
-  });
+  }));
   const dump2 = [SALES_REPORT_DUMP2_HEADERS as unknown as string[]];
   const dump3 = [SALES_REPORT_DUMP3_HEADERS as unknown as string[]];
   const itemList = [SALES_REPORT_ITEM_HEADERS as unknown as string[]];

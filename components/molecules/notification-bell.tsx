@@ -98,7 +98,7 @@ export function NotificationBell() {
     const poll = () => {
       if (document.visibilityState === "visible") void loadNotifications();
     };
-    const interval = window.setInterval(poll, 30000);
+    const interval = window.setInterval(poll, 5 * 60_000);
     document.addEventListener("visibilitychange", poll);
     return () => {
       window.clearTimeout(initial);

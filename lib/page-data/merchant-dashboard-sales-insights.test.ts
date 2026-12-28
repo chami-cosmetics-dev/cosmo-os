@@ -122,6 +122,18 @@ describe("resolveInsightsDeliveredYmd", () => {
     ).toBe("2026-11-01");
   });
 
+  it("dates POS by extracted postingDate when rawPayload is omitted", () => {
+    expect(
+      resolveInsightsDeliveredYmd({
+        sourceName: "erpnext-pos",
+        fulfillmentStage: "invoice_complete",
+        deliveryCompleteAt: new Date("2026-12-01T12:00:00.000+05:30"),
+        createdAt,
+        postingDate: "2026-11-01",
+      }),
+    ).toBe("2026-11-01");
+  });
+
   it("falls back to POS created day when posting_date missing", () => {
     expect(
       resolveInsightsDeliveredYmd({

@@ -82,12 +82,12 @@ function sortBuckets(
 function orderTrackingCoupons(order: {
   sourceName: string | null;
   discountCodes: unknown;
-  rawPayload: unknown;
+  rawPayload?: unknown;
 }): string[] {
   const merchantCouponCode = getMerchantCouponCode({
     sourceName: order.sourceName,
     discountCodes: order.discountCodes,
-    rawPayload: order.rawPayload,
+    rawPayload: order.rawPayload ?? null,
     assignedMerchantCouponCodes: null,
     joinAllDiscountCodes: true,
   });
@@ -159,7 +159,6 @@ export async function fetchMerchantCosmeticsLkBreakdown(
       deliveryCompleteAt: true,
       invoiceCompleteAt: true,
       discountCodes: true,
-      rawPayload: true,
       paymentGatewayPrimary: true,
       lineItems: {
         select: {

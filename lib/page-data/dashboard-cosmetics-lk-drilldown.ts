@@ -197,7 +197,6 @@ export async function fetchCosmeticsLkDrilldown(
         deliveryCompleteAt: true,
         invoiceCompleteAt: true,
         discountCodes: true,
-        rawPayload: true,
         paymentGatewayPrimary: true,
         assignedMerchant: {
           select: dashboardMerchantUserSelect,
@@ -233,7 +232,7 @@ export async function fetchCosmeticsLkDrilldown(
     const merchantCouponCode = getMerchantCouponCode({
       sourceName: order.sourceName,
       discountCodes: order.discountCodes,
-      rawPayload: order.rawPayload,
+      rawPayload: null,
       assignedMerchantCouponCodes: order.assignedMerchant?.couponCodes ?? null,
       joinAllDiscountCodes: true,
     });
@@ -321,7 +320,7 @@ export async function fetchCosmeticsLkDrilldown(
     const discountCode = getOrderDiscountCouponCode({
       sourceName: order.sourceName,
       discountCodes: order.discountCodes,
-      rawPayload: order.rawPayload,
+      rawPayload: null,
     });
     if (discountCode) {
       const codeKey = discountCode.trim().toLowerCase();

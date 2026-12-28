@@ -1,5 +1,5 @@
+import { findContactMastersByPhones } from "@/lib/contacts/find-by-phones";
 import { phoneMatchKeys } from "@/lib/contacts/purchase-summary-export";
-import { prisma } from "@/lib/prisma";
 
 export type AllocatedMerchantPhoneSource = {
   assignedMerchant: string | null;
@@ -78,26 +78,13 @@ export async function loadAllocatedMerchantByPhone(
   const phoneFilter = allocationLookupPhones(phones);
   if (phoneFilter.length === 0) return map;
 
-  const rows = await prisma.contactMaster.findMany({
-    where: {
-      companyId,
-      AND: [
-        { assignedMerchant: { not: null } },
-        { assignedMerchant: { not: "" } },
-        {
-          OR: [
-            { phoneNumber: { in: phoneFilter } },
-            { phones: { some: { phoneNumber: { in: phoneFilter } } } },
-          ],
-        },
-      ],
-    },
-    select: {
+  const rows = (
+    await findContactMastersByPhones(companyId, phoneFilter, {
       assignedMerchant: true,
       phoneNumber: true,
       phones: { select: { phoneNumber: true } },
-    },
-  });
+    })
+  ).filter((row) => Boolean(row.assignedMerchant?.trim()));
   for (const row of rows) {
     indexAllocatedMerchantByPhones(map, row);
   }

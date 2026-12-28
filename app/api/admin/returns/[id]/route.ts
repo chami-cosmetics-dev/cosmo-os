@@ -15,6 +15,7 @@ import {
 } from "@/lib/return-rearrange-original-payment";
 import { writeAuditLog } from "@/lib/audit-log";
 import { isCitypakCourier, isRiderReturn } from "@/lib/courier";
+import { loadMerchantOrderScope, merchantScopeOwnsOrder } from "@/lib/merchant-order-scope";
 import { prisma } from "@/lib/prisma";
 import { canPerformReturnAction, isStoreRearrangeAction } from "@/lib/return-action-access";
 import { requirePermission } from "@/lib/rbac";
@@ -91,7 +92,6 @@ export async function PUT(
     return NextResponse.json({ error: "No company associated with your account" }, { status: 404 });
   }
 
-  // returns.manage can act on any company return (same visibility as returns.read).
   const existing = await prisma.orderReturn.findFirst({
     where: {
       id: parsedId.data,
@@ -111,12 +111,18 @@ export async function PUT(
           paymentGatewayNames: true,
           revertedFromInvoiceCompleteAt: true,
           companyLocationId: true,
+          discountCodes: true,
         },
       },
     },
   });
 
   if (!existing) {
+    return NextResponse.json({ error: "Returned order not found" }, { status: 404 });
+  }
+
+  const merchantScope = await loadMerchantOrderScope(companyId, viewerUserId, auth.context!.roleNames);
+  if (merchantScope && !merchantScopeOwnsOrder(merchantScope, existing.order.discountCodes)) {
     return NextResponse.json({ error: "Returned order not found" }, { status: 404 });
   }
 

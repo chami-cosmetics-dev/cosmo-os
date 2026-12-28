@@ -6,10 +6,8 @@ import type {
   MonthlySalesHistoryRow,
   MonthlySalesHistoryStatus,
 } from "@/lib/merchant-dashboard/motivation-types";
-import {
-  buildDashboardSalesDateFilter,
-  isDashboardSalesOrderEligible,
-} from "@/lib/page-data/dashboard-sales";
+import { isDashboardSalesOrderEligible } from "@/lib/page-data/dashboard-sales";
+import { loadMerchantHistoryOrders } from "@/lib/page-data/merchant-dashboard-orders";
 import type { DashboardSalesDateType } from "@/lib/page-data/dashboard-overview-shared";
 import { formatAppIsoDate } from "@/lib/format-datetime";
 import { prisma } from "@/lib/prisma";
@@ -185,35 +183,22 @@ export async function fetchMerchantSalesHistory(
 
   const fromDate = parseDayStartUtc(historyFrom);
   const toDate = parseDayEndUtc(historyTo);
-  const dateFilter = buildDashboardSalesDateFilter({
-    fromDate,
-    toDate,
-    dateType,
-  });
+  if (fromDate > toDate) {
+    return {
+      daily: buildDailyHistoryRows(currentYearMonth, todayYmd, new Map()),
+      monthly: yearMonths.map((ym) => ({
+        yearMonth: ym,
+        total: 0,
+        orderCount: 0,
+        targetAmount: null,
+        percent: null,
+        status: "no_target" as const,
+      })),
+    };
+  }
 
   const [orders, targets, callCountByDay] = await Promise.all([
-    prisma.order.findMany({
-      where: { companyId, ...dateFilter },
-      select: {
-        companyLocationId: true,
-        companyLocation: {
-          select: { name: true, defaultMerchantUserId: true },
-        },
-        assignedMerchantId: true,
-        totalPrice: true,
-        totalShipping: true,
-        shippingLines: true,
-        sourceName: true,
-        financialStatus: true,
-        fulfillmentStatus: true,
-        fulfillmentStage: true,
-        deliveryCompleteAt: true,
-        invoiceCompleteAt: true,
-        discountCodes: true,
-        rawPayload: true,
-        createdAt: true,
-      },
-    }),
+    loadMerchantHistoryOrders(companyId, historyFrom, historyTo, dateType),
     prisma.merchantMonthlyTarget.findMany({
       where: {
         companyId,
@@ -246,7 +231,7 @@ export async function fetchMerchantSalesHistory(
     const merchantCouponCode = getMerchantCouponCode({
       sourceName: order.sourceName,
       discountCodes: order.discountCodes,
-      rawPayload: order.rawPayload,
+      rawPayload: null,
       assignedMerchantCouponCodes: null,
       joinAllDiscountCodes: true,
     });

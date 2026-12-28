@@ -51,7 +51,7 @@ describe("supplier-order coverage snapshot", () => {
     expect(result.totalOrderQty.get("A")).toBe(8);
     expect(result.snapshots.get("ZERO")).toMatchObject({totalStock: "0", totalRop: "0"});
     expect(getAllOsfErpInstances).toHaveBeenCalledWith("company");
-    expect(prisma.productOsfRop.findMany).toHaveBeenCalledWith({where:{companyId:"company",sku:{in:["A","ZERO"]}}});
+    expect(prisma.productOsfRop.findMany).toHaveBeenCalledWith({where:{companyId:"company",sku:{in:["A","ZERO"]}},select:{sku:true,columnKey:true,ropQty:true}});
   });
 
   it("still sends Total Stock when some warehouses have no bin (workbook treats missing as 0)", async () => {

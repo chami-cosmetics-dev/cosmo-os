@@ -142,7 +142,7 @@ async function handleGet(request: NextRequest) {
     (context.roleNames as string[]) ?? []
   );
 
-  // Badge polls every 30s — skip reconcile/dismiss writes unless ?full=1 (dropdown open).
+  // Badge polls every 5 min — skip reconcile/dismiss writes unless ?full=1 (dropdown open).
   const full = request.nextUrl.searchParams.get("full") === "1";
   if (full) {
     await reconcilePendingApprovalsForVoidedOrders(companyId);

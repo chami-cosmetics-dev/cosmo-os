@@ -99,7 +99,10 @@ export async function computeRopSuggestions(input: {
       },
       orderBy: { updatedAt: "desc" },
     }),
-    prisma.productOsfRop.findMany({ where: { companyId: input.companyId } }),
+    prisma.productOsfRop.findMany({
+      where: { companyId: input.companyId },
+      select: { sku: true, columnKey: true, ropQty: true },
+    }),
   ]);
 
   const ropBySku = new Map<string, number>();

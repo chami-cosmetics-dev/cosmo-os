@@ -553,7 +553,6 @@ export async function fetchDashboardSalesByLocationMerchant(
         deliveryCompleteAt: true,
         invoiceCompleteAt: true,
         discountCodes: true,
-        rawPayload: true,
         assignedMerchant: {
           select: dashboardMerchantUserSelect,
         },
@@ -604,7 +603,7 @@ export async function fetchDashboardSalesByLocationMerchant(
     const merchantCouponCode = getMerchantCouponCode({
       sourceName: order.sourceName,
       discountCodes: order.discountCodes,
-      rawPayload: order.rawPayload,
+      rawPayload: null,
       assignedMerchantCouponCodes: order.assignedMerchant?.couponCodes ?? null,
       joinAllDiscountCodes: true,
     });
@@ -769,7 +768,6 @@ export async function fetchDashboardSalesByLocationGateway(
         deliveryOutcome: true,
         deliveryCompleteAt: true,
         invoiceCompleteAt: true,
-        rawPayload: true,
         paymentGatewayPrimary: true,
       },
     }),

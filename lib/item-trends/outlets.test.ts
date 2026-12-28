@@ -19,6 +19,7 @@ function col(partial: Partial<OsfResolvedColumn> & { key: string; label: string 
     directWarehouses: [],
     includeInStock: true,
     includeInRop: true,
+    allocationPriority: 2,
     sortOrder: 0,
     active: true,
     warehouses: [],
