@@ -34,7 +34,6 @@ export async function GET(request: NextRequest) {
   const parsed = merchantDashboardPageDataQuerySchema.safeParse({
     merchantUserId: raw.merchantUserId || undefined,
     yearMonth: raw.yearMonth || undefined,
-    showCustomerLists: raw.showCustomerLists || undefined,
     fromDate: raw.fromDate || undefined,
     toDate: raw.toDate || undefined,
   });
@@ -57,7 +56,6 @@ export async function GET(request: NextRequest) {
       viewerIsAdmin || hasPermission(context, "dashboard.merchant_targets.manage"),
     selectedMerchantId: parsed.data.merchantUserId,
     yearMonth: parsed.data.yearMonth,
-    showCustomerLists: parsed.data.showCustomerLists,
     fromDate: parsed.data.fromDate,
     toDate: parsed.data.toDate,
   });

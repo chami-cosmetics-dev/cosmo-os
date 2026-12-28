@@ -12,6 +12,8 @@ import {
   isWholesaleTrackingCode,
   orderIsWholesale,
 } from "@/lib/merchant-wholesale";
+import { Prisma } from "@prisma/client";
+
 import { prisma } from "@/lib/prisma";
 import { salesAmountExcludingShipping } from "@/lib/sales-amount-excluding-shipping";
 
@@ -129,14 +131,17 @@ function isReturned(stage: string | null): boolean {
   return s === "returned" || s === "returned_to_store";
 }
 
+function normalizePostingDate(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const ymd = value.trim().slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? ymd : null;
+}
+
 function postingDateFromRawPayload(rawPayload: unknown): string | null {
   if (!rawPayload || typeof rawPayload !== "object" || Array.isArray(rawPayload)) {
     return null;
   }
-  const value = (rawPayload as Record<string, unknown>).posting_date;
-  if (typeof value !== "string") return null;
-  const ymd = value.trim().slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(ymd) ? ymd : null;
+  return normalizePostingDate((rawPayload as Record<string, unknown>).posting_date);
 }
 
 /**
@@ -151,9 +156,14 @@ export function resolveInsightsDeliveredYmd(order: {
   deliveryCompleteAt: Date | null;
   createdAt: Date;
   rawPayload?: unknown;
+  postingDate?: string | null;
 }): string | null {
   if (isPosOrderSource(order.sourceName)) {
-    return postingDateFromRawPayload(order.rawPayload) ?? formatAppIsoDate(order.createdAt);
+    return (
+      postingDateFromRawPayload(order.rawPayload) ??
+      normalizePostingDate(order.postingDate) ??
+      formatAppIsoDate(order.createdAt)
+    );
   }
   const stage = normalize(order.fulfillmentStage);
   if (
@@ -198,6 +208,7 @@ export async function fetchMerchantSalesInsights(
       ],
     },
     select: {
+      id: true,
       totalPrice: true,
       totalShipping: true,
       shippingLines: true,
@@ -215,16 +226,19 @@ export async function fetchMerchantSalesInsights(
       deliveryCompleteAt: true,
       invoiceCompleteAt: true,
       discountCodes: true,
-      rawPayload: true,
     },
   });
+
+  const postingDateById = await loadPosPostingDates(
+    orders.filter((order) => isPosOrderSource(order.sourceName)).map((order) => order.id),
+  );
 
   const rows: InsightsSourceOrder[] = [];
   for (const order of orders) {
     const merchantCouponCode = getMerchantCouponCode({
       sourceName: order.sourceName,
       discountCodes: order.discountCodes,
-      rawPayload: order.rawPayload,
+      rawPayload: null,
       assignedMerchantCouponCodes: null,
       joinAllDiscountCodes: true,
     });
@@ -254,7 +268,7 @@ export async function fetchMerchantSalesInsights(
             fulfillmentStage: order.fulfillmentStage,
             deliveryCompleteAt: order.deliveryCompleteAt,
             createdAt: order.createdAt,
-            rawPayload: order.rawPayload,
+            postingDate: postingDateById.get(order.id) ?? null,
           })
         : null;
 
@@ -270,4 +284,21 @@ export async function fetchMerchantSalesInsights(
   }
 
   return buildMerchantSalesInsights({ todayYmd, orders: rows });
+}
+
+async function loadPosPostingDates(orderIds: string[]) {
+  const postingDateById = new Map<string, string>();
+  for (let i = 0; i < orderIds.length; i += 500) {
+    const slice = orderIds.slice(i, i + 500);
+    const rows = await prisma.$queryRaw<Array<{ id: string; postingDate: string | null }>>`
+      SELECT id, "rawPayload"->>'posting_date' AS "postingDate"
+      FROM "Order"
+      WHERE id IN (${Prisma.join(slice)})
+    `;
+    for (const row of rows) {
+      const ymd = normalizePostingDate(row.postingDate);
+      if (ymd) postingDateById.set(row.id, ymd);
+    }
+  }
+  return postingDateById;
 }

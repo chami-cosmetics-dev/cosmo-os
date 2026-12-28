@@ -1,5 +1,6 @@
 import * as ExcelJS from "exceljs";
 import { Prisma } from "@prisma/client";
+import { attachSlimOrderRawPayloads } from "@/lib/orders/slim-raw-payload";
 import { prisma } from "@/lib/prisma";
 import { salesAmountExcludingShipping } from "@/lib/sales-amount-excluding-shipping";
 import { getMerchantCouponCode } from "@/lib/order-merchant-coupon";
@@ -62,10 +63,10 @@ export function validateVaultSettings(value: unknown): value is VaultReportSetti
 
 export async function vaultReport(companyId: string, from: string, to: string, promotion?: { codes: string[]; mode: "exact" | "starts" | "contains" }) {
   const settings = await vaultSettings(companyId);
-  const orders = await prisma.order.findMany({ where: { companyId, createdAt: { gte: new Date(`${from}T00:00:00.000Z`), lt: new Date(new Date(`${to}T00:00:00.000Z`).getTime() + 86400000) } }, select: {
-    name: true, erpnextInvoiceId: true, totalPrice: true, totalShipping: true, shippingLines: true, discountCodes: true, rawPayload: true, sourceName: true, createdAt: true, financialStatus: true, fulfillmentStage: true, erpnextWarehouse: true,
+  const orders = await attachSlimOrderRawPayloads(await prisma.order.findMany({ where: { companyId, createdAt: { gte: new Date(`${from}T00:00:00.000Z`), lt: new Date(new Date(`${to}T00:00:00.000Z`).getTime() + 86400000) } }, select: {
+    id: true, name: true, erpnextInvoiceId: true, totalPrice: true, totalShipping: true, shippingLines: true, discountCodes: true, sourceName: true, createdAt: true, financialStatus: true, fulfillmentStage: true, erpnextWarehouse: true,
     companyLocation: { select: { name: true, erpnextCompany: true } }, assignedMerchant: { select: { email: true, couponCodes: true } },
-  } });
+  } }));
   const mapped = new Map(settings.mappings.map(x => [x.code.trim().toLowerCase(), x.merchant.trim()]));
   const warehouse = new Map(settings.warehouseMappings.map(x => [x.from.trim().toLowerCase(), x.to.trim()]));
   const emails = new Map(settings.emailMappings.map(x => [x.from.trim().toLowerCase(), x.to.trim()]));

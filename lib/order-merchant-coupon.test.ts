@@ -26,6 +26,19 @@ describe("order-merchant-coupon", () => {
     ).toBeNull();
   });
 
+  it("reads ERP merchant coupon from discountCodes when rawPayload is omitted", () => {
+    expect(
+      getMerchantCouponCode({
+        sourceName: "erpnext",
+        discountCodes: [
+          { code: "SV20", amount: 1500 },
+          { code: "MER99-Dinuli", amount: 0 },
+        ],
+        rawPayload: null,
+      }),
+    ).toBe("MER99-Dinuli");
+  });
+
   it("resolveOrderMerchantLabel prefers assigned merchant over coupon code", () => {
     expect(
       resolveOrderMerchantLabel({

@@ -8,6 +8,7 @@ import { resolveMobileSpecialDelivery } from "@/lib/mobile/special-delivery";
 import { mobileDeliveriesQuerySchema } from "@/lib/mobile/validation";
 import { parseAppCalendarDayEnd, parseAppCalendarDayStart } from "@/lib/format-datetime";
 import { incentiveForOrder, loadRiderIncentiveContext } from "@/lib/rider-incentive-resolve";
+import { attachSlimOrderRawPayloads } from "@/lib/orders/slim-raw-payload";
 import { prisma } from "@/lib/prisma";
 import { loadSplitCashCollectByOrderIds } from "@/lib/order-split-payment";
 
@@ -21,7 +22,6 @@ const orderInclude = {
   totalPrice: true,
   totalShipping: true,
   shippingLines: true,
-  rawPayload: true,
   sourceName: true,
   discountCodes: true,
   currency: true,
@@ -155,6 +155,7 @@ export async function GET(request: NextRequest) {
       : Promise.resolve(null),
   ]);
 
+  await attachSlimOrderRawPayloads(tasks.map((task) => task.order));
   const cashByOrder = await loadSplitCashCollectByOrderIds(tasks.map((task) => task.order.id));
 
   const hasMore =

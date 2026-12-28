@@ -27,6 +27,7 @@ describe("pageHandoverDeliveries", () => {
     locationName: company,
     cashAmount: "100.00",
     paymentMethod: "cod" as const,
+    paymentLabel: null,
     paymentGatewayPrimary: "Cash",
     invoiceCompleteAt: null,
     fulfillmentStage: "delivery_complete" as const,

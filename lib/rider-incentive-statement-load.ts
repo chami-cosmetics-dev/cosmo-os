@@ -24,6 +24,7 @@ import {
   groupIncentiveStatement,
   type IncentiveStatementInput,
 } from "@/lib/rider-incentive-statement";
+import { attachSlimOrderRawPayloads } from "@/lib/orders/slim-raw-payload";
 import { prisma } from "@/lib/prisma";
 
 const statementTaskSelect = {
@@ -44,8 +45,8 @@ const statementTaskSelect = {
       invoiceCompleteAt: true,
       totalShipping: true,
       shippingLines: true,
+      id: true,
       shippingAddress: true,
-      rawPayload: true,
       sourceName: true,
       discountCodes: true,
       companyLocation: { select: { name: true, erpnextCompany: true } },
@@ -136,6 +137,7 @@ async function loadCompletedStatementTasks(input: {
     loadRiderIncentiveContext(),
     prisma.riderDeliveryChargeRule.findMany({ select: { labelKey: true, label: true } }),
   ]);
+  await attachSlimOrderRawPayloads(tasks.map((task) => task.order));
   const districtLabelByKey = new Map(
     chargeRules.map((rule) => [
       normalizeShippingRuleLabelKey(rule.labelKey),

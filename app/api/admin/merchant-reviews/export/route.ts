@@ -267,7 +267,6 @@ export async function GET(request: NextRequest) {
         customerPhone: true,
         shippingAddress: true,
         discountCodes: true,
-        rawPayload: true,
         assignedMerchant: {
           select: {
             id: true,
@@ -315,7 +314,7 @@ export async function GET(request: NextRequest) {
       reviewMerchant: resolveReviewMerchant({
         sourceName: order.sourceName,
         discountCodes: order.discountCodes,
-        rawPayload: order.rawPayload,
+        rawPayload: null,
         assignedMerchantId: order.assignedMerchant?.id ?? null,
         assignedMerchant: order.assignedMerchant,
         couponToMerchant,

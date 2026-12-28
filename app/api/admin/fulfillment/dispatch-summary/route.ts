@@ -9,6 +9,7 @@ import { resolveFalconExportGroupKey } from "@/lib/falcon-waybill-brand";
 import { resolveCustomerPhone } from "@/lib/order-sms-resolvers";
 import { getMerchantCouponCode, resolveOrderMerchantLabel } from "@/lib/order-merchant-coupon";
 import { loadSplitPaymentLinesByOrderIds } from "@/lib/order-split-payment";
+import { attachSlimOrderRawPayloads } from "@/lib/orders/slim-raw-payload";
 import { prisma } from "@/lib/prisma";
 import { buildCsv, formatDispatchOrderReference } from "@/lib/reports/csv";
 import { formatAppIsoDate } from "@/lib/format-datetime";
@@ -122,7 +123,7 @@ async function fetchDispatchGroups(
     ? { gte: range.from, lte: range.to }
     : undefined;
 
-  const orders = await prisma.order.findMany({
+  const orders = await attachSlimOrderRawPayloads(await prisma.order.findMany({
     where: {
       companyId,
       ...(status === "pending"
@@ -150,7 +151,6 @@ async function fetchDispatchGroups(
       customerEmail: true,
       shippingAddress: true,
       billingAddress: true,
-      rawPayload: true,
       totalPrice: true,
       subtotalPrice: true,
       totalShipping: true,
@@ -170,7 +170,7 @@ async function fetchDispatchGroups(
       companyLocation: { select: { name: true } },
       assignedMerchant: { select: { name: true, email: true, mobile: true, couponCodes: true } },
     },
-  });
+  }));
 
   const orderIds = orders.map((order) => order.id);
   const [splitByOrder, pendingByOrder] = await Promise.all([

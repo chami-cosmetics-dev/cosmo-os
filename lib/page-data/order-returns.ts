@@ -144,7 +144,7 @@ export async function fetchReturnsTrackingData(input: {
       where: {
         companyId: input.companyId,
         actionStatus: "pending",
-        order: { financialStatus: { equals: "voided", mode: "insensitive" } },
+        order: { financialStatus: "voided" },
       },
       data: { actionStatus: "solved", actionDate: new Date() },
     });
@@ -189,7 +189,6 @@ export async function fetchReturnsTrackingData(input: {
             paymentGatewayNames: true,
             sourceName: true,
             discountCodes: true,
-            rawPayload: true,
             shippingAddress: true,
             revertedFromInvoiceCompleteAt: true,
             customer: { select: { firstName: true, lastName: true } },
@@ -223,14 +222,14 @@ export async function fetchReturnsTrackingData(input: {
         assignedMerchant: item.merchantUser ?? item.order.assignedMerchant,
         sourceName: item.order.sourceName,
         discountCodes: item.order.discountCodes,
-        rawPayload: item.order.rawPayload,
+        rawPayload: null,
         assignedMerchantCouponCodes:
           item.order.assignedMerchant?.couponCodes ?? item.merchantUser?.couponCodes ?? null,
       }),
       merchantCouponCode: getMerchantCouponCode({
         sourceName: item.order.sourceName,
         discountCodes: item.order.discountCodes,
-        rawPayload: item.order.rawPayload,
+        rawPayload: null,
         assignedMerchantCouponCodes:
           item.order.assignedMerchant?.couponCodes ?? item.merchantUser?.couponCodes ?? null,
       }),

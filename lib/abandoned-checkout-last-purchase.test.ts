@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   $queryRaw: vi.fn(async () => []),
   contactMaster: { findMany: vi.fn(async () => []) },
+  contactPhone: { findMany: vi.fn(async () => []) },
 }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 

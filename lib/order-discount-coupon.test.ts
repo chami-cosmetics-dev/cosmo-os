@@ -37,6 +37,19 @@ describe("getOrderDiscountCouponCode", () => {
     ).toBe("SV20");
   });
 
+  it("returns ERP coupon from discountCodes when rawPayload is omitted", () => {
+    expect(
+      getOrderDiscountCouponCode({
+        sourceName: "erpnext",
+        discountCodes: [
+          { code: "MER99-Dinuli", amount: 0 },
+          { code: "SV20" },
+        ],
+        rawPayload: null,
+      }),
+    ).toBe("SV20");
+  });
+
   it("returns ERP coupon from rawPayload when not in discountCodes", () => {
     expect(
       getOrderDiscountCouponCode({

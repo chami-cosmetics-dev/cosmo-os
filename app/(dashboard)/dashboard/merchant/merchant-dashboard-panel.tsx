@@ -368,8 +368,6 @@ function LocationSharePieTooltip({
 const PIE_COLORS = ["#0d9488", "#f59e0b", "#6366f1", "#ef4444", "#14b8a6", "#a855f7", "#64748b"];
 const SELF_SHARE_COLOR = "#0d9488";
 const OTHERS_SHARE_COLOR = "#64748b";
-/** Preview size for ranked customer lists; View more reveals the rest. */
-const TOP_CUSTOMERS_PREVIEW = 5;
 
 function renderActiveCohortDonutShape(props: {
   cx?: number;
@@ -459,8 +457,6 @@ export function MerchantDashboardPanel({ initialData }: Props) {
     dir: "asc" | "desc";
   }>({ key: "default", dir: "desc" });
   const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [showAllToday, setShowAllToday] = useState(false);
-  const [showAllLifetime, setShowAllLifetime] = useState(false);
   const [peerPeriod, setPeerPeriod] = useState<"today" | "mtd">("today");
   const [cohortPieActiveIndex, setCohortPieActiveIndex] = useState<number | null>(
     null,
@@ -504,9 +500,6 @@ export function MerchantDashboardPanel({ initialData }: Props) {
   const [salesMovementLoading, setSalesMovementLoading] = useState(false);
   const [salesChangePeriod, setSalesChangePeriod] = useState<"today" | "mtd">(
     "mtd",
-  );
-  const [showCustomerLists, setShowCustomerLists] = useState(
-    initialData.showCustomerLists ?? false,
   );
   const [rangeFrom, setRangeFrom] = useState(
     initialData.rangeFromYmd ?? initialData.fromYmd,
@@ -560,8 +553,6 @@ export function MerchantDashboardPanel({ initialData }: Props) {
         ? String(Math.round(initialData.wholesaleTarget.targetAmount))
         : "",
     );
-    setShowAllToday(false);
-    setShowAllLifetime(false);
     setInvoiceDay(initialData.dailyInvoicesYmd);
     setDailyInvoices(initialData.dailyInvoices);
     setDailyInvoicesTotal(initialData.dailyInvoicesTotal);
@@ -575,21 +566,18 @@ export function MerchantDashboardPanel({ initialData }: Props) {
   async function reload(
     nextMerchantId: string,
     opts?: {
-      showCustomerLists?: boolean;
       fromDate?: string;
       toDate?: string;
     },
   ) {
     setBusyKey("reload");
     try {
-      const lists = opts?.showCustomerLists ?? showCustomerLists;
       const from = opts?.fromDate ?? rangeFrom;
       const to = opts?.toDate ?? rangeTo;
       const params = new URLSearchParams({
         merchantUserId: nextMerchantId,
         yearMonth: data.yearMonth,
       });
-      if (lists) params.set("showCustomerLists", "true");
       if (from) params.set("fromDate", from);
       if (to) params.set("toDate", to);
       const res = await fetch(`/api/admin/merchant-dashboard/page-data?${params}`);
@@ -622,9 +610,6 @@ export function MerchantDashboardPanel({ initialData }: Props) {
             ? String(Math.round(json.wholesaleTarget.targetAmount))
             : "",
         );
-        setShowAllToday(false);
-        setShowAllLifetime(false);
-        setShowCustomerLists(Boolean(json.showCustomerLists));
         setRangeFrom(json.rangeFromYmd ?? json.fromYmd);
         setRangeTo(json.rangeToYmd ?? json.toYmd);
         setInvoiceDay(json.dailyInvoicesYmd);
@@ -2716,200 +2701,6 @@ export function MerchantDashboardPanel({ initialData }: Props) {
             </div>
           </CardContent>
         </Card>
-      </div>
-
-      <div className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-medium">Customer lists</p>
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={showCustomerLists || data.showCustomerLists}
-              disabled={isBusy}
-              onChange={(e) => {
-                const next = e.target.checked;
-                setShowCustomerLists(next);
-                void reload(merchantId, { showCustomerLists: next });
-              }}
-            />
-            Show daily / lifetime customer lists
-          </label>
-        </div>
-      <div className="grid gap-4 lg:grid-cols-2">
-        {showCustomerLists || data.showCustomerLists ? (
-          <>
-        <Card>
-          <CardHeader className="space-y-1">
-            <CardTitle className="text-base">Daily top customers</CardTitle>
-            <p className="text-muted-foreground text-xs">
-              Today ({data.topCustomersTodayYmd}) — your allocated contacts,
-              ranked by today’s purchase amount. Grouped by phone or email.
-            </p>
-          </CardHeader>
-          <CardContent>
-            {data.topCustomersToday.length === 0 ? (
-              <p className="text-muted-foreground text-sm">
-                No purchases from your allocated contacts today.
-              </p>
-            ) : (
-              <>
-                <ul className="space-y-2">
-                  {(showAllToday
-                    ? data.topCustomersToday
-                    : data.topCustomersToday.slice(0, TOP_CUSTOMERS_PREVIEW)
-                  ).map((customer, index) => {
-                    const maxTotal = Math.max(1, data.topCustomersToday[0]?.total || 1);
-                    const share = Math.min(100, (customer.total / maxTotal) * 100);
-                    return (
-                      <li
-                        key={`today-${customer.key}`}
-                        className="rounded-xl border border-border/60 px-3 py-2.5"
-                      >
-                        <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span className="bg-muted text-muted-foreground inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold">
-                              {index + 1}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="truncate font-medium">{customer.name}</p>
-                              <p className="text-muted-foreground truncate text-xs">
-                                {customer.phone || customer.email || "—"}
-                              </p>
-                            </div>
-                          </div>
-                          <div className="text-right text-sm">
-                            <p className="font-semibold tabular-nums">
-                              {formatMoney(customer.total)}
-                            </p>
-                            <p className="text-muted-foreground text-xs">
-                              {customer.orderCount} orders today
-                            </p>
-                          </div>
-                        </div>
-                        <div className="bg-muted h-1.5 overflow-hidden rounded-full">
-                          <div
-                            className="h-full rounded-full bg-sky-500"
-                            style={{ width: `${share}%` }}
-                          />
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {data.topCustomersToday.length > TOP_CUSTOMERS_PREVIEW && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="mt-3 w-full"
-                    disabled={isBusy}
-                    onClick={() => setShowAllToday((v) => !v)}
-                  >
-                    {showAllToday
-                      ? "Show less"
-                      : `View more (${data.topCustomersToday.length - TOP_CUSTOMERS_PREVIEW} more)`}
-                  </Button>
-                )}
-              </>
-            )}
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardHeader className="space-y-1">
-            <CardTitle className="text-base">Lifetime top customers</CardTitle>
-            <p className="text-muted-foreground text-xs">
-              All-time — your allocated contacts only, ranked by purchase value.
-              Grouped by phone or email.
-            </p>
-          </CardHeader>
-          <CardContent>
-            {data.topCustomersLifetime.length === 0 ? (
-              <p className="text-muted-foreground text-sm">
-                No purchases from your allocated contacts yet.
-              </p>
-            ) : (
-              <>
-                <ul className="space-y-2">
-                  {(showAllLifetime
-                    ? data.topCustomersLifetime
-                    : data.topCustomersLifetime.slice(0, TOP_CUSTOMERS_PREVIEW)
-                  ).map((customer, index) => {
-                    const maxTotal = Math.max(
-                      1,
-                      data.topCustomersLifetime[0]?.total || 1,
-                    );
-                    const share = Math.min(
-                      100,
-                      (customer.total / maxTotal) * 100,
-                    );
-                    return (
-                      <li
-                        key={`life-${customer.key}`}
-                        className="rounded-xl border border-border/60 px-3 py-2.5"
-                      >
-                        <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-2">
-                          <div className="flex min-w-0 items-center gap-2">
-                            <span className="bg-muted text-muted-foreground inline-flex size-6 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold">
-                              {index + 1}
-                            </span>
-                            <div className="min-w-0">
-                              <p className="truncate font-medium">{customer.name}</p>
-                              <p className="text-muted-foreground truncate text-xs">
-                                {customer.phone || customer.email || "—"}
-                              </p>
-                            </div>
-                          </div>
-                          <div className="text-right text-sm">
-                            <p className="font-semibold tabular-nums">
-                              {formatMoney(customer.total)}
-                            </p>
-                            <p className="text-muted-foreground text-xs">
-                              {customer.orderCount} orders
-                              {customer.purchaseDays
-                                ? ` · ${customer.purchaseDays} purchase days`
-                                : ""}
-                            </p>
-                          </div>
-                        </div>
-                        <div className="bg-muted h-1.5 overflow-hidden rounded-full">
-                          <div
-                            className="h-full rounded-full bg-teal-500"
-                            style={{ width: `${share}%` }}
-                          />
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-                {data.topCustomersLifetime.length > TOP_CUSTOMERS_PREVIEW && (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    className="mt-3 w-full"
-                    disabled={isBusy}
-                    onClick={() => setShowAllLifetime((v) => !v)}
-                  >
-                    {showAllLifetime
-                      ? "Show less"
-                      : `View more (${data.topCustomersLifetime.length - TOP_CUSTOMERS_PREVIEW} more)`}
-                  </Button>
-                )}
-              </>
-            )}
-          </CardContent>
-        </Card>
-          </>
-        ) : (
-          <Card className="lg:col-span-2">
-            <CardContent className="text-muted-foreground py-6 text-sm">
-              Daily and lifetime customer lists are hidden. Turn on the checkbox
-              above when you need them.
-            </CardContent>
-          </Card>
-        )}
-      </div>
       </div>
 
       <Dialog

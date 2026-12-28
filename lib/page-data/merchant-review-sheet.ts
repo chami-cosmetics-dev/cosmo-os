@@ -207,7 +207,6 @@ export async function fetchMerchantReviewSheetData(input: {
         shippingAddress: true,
         sourceName: true,
         discountCodes: true,
-        rawPayload: true,
         assignedMerchant: {
           select: {
             id: true,
@@ -231,7 +230,7 @@ export async function fetchMerchantReviewSheetData(input: {
     const reviewMerchant = resolveReviewMerchant({
       sourceName: order.sourceName,
       discountCodes: order.discountCodes,
-      rawPayload: order.rawPayload,
+      rawPayload: null,
       assignedMerchantId: order.assignedMerchant?.id ?? null,
       assignedMerchant: order.assignedMerchant,
       couponToMerchant,
