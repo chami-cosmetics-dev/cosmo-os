@@ -8,7 +8,7 @@ const bindingSchema = z.object({
   purpose: z.literal("osf:refresh"),
   companyId: text,
   tokenHash: z.string().regex(/^[a-f0-9]{64}$/),
-  expiresAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime().nullish(),
 });
 
 /** Supplier Portal "Sync board": authenticate, then run the OSF send after responding. */
@@ -29,7 +29,8 @@ export function createOsfRefreshHandler(deps: {
         return Object.hasOwn(bindings, destination) ? bindings[destination] : null;
       } catch { return null; }
     })();
-    if (!token || !binding || Date.parse(binding.expiresAt) <= (deps.now?.() ?? Date.now()) ||
+    const expired = binding?.expiresAt != null && Date.parse(binding.expiresAt) <= (deps.now?.() ?? Date.now());
+    if (!token || !binding || expired ||
         !timingSafeEqual(createHash("sha256").update(token).digest(), Buffer.from(binding.tokenHash, "hex"))) {
       return respond({ code: "UNAUTHORIZED" }, 401);
     }
