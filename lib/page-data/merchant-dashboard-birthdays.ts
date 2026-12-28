@@ -1,6 +1,7 @@
 import "server-only";
 
 import { formatAppIsoDate } from "@/lib/format-datetime";
+import { assignedMerchantExactWhere } from "@/lib/customer-insight/assigned-merchant-where";
 import { viewerMerchantLabels } from "@/lib/customer-insight/ownership";
 import { prisma } from "@/lib/prisma";
 
@@ -70,9 +71,7 @@ export async function fetchMerchantNearestBirthdays(
     where: {
       companyId,
       birthMonth: { not: null, gte: 1, lte: 12 },
-      OR: labels.map((label) => ({
-        assignedMerchant: { equals: label, mode: "insensitive" as const },
-      })),
+      ...(await assignedMerchantExactWhere(companyId, labels)),
     },
     select: {
       id: true,

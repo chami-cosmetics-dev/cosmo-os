@@ -9,6 +9,7 @@ import {
   LOYALTY_PLATINUM_MIN,
 } from "@/lib/customer-insight/loyalty-tier";
 import { getLoyaltyProfileMissingFields } from "@/lib/customer-insight/loyalty-profile-complete";
+import { assignedMerchantExactWhere } from "@/lib/customer-insight/assigned-merchant-where";
 import { merchantMatchKeysForUser } from "@/lib/customer-insight/ownership";
 import { prisma } from "@/lib/prisma";
 
@@ -64,11 +65,7 @@ export async function fetchMerchantLoyaltyOutreach(input: {
   if (labels.length === 0) return { items: [], totalCount: 0 };
 
   const limit = input.take ?? 25;
-  const allocatedOr = {
-    OR: labels.map((label) => ({
-      assignedMerchant: { equals: label, mode: "insensitive" as const },
-    })),
-  };
+  const allocatedOr = await assignedMerchantExactWhere(input.companyId, labels);
 
   const [unassigned, goldAssigned] = await Promise.all([
     prisma.contactMaster.findMany({

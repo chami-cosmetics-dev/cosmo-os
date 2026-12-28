@@ -19,6 +19,7 @@ import {
 import { uniqueContactPhones } from "@/lib/customer-insight/allocation-summary";
 import { lifetimeTotalsByContactId } from "@/lib/customer-insight/lifetime-totals-batch";
 import { loyaltyOutreachStageLabel } from "@/lib/customer-insight/loyalty-outreach";
+import { assignedMerchantExactWhere } from "@/lib/customer-insight/assigned-merchant-where";
 import {
   findMerchantUserForFilterValue,
   resolveAssignedMerchantFilterLabels,
@@ -334,7 +335,7 @@ export function unassignedMerchantWhere(companyId: string) {
   };
 }
 
-export function assignedMerchantWhere(companyId: string, aliases: string[]) {
+export async function assignedMerchantWhere(companyId: string, aliases: string[]) {
   if (aliases.length === 0) {
     return {
       companyId,
@@ -344,20 +345,9 @@ export function assignedMerchantWhere(companyId: string, aliases: string[]) {
       ],
     };
   }
-  if (aliases.length <= 1) {
-    return {
-      companyId,
-      assignedMerchant: {
-        equals: aliases[0] ?? "",
-        mode: "insensitive" as const,
-      },
-    };
-  }
   return {
     companyId,
-    OR: aliases.map((alias) => ({
-      assignedMerchant: { equals: alias, mode: "insensitive" as const },
-    })),
+    ...(await assignedMerchantExactWhere(companyId, aliases)),
   };
 }
 
@@ -459,7 +449,7 @@ async function listRankedEligibleContacts(input: {
 
   const merchantWhere = notAllocated
     ? unassignedMerchantWhere(input.companyId)
-    : assignedMerchantWhere(input.companyId, aliases);
+    : await assignedMerchantWhere(input.companyId, aliases);
   const contacts = await prisma.contactMaster.findMany({
     where: {
       ...merchantWhere,
@@ -697,12 +687,13 @@ export async function assignCallQueue(input: {
     input.merchantValue
   );
   const merchantLabel = merchantUser?.value ?? input.merchantValue.trim();
+  const merchantWhere = await assignedMerchantWhere(input.companyId, aliases);
 
   const contactPages = await Promise.all(
     idChunks(uniqueIds).map((slice) =>
       prisma.contactMaster.findMany({
         where: {
-          ...assignedMerchantWhere(input.companyId, aliases),
+          ...merchantWhere,
           id: { in: slice },
         },
         select: {

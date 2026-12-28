@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { unstable_cache } from "next/cache";
 
 import {
   DELIVERY_PAYMENT_APPROVAL,
@@ -423,7 +424,6 @@ async function fetchMerchantPaymentApprovalReminders(
           assignedMerchantId: true,
           sourceName: true,
           discountCodes: true,
-          rawPayload: true,
         },
       },
     },
@@ -516,7 +516,6 @@ async function fetchMerchantDispatchPendingReminders(
       assignedMerchantId: true,
       sourceName: true,
       discountCodes: true,
-      rawPayload: true,
     },
   });
   const owned = orders.filter((order) =>
@@ -931,12 +930,20 @@ async function fetchInvoiceCompleteReminders(
   return { reminders, totalCount };
 }
 
-async function fetchPurchasingRopThresholdReminders(companyId: string) {
-  const { listBelowThresholdSkus } = await import("@/lib/osf/below-threshold-skus");
-  try {
-    const items = await listBelowThresholdSkus(companyId, {
+const loadPurchasingRopThresholdSkus = unstable_cache(
+  async (companyId: string) => {
+    const { listBelowThresholdSkus } = await import("@/lib/osf/below-threshold-skus");
+    return listBelowThresholdSkus(companyId, {
       limit: REMINDER_LIMIT_PER_CATEGORY,
     });
+  },
+  ["task-reminders-purchasing-rop-threshold"],
+  { revalidate: 300 },
+);
+
+async function fetchPurchasingRopThresholdReminders(companyId: string) {
+  try {
+    const items = await loadPurchasingRopThresholdSkus(companyId);
     const reminders = items.map((item) => ({
       id: `purchasing_rop_threshold:${item.sku}`,
       category: "purchasing_rop_threshold" as const,
@@ -1214,7 +1221,6 @@ export async function listCitypakOverdueOrders(
       assignedMerchantId: true,
       sourceName: true,
       discountCodes: true,
-      rawPayload: true,
       dispatchedAt: true,
       returns: { select: { createdAt: true } },
       waybills: {

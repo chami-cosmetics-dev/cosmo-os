@@ -2,12 +2,12 @@ import {
   buildDashboardSalesDateFilter,
   isDashboardSalesOrderEligible,
 } from "@/lib/page-data/dashboard-sales";
-import type { DashboardSalesDateType } from "@/lib/page-data/dashboard-overview-shared";
 import {
-  matchesMerchantAllocation,
-  viewerMerchantLabels,
-} from "@/lib/customer-insight/ownership";
-import { formatAppIsoDate } from "@/lib/format-datetime";
+  loadMerchantSalesLocations,
+  loadMerchantSalesOrders,
+} from "@/lib/page-data/merchant-dashboard-orders";
+import type { DashboardSalesDateType } from "@/lib/page-data/dashboard-overview-shared";
+import { matchesMerchantAllocation } from "@/lib/customer-insight/ownership";
 import { normalizeContactEmail } from "@/lib/contact-identifiers";
 import { buildPhoneLookupVariants, phoneDigitsOnly } from "@/lib/phone-lookup";
 import { prisma } from "@/lib/prisma";
@@ -77,12 +77,12 @@ function emptySales(): MerchantDashboardSales {
 function orderTrackingCoupons(order: {
   sourceName: string | null;
   discountCodes: unknown;
-  rawPayload: unknown;
+  rawPayload?: unknown;
 }): string[] {
   const merchantCouponCode = getMerchantCouponCode({
     sourceName: order.sourceName,
     discountCodes: order.discountCodes,
-    rawPayload: order.rawPayload,
+    rawPayload: order.rawPayload ?? null,
     assignedMerchantCouponCodes: null,
     joinAllDiscountCodes: true,
   });
@@ -97,7 +97,7 @@ export function isMerchantAttributedOrder(
   order: {
     sourceName: string | null;
     discountCodes: unknown;
-    rawPayload: unknown;
+    rawPayload?: unknown;
     assignedMerchantId: string | null;
   },
   merchant: { id: string; couponCodes: string[] },
@@ -155,39 +155,9 @@ export async function fetchMerchantUserSales(
   );
   const hasWholesale = wholesaleCodes.size > 0;
 
-  const dateFilter = buildDashboardSalesDateFilter({
-    fromDate,
-    toDate,
-    dateType,
-  });
-
   const [locations, orders] = await Promise.all([
-    prisma.companyLocation.findMany({
-      where: { companyId },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, defaultMerchantUserId: true },
-    }),
-    prisma.order.findMany({
-      where: {
-        companyId,
-        ...dateFilter,
-      },
-      select: {
-        companyLocationId: true,
-        assignedMerchantId: true,
-        totalPrice: true,
-        totalShipping: true,
-        shippingLines: true,
-        sourceName: true,
-        financialStatus: true,
-        fulfillmentStatus: true,
-        fulfillmentStage: true,
-        deliveryCompleteAt: true,
-        invoiceCompleteAt: true,
-        discountCodes: true,
-        rawPayload: true,
-      },
-    }),
+    loadMerchantSalesLocations(companyId),
+    loadMerchantSalesOrders(companyId, params.fromYmd, params.toYmd, dateType),
   ]);
 
   const locationById = new Map(locations.map((loc) => [loc.id, loc]));
@@ -269,104 +239,6 @@ export async function fetchMerchantUserSales(
   };
 }
 
-export type MerchantTopCustomerRow = {
-  key: string;
-  name: string;
-  phone: string | null;
-  email: string | null;
-  total: number;
-  orderCount: number;
-  /** Distinct purchase calendar days (Asia/Colombo) — frequency rank key. */
-  purchaseDays: number;
-};
-
-export type AllocatedCustomerIdentitySets = {
-  phoneDigits: Set<string>;
-  emails: Set<string>;
-};
-
-/** Build lookup sets from Contact Master rows allocated to this merchant. */
-export function buildAllocatedCustomerIdentitySets(
-  contacts: Array<{
-    phoneNumber?: string | null;
-    email?: string | null;
-    phones?: Array<{ phoneNumber: string }> | null;
-    emails?: Array<{ email: string }> | null;
-  }>,
-): AllocatedCustomerIdentitySets {
-  const phoneDigits = new Set<string>();
-  const emails = new Set<string>();
-
-  const addPhone = (raw: string | null | undefined) => {
-    if (!raw?.trim()) return;
-    for (const variant of buildPhoneLookupVariants(raw)) {
-      const digits = phoneDigitsOnly(variant);
-      if (digits.length >= 7) phoneDigits.add(digits);
-    }
-  };
-  const addEmail = (raw: string | null | undefined) => {
-    const email = normalizeContactEmail(raw);
-    if (email?.includes("@")) emails.add(email);
-  };
-
-  for (const contact of contacts) {
-    addPhone(contact.phoneNumber);
-    addEmail(contact.email);
-    for (const row of contact.phones ?? []) addPhone(row.phoneNumber);
-    for (const row of contact.emails ?? []) addEmail(row.email);
-  }
-
-  return { phoneDigits, emails };
-}
-
-/** True when order phone/email matches an allocated Contact Master identity. */
-export function orderMatchesAllocatedCustomer(
-  order: { customerPhone: string | null; customerEmail: string | null },
-  allocated: AllocatedCustomerIdentitySets,
-): boolean {
-  if (order.customerPhone?.trim()) {
-    for (const variant of buildPhoneLookupVariants(order.customerPhone)) {
-      const digits = phoneDigitsOnly(variant);
-      if (digits.length >= 7 && allocated.phoneDigits.has(digits)) return true;
-    }
-  }
-  const email = normalizeContactEmail(order.customerEmail);
-  if (email?.includes("@") && allocated.emails.has(email)) return true;
-  return false;
-}
-
-async function loadAllocatedCustomerIdentitySets(
-  companyId: string,
-  merchantUser: {
-    knownName?: string | null;
-    name?: string | null;
-    email?: string | null;
-  },
-): Promise<AllocatedCustomerIdentitySets> {
-  const labels = viewerMerchantLabels(merchantUser);
-  if (labels.length === 0) {
-    return { phoneDigits: new Set(), emails: new Set() };
-  }
-
-  const contacts = await prisma.contactMaster.findMany({
-    where: {
-      companyId,
-      OR: labels.map((label) => ({
-        assignedMerchant: { equals: label, mode: "insensitive" as const },
-      })),
-    },
-    select: {
-      phoneNumber: true,
-      email: true,
-      phones: { select: { phoneNumber: true } },
-      emails: { select: { email: true } },
-    },
-    take: 8_000,
-  });
-
-  return buildAllocatedCustomerIdentitySets(contacts);
-}
-
 function looksLikeInvoiceOrOrderRef(value: string | null | undefined) {
   const v = (value ?? "").trim();
   if (!v) return false;
@@ -397,207 +269,6 @@ function pickPersonName(order: {
     return order.name.trim();
   }
   return null;
-}
-
-function customerGroupKey(order: {
-  customerPhone: string | null;
-  customerEmail: string | null;
-  customerId: string | null;
-}) {
-  const phone = (order.customerPhone ?? "").replace(/\D/g, "");
-  if (phone.length >= 7) return `p:${phone}`;
-  const email = (order.customerEmail ?? "").trim().toLowerCase();
-  if (email.includes("@")) return `e:${email}`;
-  if (order.customerId) return `c:${order.customerId}`;
-  return null;
-}
-
-type MerchantOrderForCustomers = {
-  totalPrice: unknown;
-  totalShipping?: unknown;
-  shippingLines?: unknown;
-  discountCodes?: unknown;
-  name: string | null;
-  customerId: string | null;
-  customerPhone: string | null;
-  customerEmail: string | null;
-  createdAt: Date;
-  shippingAddress: unknown;
-  customer?: { firstName: string | null; lastName: string | null } | null;
-};
-
-function aggregateTopCustomers(
-  orders: MerchantOrderForCustomers[],
-  params: {
-    limit: number;
-    rankBy: "purchaseDays" | "total";
-  },
-): MerchantTopCustomerRow[] {
-  type Acc = MerchantTopCustomerRow & { daySet: Set<string> };
-  const byCustomer = new Map<string, Acc>();
-
-  for (const order of orders) {
-    const key = customerGroupKey(order);
-    if (!key) continue;
-
-    const amount = salesAmountExcludingShipping(order) ?? 0;
-    const day = formatAppIsoDate(order.createdAt);
-    const personName = pickPersonName(order);
-    const existing = byCustomer.get(key);
-    if (existing) {
-      existing.total += amount;
-      existing.orderCount += 1;
-      if (day) existing.daySet.add(day);
-      if (
-        personName &&
-        (looksLikeInvoiceOrOrderRef(existing.name) || existing.name === "Customer")
-      ) {
-        existing.name = personName;
-      }
-      if (!existing.phone && order.customerPhone) existing.phone = order.customerPhone;
-      if (!existing.email && order.customerEmail) existing.email = order.customerEmail;
-    } else {
-      const daySet = new Set<string>();
-      if (day) daySet.add(day);
-      byCustomer.set(key, {
-        key,
-        name: personName || order.customerPhone || order.customerEmail || "Customer",
-        phone: order.customerPhone,
-        email: order.customerEmail,
-        total: amount,
-        orderCount: 1,
-        purchaseDays: 0,
-        daySet,
-      });
-    }
-  }
-
-  return [...byCustomer.values()]
-    .map((row) => ({
-      key: row.key,
-      name: row.name,
-      phone: row.phone,
-      email: row.email,
-      total: row.total,
-      orderCount: row.orderCount,
-      purchaseDays: row.daySet.size,
-    }))
-    .sort((a, b) => {
-      if (params.rankBy === "total") {
-        if (b.total !== a.total) return b.total - a.total;
-        if (b.orderCount !== a.orderCount) return b.orderCount - a.orderCount;
-        return b.purchaseDays - a.purchaseDays;
-      }
-      if (b.purchaseDays !== a.purchaseDays) return b.purchaseDays - a.purchaseDays;
-      if (b.orderCount !== a.orderCount) return b.orderCount - a.orderCount;
-      return b.total - a.total;
-    })
-    .slice(0, params.limit);
-}
-
-export type MerchantTopCustomersSplit = {
-  today: MerchantTopCustomerRow[];
-  lifetime: MerchantTopCustomerRow[];
-  todayYmd: string;
-};
-
-/**
- * Daily top = today's buyers ranked by today's spend.
- * Lifetime top = all-time buyers ranked by purchase value.
- * Groups by phone/email — never by order name (often an SI number).
- * Attribution matches sales cards (isMerchantAttributedOrder).
- * Only includes customers allocated to this merchant on Contact Master.
- */
-export async function fetchMerchantTopCustomersBySales(
-  companyId: string,
-  merchantUserId: string,
-  params?: { limit?: number },
-): Promise<MerchantTopCustomersSplit> {
-  const limit = params?.limit ?? 10;
-  const todayYmd = formatAppIsoDate(new Date());
-  const todayStart = parseDayStartUtc(todayYmd);
-  const todayEnd = parseDayEndUtc(todayYmd);
-
-  const merchant = await prisma.user.findFirst({
-    where: { id: merchantUserId, companyId },
-    select: {
-      knownName: true,
-      name: true,
-      email: true,
-      couponCodes: true,
-    },
-  });
-
-  const viewer = { id: merchantUserId, couponCodes: merchant?.couponCodes ?? [] };
-
-  const orderSelect = {
-    id: true,
-    totalPrice: true,
-    totalShipping: true,
-    shippingLines: true,
-    name: true,
-    customerId: true,
-    customerPhone: true,
-    customerEmail: true,
-    createdAt: true,
-    shippingAddress: true,
-    assignedMerchantId: true,
-    sourceName: true,
-    discountCodes: true,
-    rawPayload: true,
-    customer: { select: { firstName: true, lastName: true } },
-  } as const;
-
-  const [todayRaw, recentRaw, allocated] = await Promise.all([
-    prisma.order.findMany({
-      where: {
-        companyId,
-        cancelledAt: null,
-        createdAt: { gte: todayStart, lte: todayEnd },
-      },
-      select: orderSelect,
-      take: 5_000,
-      orderBy: { createdAt: "desc" },
-    }),
-    prisma.order.findMany({
-      where: {
-        companyId,
-        cancelledAt: null,
-      },
-      select: orderSelect,
-      take: 8_000,
-      orderBy: { createdAt: "desc" },
-    }),
-    loadAllocatedCustomerIdentitySets(companyId, merchant ?? {}),
-  ]);
-
-  const todayAttributed = todayRaw.filter(
-    (order) =>
-      isMerchantAttributedOrder(order, viewer) &&
-      orderMatchesAllocatedCustomer(order, allocated),
-  );
-
-  const byId = new Map<string, (typeof recentRaw)[number]>();
-  for (const order of recentRaw) {
-    if (!isMerchantAttributedOrder(order, viewer)) continue;
-    if (!orderMatchesAllocatedCustomer(order, allocated)) continue;
-    byId.set(order.id, order);
-  }
-  // Ensure today's attributed orders are included even if outside the recent window.
-  for (const order of todayAttributed) {
-    byId.set(order.id, order);
-  }
-
-  const lifetimeOrders = [...byId.values()];
-
-  return {
-    todayYmd,
-    today: aggregateTopCustomers(todayAttributed, { limit, rankBy: "total" }),
-    lifetime: aggregateTopCustomers(lifetimeOrders, {
-      limit,
-      rankBy: "total",
-    }),
-  };
 }
 
 export type MerchantDailyInvoiceRow = {
@@ -694,7 +365,6 @@ export async function fetchMerchantDailyInvoices(
         deliveryCompleteAt: true,
         invoiceCompleteAt: true,
         discountCodes: true,
-        rawPayload: true,
         shippingAddress: true,
         customer: { select: { firstName: true, lastName: true } },
         assignedMerchant: { select: { couponCodes: true } },
@@ -839,12 +509,12 @@ export async function fetchMerchantDailyInvoices(
       discountCouponCode: getOrderDiscountCouponCode({
         sourceName: order.sourceName,
         discountCodes: order.discountCodes,
-        rawPayload: order.rawPayload,
+        rawPayload: null,
       }),
       merchantCouponCode: getMerchantCouponCode({
         sourceName: order.sourceName,
         discountCodes: order.discountCodes,
-        rawPayload: order.rawPayload,
+        rawPayload: null,
         assignedMerchantCouponCodes: order.assignedMerchant?.couponCodes ?? null,
       }),
       allocatedMerchant,

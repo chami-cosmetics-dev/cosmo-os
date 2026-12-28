@@ -7,6 +7,7 @@ import {
 } from "@/lib/contacts/staff-sales-allocation";
 import { lifetimeTotalsByContactId } from "@/lib/customer-insight/lifetime-totals-batch";
 import { pendingLoyaltySuggestion } from "@/lib/customer-insight/loyalty-outreach";
+import { resolveStoredAssignedMerchantLabels } from "@/lib/customer-insight/assigned-merchant-where";
 import {
   canonicalizeAssignedMerchantLabels,
   expandAssignedMerchantFilter,
@@ -133,7 +134,7 @@ function monthRange(value?: string | null) {
   return { start, end };
 }
 
-export function buildContactAllocationWhereSql(
+export async function buildContactAllocationWhereSql(
   companyId: string,
   filters: ContactAllocationFilters = {}
 ) {
@@ -159,12 +160,17 @@ export function buildContactAllocationWhereSql(
   // One merchant can have several stored labels (e.g. Sanda/semini = Semini = MER103).
   const allocatedTo = clean(filters.allocatedTo);
   if (allocatedTo) {
-    const aliases = expandAssignedMerchantFilter(allocatedTo).map((a) =>
-      a.toLowerCase()
+    const stored = await resolveStoredAssignedMerchantLabels(
+      companyId,
+      expandAssignedMerchantFilter(allocatedTo),
     );
-    conditions.push(
-      Prisma.sql`lower(c."assignedMerchant") IN (${Prisma.join(aliases)})`
-    );
+    if (stored.length === 0) {
+      conditions.push(Prisma.sql`FALSE`);
+    } else {
+      conditions.push(
+        Prisma.sql`c."assignedMerchant" IN (${Prisma.join(stored)})`,
+      );
+    }
   }
 
   const source = clean(filters.source);
@@ -333,7 +339,7 @@ export async function fetchContactAllocationIds(
   filters: ContactAllocationFilters = {},
   limit = 5000
 ) {
-  const whereSql = buildContactAllocationWhereSql(companyId, filters);
+  const whereSql = await buildContactAllocationWhereSql(companyId, filters);
   const rows = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT c."id"
     FROM "ContactMaster" c
@@ -348,7 +354,7 @@ export async function fetchContactAllocationPageData(
   companyId: string,
   filters: ContactAllocationFilters = {}
 ): Promise<ContactAllocationPageData> {
-  const whereSql = buildContactAllocationWhereSql(companyId, filters);
+  const whereSql = await buildContactAllocationWhereSql(companyId, filters);
   const [
     countRows,
     contacts,

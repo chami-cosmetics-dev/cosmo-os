@@ -222,28 +222,35 @@ export async function sweepCitypakWaybillStatuses(input?: {
   const staleBefore = new Date(now.getTime() - staleMs).toISOString();
 
   // Every API waybill, not just the newest: overdue shipments must keep being re-checked.
-  // shortcut: loads all rows to filter status in memory, move status to a column if the sweep slows.
-  const candidates = await prisma.orderWaybill.findMany({
-    where: {
-      source: CITYPAK_WAYBILL_SOURCE,
-      ...(input?.companyId ? { companyId: input.companyId } : {}),
-    },
-    select: { id: true, companyId: true, rawPayload: true },
-  });
+  // shortcut: status still lives in rawPayload, move to a column if the sweep slows.
+  const candidates = await prisma.$queryRaw<
+    Array<{
+      id: string;
+      companyId: string;
+      status: string | null;
+      checkedAt: string | null;
+    }>
+  >`
+    SELECT
+      id,
+      "companyId",
+      "rawPayload"->>'citypakStatus' AS status,
+      "rawPayload"->>'citypakStatusCheckedAt' AS "checkedAt"
+    FROM "OrderWaybill"
+    WHERE source = ${CITYPAK_WAYBILL_SOURCE}
+    ${input?.companyId ? Prisma.sql`AND "companyId" = ${input.companyId}` : Prisma.empty}
+  `;
 
   const due = candidates
     .filter((row) => {
-      const { status, checkedAt } = readCitypakWaybillStatus(row.rawPayload);
-      if (status && isCitypakTerminalStatus(status)) return false;
-      if (!checkedAt) return true;
-      return checkedAt < staleBefore;
+      if (row.status && isCitypakTerminalStatus(row.status as CitypakShipmentStatus)) {
+        return false;
+      }
+      if (!row.checkedAt) return true;
+      return row.checkedAt < staleBefore;
     })
     // Never-checked first, then the longest unchecked, so every open shipment gets a turn.
-    .sort((a, b) =>
-      (readCitypakWaybillStatus(a.rawPayload).checkedAt ?? "").localeCompare(
-        readCitypakWaybillStatus(b.rawPayload).checkedAt ?? ""
-      )
-    )
+    .sort((a, b) => (a.checkedAt ?? "").localeCompare(b.checkedAt ?? ""))
     .slice(0, limit);
 
   return refreshSequentially(due);

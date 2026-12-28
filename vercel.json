@@ -39,11 +39,11 @@
     },
     {
       "path": "/api/cron/failed-webhooks-auto-retry",
-      "schedule": "* * * * *"
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/api/cron/failed-erp-syncs-auto-retry",
-      "schedule": "* * * * *"
+      "schedule": "*/5 * * * *"
     },
     {
       "path": "/api/cron/erp-credit-note-reconcile",

@@ -5,6 +5,7 @@ import {
   adaptSaleTotalWhere,
   CUSTOMER_LIFETIME_TOTAL_FULFILLMENT_STAGES,
 } from "@/lib/customer-insight/lifetime-total";
+import { findContactMastersByPhones } from "@/lib/contacts/find-by-phones";
 import { canonicalPhoneForErpCustomerId, buildPhoneLookupVariants } from "@/lib/phone-lookup";
 import { prisma } from "@/lib/prisma";
 
@@ -183,21 +184,11 @@ export async function lookupLastPurchaseAtByPhones(
   const seen = new Set<string>();
   for (let i = 0; i < variantList.length; i += PHONE_VARIANT_CHUNK) {
     const chunk = variantList.slice(i, i + PHONE_VARIANT_CHUNK);
-    const rows = await prisma.contactMaster.findMany({
-      where: {
-        companyId,
-        OR: [
-          { phoneNumber: { in: chunk } },
-          { phones: { some: { phoneNumber: { in: chunk } } } },
-        ],
-      },
-      select: {
-        id: true,
-        phoneNumber: true,
-        lastPurchaseAt: true,
-        purchaseLastOrderAt: true,
-        phones: { select: { phoneNumber: true } },
-      },
+    const rows = await findContactMastersByPhones(companyId, chunk, {
+      phoneNumber: true,
+      lastPurchaseAt: true,
+      purchaseLastOrderAt: true,
+      phones: { select: { phoneNumber: true } },
     });
     for (const row of rows) {
       if (seen.has(row.id)) continue;

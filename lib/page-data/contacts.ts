@@ -6,6 +6,7 @@ import {
   withStaffSalesAssignee,
   withStaffSalesAssignedMerchant,
 } from "@/lib/contacts/staff-sales-allocation";
+import { assignedMerchantExactWhere } from "@/lib/customer-insight/assigned-merchant-where";
 import {
   canonicalizeAssignedMerchantLabels,
   expandAssignedMerchantFilter,
@@ -111,11 +112,13 @@ export async function buildContactsListWhere(
     });
   } else if (allocatedTo) {
     // One merchant can have several stored labels (e.g. Sanda/semini = Semini = MER103).
-    andWhere(where, {
-      OR: expandAssignedMerchantFilter(allocatedTo).map((alias) => ({
-        assignedMerchant: { equals: alias, mode: "insensitive" as const },
-      })),
-    });
+    andWhere(
+      where,
+      await assignedMerchantExactWhere(
+        companyId,
+        expandAssignedMerchantFilter(allocatedTo),
+      ),
+    );
   }
 
   const brand = params.brand?.trim() || null;

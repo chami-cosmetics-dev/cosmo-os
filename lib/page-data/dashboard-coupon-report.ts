@@ -492,7 +492,6 @@ export async function fetchDashboardCouponReport(
         deliveryCompleteAt: true,
         invoiceCompleteAt: true,
         discountCodes: true,
-        rawPayload: true,
         assignedMerchant: { select: dashboardMerchantUserSelect },
       },
     }),
@@ -528,7 +527,7 @@ export async function fetchDashboardCouponReport(
     const merchantCouponCode = getMerchantCouponCode({
       sourceName: order.sourceName,
       discountCodes: order.discountCodes,
-      rawPayload: order.rawPayload,
+      rawPayload: null,
       assignedMerchantCouponCodes: order.assignedMerchant?.couponCodes ?? null,
       joinAllDiscountCodes: true,
     });

@@ -254,8 +254,10 @@ describe("pushOsfRowsToSupplierPortalInChunks", () => {
       totalOrderQty: new Map(skus.map((sku) => [sku, 1])),
       snapshots: new Map(),
     }));
-    vi.mocked(prisma.productItem.findMany).mockImplementation(async ({ where }) => {
-      const skus = (where as { sku?: { in?: string[] } })?.sku?.in ?? [];
+    vi.mocked(prisma.productItem.findMany).mockImplementation((async (args?: {
+      where?: { sku?: { in?: string[] } };
+    }) => {
+      const skus = args?.where?.sku?.in ?? [];
       return skus.map((sku) => ({
         id: `pi_${sku}`,
         sku,
@@ -269,7 +271,7 @@ describe("pushOsfRowsToSupplierPortalInChunks", () => {
         erp2ProductPriority: null,
         vendor: { id: "brand", name: "Brand" },
       })) as never;
-    });
+    }) as never);
 
     const bodies: unknown[] = [];
     const transport = vi.fn<typeof fetch>(async (_url, options) => {

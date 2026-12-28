@@ -19,7 +19,7 @@ export async function fetchMerchantReviewSummary(companyId: string, range: Revie
     prisma.user.findMany({ where: { companyId }, select: { id: true, name: true, knownName: true, email: true, couponCodes: true, userRoles: { select: { role: { select: { name: true } } } } } }),
     prisma.order.findMany({ where: { companyId, OR: [{ deliveryCompleteAt: { gte: start, lt: end } }, { id: { in: claimOrderIds } }] },
       select: { id: true, name: true, orderNumber: true, deliveryCompleteAt: true, financialStatus: true, sourceName: true,
-        discountCodes: true, rawPayload: true, assignedMerchantId: true,
+        discountCodes: true, assignedMerchantId: true,
         assignedMerchant: { select: { id: true, knownName: true, name: true, email: true, couponCodes: true } },
         lineItems: { select: { id: true } }, merchantReview: { select: { reviewStatus: true } } },
     }),
@@ -27,7 +27,7 @@ export async function fetchMerchantReviewSummary(companyId: string, range: Revie
   const couponToMerchant = buildReviewCouponToMerchantMap(users);
   const merchantIds = new Set(users.filter((user) => userHasMerchantRole(user.userRoles.map((r) => r.role.name))).map((user) => user.id));
   const mappedOrders = orders.map((order) => {
-    const resolved = resolveReviewMerchant({ ...order, couponToMerchant });
+    const resolved = resolveReviewMerchant({ ...order, rawPayload: null, couponToMerchant });
     const assigned = order.assignedMerchantId && order.assignedMerchant
       ? { id: order.assignedMerchantId, name: order.assignedMerchant.knownName || order.assignedMerchant.name || order.assignedMerchant.email || "Unnamed merchant" }
       : resolved;

@@ -338,13 +338,14 @@ export async function listInsightCityOptions(
     );
   }
 
-  const rows = await prisma.contactMaster.findMany({
-    where: { companyId, city: { not: null } },
-    distinct: ["city"],
-    select: { city: true },
-    take: 800,
-    orderBy: { city: "asc" },
-  });
+  const rows = await prisma.$queryRaw<Array<{ city: string | null }>>`
+    SELECT DISTINCT city
+    FROM "ContactMaster"
+    WHERE "companyId" = ${companyId}
+      AND city IS NOT NULL
+    ORDER BY city ASC
+    LIMIT 800
+  `;
   const seen = new Set<string>();
   const cities: FilterOptionDto[] = [];
   for (const row of rows) {
