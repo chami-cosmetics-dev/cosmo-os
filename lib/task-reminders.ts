@@ -17,6 +17,7 @@ import {
 } from "@/lib/fulfillment-queue-filters";
 import { getLegacyAccSinvFulfillmentWhere } from "@/lib/legacy-acc-sinv";
 import { getHeadMerchantUserIds } from "@/lib/merchant-intern";
+import { loadMerchantOrderScope, merchantScopeOwnsOrder } from "@/lib/merchant-order-scope";
 import {
   CITYPAK_WAYBILL_SOURCE,
   readCitypakWaybillStatus,
@@ -536,7 +537,11 @@ async function fetchSampleReminders(
   context: PermissionContext,
 ): Promise<CappedReminders> {
   const tomorrow = startOfTomorrowUtc();
-  const scopedUserId = shouldScopeSampleRemindersToMerchant(context) ? context.userId : undefined;
+  const merchantScope = context.userId
+    ? await loadMerchantOrderScope(companyId, context.userId, context.roleNames)
+    : null;
+  const scopedUserId =
+    !merchantScope && shouldScopeSampleRemindersToMerchant(context) ? context.userId : undefined;
   const headIds = scopedUserId ? await getHeadMerchantUserIds(scopedUserId, companyId) : [];
   const orders = await prisma.order.findMany({
     where: {
@@ -579,12 +584,14 @@ async function fetchSampleReminders(
       dispatchedAt: true,
       deliveryCompleteAt: true,
       invoiceCompleteAt: true,
+      discountCodes: merchantScope !== null,
     },
     orderBy: { createdAt: "asc" },
   });
 
   const reminders = compactReminders(
     orders.map((order) => {
+      if (merchantScope && !merchantScopeOwnsOrder(merchantScope, order.discountCodes)) return null;
       const since = resolveOrderStageEnteredAt(order);
       if (!isTaskReminderOverdue(since, now)) return null;
       const invoiceLabel = orderInvoiceLabel(order);
@@ -749,7 +756,14 @@ async function fetchDispatchReminders(
   return { reminders, totalCount };
 }
 
-async function fetchReturnActionReminders(companyId: string, now: Date): Promise<TaskReminder[]> {
+async function fetchReturnActionReminders(
+  companyId: string,
+  context: PermissionContext,
+  now: Date,
+): Promise<TaskReminder[]> {
+  const merchantScope = context.userId
+    ? await loadMerchantOrderScope(companyId, context.userId, context.roleNames)
+    : null;
   const returns = await prisma.orderReturn.findMany({
     where: {
       companyId,
@@ -757,7 +771,7 @@ async function fetchReturnActionReminders(companyId: string, now: Date): Promise
       returnDate: { lte: slaCutoff(now) },
     },
     orderBy: { returnDate: "asc" },
-    take: REMINDER_LIMIT_PER_CATEGORY,
+    take: merchantScope ? undefined : REMINDER_LIMIT_PER_CATEGORY,
     select: {
       id: true,
       returnDate: true,
@@ -767,12 +781,19 @@ async function fetchReturnActionReminders(companyId: string, now: Date): Promise
           name: true,
           orderNumber: true,
           shopifyOrderId: true,
+          discountCodes: merchantScope !== null,
         },
       },
     },
   });
 
-  return returns.map((item) => {
+  const visible = merchantScope
+    ? returns
+        .filter((item) => merchantScopeOwnsOrder(merchantScope, item.order.discountCodes))
+        .slice(0, REMINDER_LIMIT_PER_CATEGORY)
+    : returns;
+
+  return visible.map((item) => {
     const invoiceLabel = orderInvoiceLabel(item.order);
     const waitingHours = waitingHoursSince(item.returnDate, now);
     return {
@@ -1441,7 +1462,7 @@ export async function fetchTaskReminders(
     categoryCounts.rearrange_dispatch = rearrange.totalCount;
   }
   if (canSeeTaskReminderCategory(context, "return_action")) {
-    reminders.push(...(await fetchReturnActionReminders(companyId, now)));
+    reminders.push(...(await fetchReturnActionReminders(companyId, context, now)));
   }
   if (canSeeTaskReminderCategory(context, "delivery_pending")) {
     const deliveryPending = await fetchDeliveryPendingReminders(companyId, now);

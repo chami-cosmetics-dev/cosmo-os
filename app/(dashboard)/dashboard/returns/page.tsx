@@ -6,6 +6,7 @@ import {
   fetchReturnsReasonAnalytics,
   fetchReturnsTrackingData,
 } from "@/lib/page-data/order-returns";
+import { loadMerchantOrderScope } from "@/lib/merchant-order-scope";
 import { canRearrangeReturn, canTakeMerchantReturnActions } from "@/lib/return-action-access";
 import { requirePermission } from "@/lib/rbac";
 
@@ -22,9 +23,14 @@ export default async function ReturnedOrdersPage() {
   if (!companyId) redirect("/dashboard");
 
   const yearMonth = currentReturnsYearMonth();
+  const merchantScope = await loadMerchantOrderScope(
+    companyId,
+    auth.context!.user!.id,
+    auth.context!.roleNames,
+  );
   const [initialData, initialAnalytics] = await Promise.all([
-    fetchReturnsTrackingData({ companyId }),
-    fetchReturnsReasonAnalytics({ companyId, yearMonth }),
+    fetchReturnsTrackingData({ companyId, merchantScope }),
+    fetchReturnsReasonAnalytics({ companyId, yearMonth, merchantScope }),
   ]);
 
   return (

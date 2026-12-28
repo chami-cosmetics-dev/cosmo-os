@@ -7,6 +7,7 @@ import { getOrderDiscountCouponCode } from "@/lib/order-discount-coupon";
 import { getMerchantCouponCode } from "@/lib/order-merchant-coupon";
 import { prisma } from "@/lib/prisma";
 import { eligibleMerchantUserWhere } from "@/lib/merchant-eligibility";
+import { loadMerchantOrderScope, merchantScopeOwnsOrder } from "@/lib/merchant-order-scope";
 import { cuidSchema, orderPaymentGatewayFilterSchema, type OrderStatusFilter } from "@/lib/validation";
 import { DELIVERY_PAYMENT_APPROVAL, DELIVERY_PAYMENT_FINANCE_UI_ENABLED, FINANCE_PENDING_FULFILLMENT_EXCLUSION, FINANCE_PENDING_SPLIT_PAYMENT_QUEUE, ORDER_PAYMENT_APPROVAL, PAYMENT_METHOD_CHANGE_APPROVAL, reconcilePendingOrderPaymentApprovalsForCardOnDelivery } from "@/lib/approval-workflow";
 import { maybeLogSlowDbRequest } from "@/lib/dbObservability";
@@ -86,6 +87,8 @@ export type OrdersPageParams = {
   /** Inclusive bounds on `Order.lastPrintedAt` (used by printHistoryMode). */
   lastPrintedFrom?: Date;
   lastPrintedTo?: Date;
+  /** Signed-in viewer; merchants only see their own orders in the sample queue. */
+  viewer?: { userId: string; roleNames: readonly string[] };
 };
 
 function startOfTomorrowUtc() {
@@ -316,6 +319,7 @@ export async function fetchOrdersPageData(companyId: string, params: OrdersPageP
     where.id = { in: merMatches.map((r) => r.id) };
   }
 
+  let isSampleQueueRequest = false;
   const VALID_STAGES = [
     "order_received",
     "sample_free_issue",
@@ -413,6 +417,7 @@ export async function fetchOrdersPageData(companyId: string, params: OrdersPageP
         ];
       }
       if (isSampleQueue) {
+        isSampleQueueRequest = true;
         where.AND = [
           ...(Array.isArray(where.AND) ? where.AND : []),
           sampleQueueWhere,
@@ -506,6 +511,30 @@ export async function fetchOrdersPageData(companyId: string, params: OrdersPageP
   } else if (params.returnFilter === "normal") {
     // Keep non-rearrange return history (invoice revert, etc.) visible on Ready to Dispatch.
     where.returns = { none: { actionType: "rearrange" } };
+  }
+
+  if (isSampleQueueRequest && params.viewer) {
+    const scope = await loadMerchantOrderScope(
+      companyId,
+      params.viewer.userId,
+      params.viewer.roleNames,
+    );
+    if (scope) {
+      const candidates = await prisma.order.findMany({
+        where,
+        select: { id: true, discountCodes: true },
+      });
+      where.AND = [
+        ...(Array.isArray(where.AND) ? where.AND : where.AND ? [where.AND] : []),
+        {
+          id: {
+            in: candidates
+              .filter((order) => merchantScopeOwnsOrder(scope, order.discountCodes))
+              .map((order) => order.id),
+          },
+        },
+      ];
+    }
   }
 
   const orderSelect = {
