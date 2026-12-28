@@ -31,6 +31,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { notify } from "@/lib/notify";
 import { formatAppDateTime, formatAppStoredDateTime } from "@/lib/format-datetime";
+import { resolveErpOrderRef } from "@/lib/fulfillment-order-reference";
 import { TASK_REMINDER_ORDER_ID_PARAM } from "@/lib/task-reminder-links";
 import { mergeHistorySearchRows } from "@/lib/page-data/finance-approvals-slices";
 import { cn } from "@/lib/utils";
@@ -237,6 +238,7 @@ function ApprovalQueueRow({
   showStatus: boolean;
   onSelect: (id: string) => void;
 }) {
+  const erpInvoiceRef = resolveErpOrderRef(approval);
   return (
     <button
       type="button"
@@ -265,6 +267,11 @@ function ApprovalQueueRow({
             </span>
           ) : null}
         </span>
+        {erpInvoiceRef && erpInvoiceRef !== approval.invoiceNo ? (
+          <span className="mt-0.5 block truncate text-xs tabular-nums text-foreground/80">
+            ERP SI: {erpInvoiceRef}
+          </span>
+        ) : null}
         <span className="mt-0.5 block truncate text-xs text-muted-foreground">
           {REQUEST_CATEGORY_QUEUES.find((queue) => queue.id === approval.type)?.label
             ?? typeLabel(approval.type)}
@@ -1100,6 +1107,7 @@ export function FinanceApprovalsPanel({
                 <div className="space-y-2 rounded-md border border-border/70 p-3 text-sm">
                   <p><span className="font-medium">Type:</span> {typeLabel(selected.type)}</p>
                   <p><span className="font-medium">Invoice:</span> {selected.invoiceNo ?? "-"}</p>
+                  <p><span className="font-medium">ERP SI:</span> {resolveErpOrderRef(selected) ?? "-"}</p>
                   {selected.orderMissing && (
                     <p className="text-rose-700 text-xs">
                       The linked order was removed from Vault OS. Reject this request to clear it — approval cannot create an ERP invoice.
@@ -1187,9 +1195,6 @@ export function FinanceApprovalsPanel({
                       <div className="space-y-1 text-sm text-muted-foreground">
                         {selected.shopifyOrderId && (
                           <p><span className="font-medium text-foreground">Shopify ID:</span> {selected.shopifyOrderId}</p>
-                        )}
-                        {selected.erpnextInvoiceId && (
-                          <p><span className="font-medium text-foreground">ERP SI:</span> {selected.erpnextInvoiceId}</p>
                         )}
                         <p><span className="font-medium text-foreground">Returned by:</span> {selected.returnedByName ?? selected.returnedByEmail ?? "-"}</p>
                         <p><span className="font-medium text-foreground">Cancel requested by:</span> {selected.cancelRequestedByName ?? selected.cancelRequestedByEmail ?? "-"}</p>
