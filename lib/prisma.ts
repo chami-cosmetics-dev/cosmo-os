@@ -156,6 +156,7 @@ function createPrisma() {
 let instance = globalForPrisma.prisma;
 if (instance && process.env.NODE_ENV !== "production") {
   if (
+    !("googleShopConnection" in instance) ||
     !("smsNotificationConfig" in instance) ||
     !("shopifyAbandonedCheckout" in instance) ||
     !("citypakAccount" in instance) ||
