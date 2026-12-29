@@ -250,6 +250,8 @@ const customerInsightFilterFieldsSchema = z.object({
   osRegLocation: trimmedString(1, LIMITS.locationName.max).optional(),
   osRegCreated: optionalBoolQuery,
   osRegAlready: optionalBoolQuery,
+  /** Registered loyalty tier; standard = neither gold nor platinum. */
+  customerType: z.enum(["standard", "gold", "platinum"]).optional(),
   minTotal: z.coerce.number().min(0).optional(),
   maxTotal: z.coerce.number().min(0).optional(),
   birthdayFrom: monthDaySchema.optional(),

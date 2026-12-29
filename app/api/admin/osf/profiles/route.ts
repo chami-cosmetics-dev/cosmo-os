@@ -136,6 +136,7 @@ export async function GET(request: NextRequest) {
       targetPurchaseRate:
         profile?.targetPurchaseRate != null ? Number(profile.targetPurchaseRate) : null,
       reorderThresholdPercent: profile?.reorderThresholdPercent ?? null,
+      note: profile?.note ?? null,
       rops: ropsBySku.get(sku) ?? {},
     };
   });

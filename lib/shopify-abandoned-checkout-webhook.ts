@@ -7,6 +7,7 @@ import {
   isBlockedAbandonedCheckoutEmail,
   loadCompanyStaffEmails,
 } from "@/lib/abandoned-checkout-staff-block";
+import { staleFollowUpReset } from "@/lib/abandoned-checkout-stale-follow-up";
 import { prisma } from "@/lib/prisma";
 import { LIMITS } from "@/lib/validation";
 import type { ShopifyCheckoutWebhookPayload } from "@/lib/validation/shopify-checkout";
@@ -121,7 +122,6 @@ export async function upsertAbandonedCheckoutFromWebhook(input: {
     shopifyShopName: input.shopifyShopName,
   });
 
-  const abandonedAt = parseDate(input.data.created_at) ?? new Date();
   const shopifyUpdatedAt = parseDate(input.data.updated_at);
   const shopifyCompletedAt = parseDate(input.data.completed_at);
   const recovered = Boolean(shopifyCompletedAt) || input.topic === "checkouts/delete";
@@ -137,6 +137,8 @@ export async function upsertAbandonedCheckoutFromWebhook(input: {
       followUpStatus: true,
       customerResponse: true,
       remark: true,
+      abandonedAt: true,
+      lastFollowUpAt: true,
       shopifyRecoveredAt: true,
       customerName: true,
       customerEmail: true,
@@ -145,6 +147,8 @@ export async function upsertAbandonedCheckoutFromWebhook(input: {
       shippingAddressText: true,
     },
   });
+
+  const abandonedAt = parseDate(input.data.created_at) ?? existing?.abandonedAt ?? new Date();
 
   const keepManualClosed =
     recovered &&
@@ -242,7 +246,10 @@ export async function upsertAbandonedCheckoutFromWebhook(input: {
           shopifyCheckoutGid,
         },
       },
-      data: common,
+      data: {
+        ...common,
+        ...staleFollowUpReset(existing.lastFollowUpAt, abandonedAt, recovered),
+      },
     });
   } else {
     await prisma.shopifyAbandonedCheckout.create({

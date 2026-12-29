@@ -58,6 +58,7 @@ async function handleGet(request: NextRequest) {
     osRegLocation: queryParam(sp.get("osRegLocation")),
     osRegCreated: queryParam(sp.get("osRegCreated")),
     osRegAlready: queryParam(sp.get("osRegAlready")),
+    customerType: queryParam(sp.get("customerType")),
     minTotal: queryParam(sp.get("minTotal")),
     maxTotal: queryParam(sp.get("maxTotal")),
     birthdayFrom: queryParam(sp.get("birthdayFrom")),
@@ -119,6 +120,7 @@ async function handleGet(request: NextRequest) {
         ? true
         : undefined,
     osRegAlready: undefined,
+    customerType: parsed.data.customerType,
     minTotal: parsed.data.minTotal,
     maxTotal: parsed.data.maxTotal,
     birthdayFrom: parsed.data.birthdayFrom,

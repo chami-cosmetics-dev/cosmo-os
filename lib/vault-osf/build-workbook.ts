@@ -46,6 +46,8 @@ export type VaultWorkbookInput = {
   rops: Map<string, Record<string, number>>;
   /** sku → manual target unit purchase rate */
   targetPurchaseRates?: Map<string, number | null>;
+  /** sku → optional manual note */
+  notes?: Map<string, string>;
 };
 
 export const COSMO_HEADERS_MUST_ABSENT = [
@@ -97,6 +99,7 @@ export function vaultColumnDefs(units: VaultBusinessUnit[], asOfDate: string): V
   });
   defs.push({ key: "stockTotal", header: "Total", band: "stock" });
   defs.push({ key: "stockRatio", header: "Stock Ratio", band: "calc" });
+  defs.push({ key: "note", header: "Note", band: "identity" });
 
   // Sales block, then purchase block (qty then value per month).
   for (const [i, month] of months.entries()) {
@@ -226,6 +229,7 @@ export function buildVaultMainRows(input: VaultWorkbookInput): Array<Record<stri
     const ropTotal = row.ropTotal as number | null;
     const pct = percentOfRop(stockTotal, ropTotal != null && ropTotal > 0 ? ropTotal : null);
     row.stockRatio = pct == null ? null : Math.round(pct * 10000) / 100;
+    row.note = cell(input.notes?.get(item.sku));
     row.reorderTotal = sumNullable(units.map((u) => row[`reorder:${u.key}`] as number | null));
 
     const monthTotals: Array<number | null> = [];
@@ -305,6 +309,7 @@ export async function buildVaultOsfWorkbookBuffer(input: VaultWorkbookInput): Pr
     totalsRow: 2,
     headerRow: 3,
   });
+  ws.getColumn(defs.findIndex((d) => d.key === "note") + 1).width = 28;
 
   const months = monthKeysInWindow(input.asOfDate);
   const info = wb.addWorksheet("Info");

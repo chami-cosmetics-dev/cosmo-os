@@ -6,9 +6,11 @@ import { Loader2, RefreshCw, Search } from "lucide-react";
 import { priorityLabelClass } from "@/components/organisms/item-trends/priority-label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { notify } from "@/lib/notify";
 import { orderQty } from "@/lib/osf/formulas";
 import { cn } from "@/lib/utils";
+import { LIMITS } from "@/lib/validation";
 
 type ColumnMeta = { key: string; label: string; includeInRop: boolean; active: boolean };
 
@@ -21,6 +23,7 @@ type ProfileItem = {
   ogfPrice: number | null;
   targetPurchaseRate: number | null;
   reorderThresholdPercent: number | null;
+  note: string | null;
   rops: Record<string, number>;
   stockPctOfRop?: number;
   totalStock?: number;
@@ -73,6 +76,7 @@ export function OsfProductEditor({
   const [ogfPrice, setOgfPrice] = useState<string>("");
   const [targetPurchaseRate, setTargetPurchaseRate] = useState<string>("");
   const [thresholdPercent, setThresholdPercent] = useState<string>("");
+  const [note, setNote] = useState<string>("");
   const [rops, setRops] = useState<Record<string, string>>({});
   /** Live ERP stock keyed by column — null value = no warehouse / unknown */
   const [stockByColumn, setStockByColumn] = useState<Record<string, number | null>>({});
@@ -170,6 +174,7 @@ export function OsfProductEditor({
     setThresholdPercent(
       item.reorderThresholdPercent != null ? String(item.reorderThresholdPercent) : "",
     );
+    setNote(item.note ?? "");
     const next: Record<string, string> = {};
     for (const col of ropColumns) {
       next[col.key] = item.rops[col.key] != null ? String(item.rops[col.key]) : "";
@@ -211,6 +216,10 @@ export function OsfProductEditor({
           payload.shopAvailability = shopAvailability === "" ? null : shopAvailability;
           payload.ogfPrice = ogfTrimmed === "" ? null : Number(ogfTrimmed);
         }
+        const nextNote = note.trim() || null;
+        if (hideCosmoFields && nextNote !== (selected.note ?? null)) {
+          payload.note = nextNote;
+        }
       }
       if (reorderThresholdPercent !== undefined) {
         payload.reorderThresholdPercent = reorderThresholdPercent;
@@ -224,14 +233,17 @@ export function OsfProductEditor({
       const json = await res.json();
       if (!res.ok) throw new Error(json.error ?? "Save failed");
       notify.success(`Saved OSF profile for ${selected.sku}`);
-      setSelected({
+      const saved: ProfileItem = {
         ...selected,
         shopAvailability: json.shopAvailability,
         ogfPrice: json.ogfPrice,
         targetPurchaseRate: json.targetPurchaseRate ?? null,
         reorderThresholdPercent: json.reorderThresholdPercent ?? null,
+        note: json.note ?? null,
         rops: json.rops ?? {},
-      });
+      };
+      setSelected(saved);
+      setItems((prev) => prev.map((item) => (item.sku === saved.sku ? saved : item)));
     } catch (err) {
       notify.error(err instanceof Error ? err.message : "Save failed");
     } finally {
@@ -407,6 +419,22 @@ export function OsfProductEditor({
                   location).
                 </span>
               </label>
+              {hideCosmoFields ? (
+                <label className="block text-xs font-medium">
+                  Note (optional)
+                  <Textarea
+                    className="mt-1 font-normal"
+                    maxLength={LIMITS.description.max}
+                    disabled={!canManage || isBusy}
+                    value={note}
+                    placeholder="Add a note for this SKU"
+                    onChange={(e) => setNote(e.target.value)}
+                  />
+                  <span className="mt-1 block text-[11px] font-normal text-muted-foreground">
+                    Shown in the Note column next to Stock Ratio in the OSF export.
+                  </span>
+                </label>
+              ) : null}
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs font-medium">ROP by column</div>
