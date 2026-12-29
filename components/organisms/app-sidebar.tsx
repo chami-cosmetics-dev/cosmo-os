@@ -820,6 +820,9 @@ export function AppSidebar({
               {canViewOsf && (
                 <NavItem href="/dashboard/purchasing/osf" icon={ClipboardList} label="Order Support File" isActive={pathname === "/dashboard/purchasing/osf"} />
               )}
+              {canViewOsf && (
+                <NavItem href="/dashboard/purchasing/rop-calculation" icon={Calculator} label="ROP Calculation" isActive={pathname === "/dashboard/purchasing/rop-calculation"} />
+              )}
               {canViewPurchasingTools && (
                 <NavItem href="/dashboard/purchasing/calculator" icon={Calculator} label="SKU Calculator" isActive={pathname === "/dashboard/purchasing/calculator"} />
               )}
