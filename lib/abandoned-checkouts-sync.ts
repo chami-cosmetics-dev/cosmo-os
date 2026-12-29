@@ -11,6 +11,10 @@ import {
   loadCompanyStaffEmails,
   purgeStaffAbandonedCheckouts,
 } from "@/lib/abandoned-checkout-staff-block";
+import {
+  resetStaleAbandonedCheckoutFollowUps,
+  staleFollowUpReset,
+} from "@/lib/abandoned-checkout-stale-follow-up";
 import { prisma as prismaClient } from "@/lib/prisma";
 import { formatAppIsoDate } from "@/lib/format-datetime";
 import { LIMITS } from "@/lib/validation";
@@ -387,6 +391,15 @@ export async function syncAbandonedCheckoutsForCompany(companyId: string): Promi
   const token = getAdminToken();
 
   try {
+    try {
+      await resetStaleAbandonedCheckoutFollowUps(companyId);
+    } catch (resetErr) {
+      console.error("[Shopify abandonedCheckouts] stale follow-up reset failed", {
+        companyId,
+        error: resetErr instanceof Error ? resetErr.message : String(resetErr),
+      });
+    }
+
     if (!token) {
       // Vault OS: no Admin API token — abandoned checkouts arrive via checkouts/* webhooks.
       // Do not set lastSyncError (that shows as a red banner); webhook ingest clears/sets sync meta itself.
@@ -499,6 +512,7 @@ export async function syncAbandonedCheckoutsForCompany(companyId: string): Promi
               followUpStatus: true,
               customerResponse: true,
               remark: true,
+              lastFollowUpAt: true,
               shopifyRecoveredAt: true,
               customerName: true,
               customerEmail: true,
@@ -665,7 +679,10 @@ export async function syncAbandonedCheckoutsForCompany(companyId: string): Promi
                 where: {
                   companyId_shopifyCheckoutGid: { companyId, shopifyCheckoutGid },
                 },
-                data: commonFields,
+                data: {
+                  ...commonFields,
+                  ...staleFollowUpReset(current.lastFollowUpAt, abandonedAt, recovered),
+                },
               });
               updated += 1;
             } else {

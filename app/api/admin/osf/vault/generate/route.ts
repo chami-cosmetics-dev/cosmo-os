@@ -120,7 +120,7 @@ export async function POST(request: NextRequest) {
       prisma.productOsfRop.findMany({ where: { companyId } }),
       prisma.productOsfProfile.findMany({
         where: { companyId },
-        select: { sku: true, targetPurchaseRate: true },
+        select: { sku: true, targetPurchaseRate: true, note: true },
       }),
       prisma.osfMonthlySalesHistory.findMany({ where: { companyId } }),
       prisma.supplier.findMany({ where: { companyId }, select: { name: true, code: true } }),
@@ -228,11 +228,13 @@ export async function POST(request: NextRequest) {
       rops.set(r.sku, entry);
     }
     const targetPurchaseRates = new Map<string, number | null>();
+    const notes = new Map<string, string>();
     for (const p of profiles) {
       targetPurchaseRates.set(
         p.sku,
         p.targetPurchaseRate != null ? Number(p.targetPurchaseRate) : null,
       );
+      if (p.note) notes.set(p.sku, p.note);
     }
 
     const binChunks = await Promise.all(
@@ -298,6 +300,7 @@ export async function POST(request: NextRequest) {
       rankedSuppliersBySku: rankedSuppliersFromMins(mergeSupplierMinMaps(supplierMinChunks)),
       rops,
       targetPurchaseRates,
+      notes,
     });
 
     const filename = `OSF-vault-${asOfDate}.xlsx`;

@@ -55,6 +55,7 @@ export const osfProfilePatchSchema = z.object({
   reorderThresholdPercent: z
     .union([z.number().int().min(1).max(100), z.null()])
     .optional(),
+  note: trimmedString(0, LIMITS.description.max).nullable().optional(),
   rops: z
     .record(
       columnKeySchema,

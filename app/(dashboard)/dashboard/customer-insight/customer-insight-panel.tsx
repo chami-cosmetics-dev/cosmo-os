@@ -760,6 +760,7 @@ export function CustomerInsightPanel({
   const [filterPurchasedFrom, setFilterPurchasedFrom] = useState("");
   const [filterPurchasedTo, setFilterPurchasedTo] = useState("");
   const [filterCallUpdateStatus, setFilterCallUpdateStatus] = useState("");
+  const [filterCustomerType, setFilterCustomerType] = useState("");
   const [filterMin, setFilterMin] = useState("");
   const [filterMax, setFilterMax] = useState("");
   const [filterResults, setFilterResults] = useState<AllocatedFilterItemDto[] | null>(
@@ -2159,6 +2160,7 @@ export function CustomerInsightPanel({
     if (filterCallUpdateStatus.trim()) {
       params.set("callUpdateStatus", filterCallUpdateStatus.trim());
     }
+    if (filterCustomerType) params.set("customerType", filterCustomerType);
     if (filterMin.trim()) params.set("minTotal", filterMin.trim());
     if (filterMax.trim()) params.set("maxTotal", filterMax.trim());
     params.set("page", String(page));
@@ -2313,6 +2315,7 @@ export function CustomerInsightPanel({
         filterPurchasedFrom.trim() ||
         filterPurchasedTo.trim() ||
         filterCallUpdateStatus.trim() ||
+        filterCustomerType ||
         filterMin.trim() ||
         filterMax.trim() ||
         filterResults
@@ -2341,6 +2344,7 @@ export function CustomerInsightPanel({
     setFilterPurchasedFrom("");
     setFilterPurchasedTo("");
     setFilterCallUpdateStatus("");
+    setFilterCustomerType("");
     setFilterMin("");
     setFilterMax("");
     setFilterResults(null);
@@ -2621,6 +2625,20 @@ export function CustomerInsightPanel({
                 />
               </label>
             ) : null}
+            <label className="space-y-1 text-sm">
+              <span className="text-muted-foreground">Customer type</span>
+              <select
+                className="border-input bg-background h-9 w-full rounded-md border px-2 text-sm"
+                value={filterCustomerType}
+                disabled={isBusy}
+                onChange={(e) => setFilterCustomerType(e.target.value)}
+              >
+                <option value="">Any</option>
+                <option value="gold">Gold</option>
+                <option value="platinum">Platinum</option>
+                <option value="standard">Standard</option>
+              </select>
+            </label>
             <div className="grid grid-cols-2 gap-2 sm:col-span-2">
               <label className="space-y-1 text-sm">
                 <span className="text-muted-foreground">Min total</span>

@@ -3060,6 +3060,8 @@ model ProductOsfProfile {
   targetPurchaseRate      Decimal?  @db.Decimal(12, 2)
   /// Per-SKU reorder alert/filter threshold (1–100). Null ⇒ treat as 70 at runtime.
   reorderThresholdPercent Int?
+  /// Optional per-SKU note shown next to Stock Ratio in the Vault OSF export.
+  note                    String?
   highRiskOrderPlaced     Boolean   @default(false)
   highRiskOrderQty        Int?
   highRiskSupplier        String?

@@ -196,3 +196,43 @@ describe("sendSms auth cooldown", () => {
       .toHaveLength(7);
   });
 });
+
+describe("sendSms provider errors", () => {
+  function rejectingProvider(error: string) {
+    return vi.fn(async (url: string) =>
+      new Response(JSON.stringify(url.includes("/login") ? { accessToken: "tok" } : { error }), {
+        status: url.includes("/login") ? 200 : 400,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+  }
+
+  const sendCalls = (provider: ReturnType<typeof rejectingProvider>) =>
+    provider.mock.calls.filter(([url]) => url.includes("/sendsms")).length;
+
+  it("does not retry when the Hutch billing account is inactive", async () => {
+    const provider = rejectingProvider("Billing account inactive");
+    vi.stubGlobal("fetch", provider);
+
+    const result = await sendSms(companyId, "0771234567", "hi");
+
+    expect(result).toEqual({ success: false, message: "Billing account inactive", retryable: false });
+    expect(sendCalls(provider)).toBe(1);
+    expect(mocks.smsLogCreate).toHaveBeenCalledTimes(1);
+    expect(mocks.smsLogCreate.mock.calls[0][0].data).toMatchObject({
+      status: "failed",
+      message: "[FAILED] Billing account inactive | hi",
+    });
+  });
+
+  it("still retries other provider errors", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const provider = rejectingProvider("Temporary failure");
+    vi.stubGlobal("fetch", provider);
+
+    const result = await sendSms(companyId, "0771234567", "hi");
+
+    expect(result).toEqual({ success: false, message: "Temporary failure" });
+    expect(sendCalls(provider)).toBe(3);
+  });
+});
