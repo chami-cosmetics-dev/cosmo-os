@@ -1549,8 +1549,10 @@ type SessionLike = {
   user: { sub?: string; email?: string; name?: string; picture?: string };
 };
 
-async function buildContextFromSessionUser(sessionUser: SessionUser) {
-  const user = await syncSessionUser({
+async function buildContextFromSessionUser(sessionUser: SessionUser, existingOnly = false) {
+  const user = existingOnly
+    ? await prisma.user.findUnique({ where: { auth0Id: sessionUser.sub } })
+    : await syncSessionUser({
     sub: sessionUser.sub,
     email: sessionUser.email ?? undefined,
     name: sessionUser.name ?? undefined,
@@ -1581,6 +1583,13 @@ async function buildContextFromSessionUser(sessionUser: SessionUser) {
     permissionKeys,
     roleNames,
   };
+}
+
+/** Resolve existing access without provisioning users, roles or permission records. */
+export async function getExistingUserContext() {
+  const session = await auth0.getSession();
+  if (!session?.user?.sub) return null;
+  return buildContextFromSessionUser(session.user, true);
 }
 
 async function getCurrentUserContextImpl(session?: SessionLike | null) {

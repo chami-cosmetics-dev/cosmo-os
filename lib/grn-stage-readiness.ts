@@ -1,6 +1,7 @@
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 
 type GrnStageReadiness = {
+  grnDate?: string | null;
   handoverAt: Date | string | null;
   valuedAt: Date | string | null;
   valuationConfirmedAt: Date | string | null;
@@ -11,6 +12,8 @@ type GrnStageReadiness = {
 
 /** Mutually exclusive Cosmo review categories; issues are a separate overlay. */
 export function getCosmoGrnReviewStatus(row: GrnStageReadiness, isIntercompanySupplier = false): "pricing_review" | "completed" {
+  // Manual-book receipts already marked received have finished pricing review.
+  if (row.receivedAt && row.grnDate && Date.parse(row.grnDate) < Date.UTC(2026, 8, 15)) return "completed";
   if (isIntercompanySupplier) return row.hasLinkedPurchaseInvoice ? "completed" : "pricing_review";
   if (row.requiresValuationConfirmation && !isIntercompanySupplier) {
     return row.valuationConfirmedAt ? "completed" : "pricing_review";

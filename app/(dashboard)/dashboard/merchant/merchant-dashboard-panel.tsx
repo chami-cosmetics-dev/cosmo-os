@@ -63,10 +63,14 @@ import { notify } from "@/lib/notify";
 import { loyaltyProfileIncompleteMessage } from "@/lib/customer-insight/loyalty-profile-complete";
 import { buildBirthdayWishMessage } from "@/lib/page-data/merchant-birthday-wish-message";
 import {
+  applyBirthdayCouponToSms,
+  BIRTHDAY_COUPON_CODE_PLACEHOLDER,
+  BIRTHDAY_COUPON_EXPIRY_PLACEHOLDER,
   BIRTHDAY_COUPON_PERCENT,
   BIRTHDAY_COUPON_VALID_DAYS,
   BIRTHDAY_SMS_MAX_LENGTH,
-  birthdayCouponSmsSuffix,
+  birthdayCouponSmsLine,
+  stripBirthdayCouponFromSms,
 } from "@/lib/birthday-coupon/shared";
 import type { CallQueueRowDto } from "@/lib/customer-insight/call-queue";
 import type {
@@ -865,14 +869,32 @@ export function MerchantDashboardPanel({ initialData }: Props) {
     row: MerchantDashboardPageData["nearestBirthdays"][number],
   ) {
     setWishContact(row);
-    setWishWithCoupon(row.daysUntil < BIRTHDAY_COUPON_VALID_DAYS);
+    const withCoupon = row.daysUntil < BIRTHDAY_COUPON_VALID_DAYS;
+    setWishWithCoupon(withCoupon);
     setWishMessage(
       buildBirthdayWishMessage({
         customerName: row.name,
         merchantName: data.profile.displayName,
         merchantMobile: data.profile.mobile,
+        couponMerchantCode: withCoupon ? data.birthdayCouponMerchantCode : null,
       }),
     );
+  }
+
+  function handleWishCouponToggle(checked: boolean) {
+    const merchantCode = data.birthdayCouponMerchantCode;
+    if (!merchantCode) return;
+    setWishWithCoupon(checked);
+    setWishMessage((current) => {
+      const base = stripBirthdayCouponFromSms(current, merchantCode);
+      if (!checked) return base;
+      const line = birthdayCouponSmsLine({
+        code: BIRTHDAY_COUPON_CODE_PLACEHOLDER,
+        merchantCode,
+        expiresOn: BIRTHDAY_COUPON_EXPIRY_PLACEHOLDER,
+      });
+      return `${base.trim()} ${line}`;
+    });
   }
 
   async function sendWish() {
@@ -2886,21 +2908,23 @@ export function MerchantDashboardPanel({ initialData }: Props) {
                     className="size-4"
                     checked={wishWithCoupon}
                     disabled={isBusy}
-                    onChange={(e) => setWishWithCoupon(e.target.checked)}
+                    onChange={(e) => handleWishCouponToggle(e.target.checked)}
                   />
                   Add {BIRTHDAY_COUPON_PERCENT}% coupon valid for {BIRTHDAY_COUPON_VALID_DAYS} days
                 </label>
                 {wishWithCoupon ? (
                   <p className="text-muted-foreground text-[11px]">
-                    A unique code is added when you send. Orders using it count for{" "}
-                    {data.birthdayCouponMerchantCode}. Message {wishMessage.trim().length}/
-                    {BIRTHDAY_SMS_MAX_LENGTH -
-                      birthdayCouponSmsSuffix({
+                    {BIRTHDAY_COUPON_CODE_PLACEHOLDER} and {BIRTHDAY_COUPON_EXPIRY_PLACEHOLDER} are
+                    filled in when you send. Orders using the code count for{" "}
+                    {data.birthdayCouponMerchantCode}. Message{" "}
+                    {
+                      applyBirthdayCouponToSms(wishMessage.trim(), {
                         code: "BDAYXXXXXXXX",
                         merchantCode: data.birthdayCouponMerchantCode,
                         expiresOn: "0000-00-00",
-                      }).length}{" "}
-                    characters.
+                      }).length
+                    }
+                    /{BIRTHDAY_SMS_MAX_LENGTH} characters.
                   </p>
                 ) : null}
                 {wishContact && wishContact.daysUntil >= BIRTHDAY_COUPON_VALID_DAYS ? (

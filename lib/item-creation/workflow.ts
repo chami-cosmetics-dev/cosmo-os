@@ -13,6 +13,8 @@ import {
 } from "@prisma/client";
 
 import { prisma } from "@/lib/prisma";
+import { z } from "zod";
+import { addUtcDays, colomboDayStartUtc } from "@/lib/osf/assist-window";
 import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
 import {
   ITEM_CREATION_COMPLETED_STAGE_RETENTION_DAYS,
@@ -608,6 +610,65 @@ export async function createItemRequests(
   });
 }
 
+function usesDigitalAssignmentScope(context: UserContext) {
+  return !isVaultOsDeployment() && canUseItemCreation(context, ITEM_CREATION_PERMISSIONS.digitalMarketing) &&
+    !canViewAllItemCreation(context) && ![
+      ITEM_CREATION_PERMISSIONS.digitalMarketingAdmin, ITEM_CREATION_PERMISSIONS.seo,
+      ITEM_CREATION_PERMISSIONS.purchasing, ITEM_CREATION_PERMISSIONS.stores,
+    ].some((permission) => canUseItemCreation(context, permission));
+}
+
+function digitalAssignmentScope(context: UserContext): Prisma.ItemCreationRequestWhereInput {
+  return {
+    OR: [
+      { digitalMarketingAssigneeId: userId(context) },
+      { digitalMarketingAssigneeId: null },
+      { digitalMarketingAssigneeIds: { array_contains: [userId(context)] } },
+    ],
+  };
+}
+
+export async function digitalCompletedHistory(context: UserContext, filters: Record<string, string>) {
+  requireDigitalMarketingPermission(context);
+  const { search, from, to, page } = z.object({
+    search: z.string().trim().max(250).optional(),
+    from: z.iso.date().optional(),
+    to: z.iso.date().optional(),
+    page: z.coerce.number().int().positive().default(1),
+  }).parse(filters);
+  if (from && to && from > to) throw new Error("Completed from must be on or before Completed to.");
+
+  const scope: Prisma.ItemCreationRequestWhereInput = {
+    companyId: companyId(context),
+    digitalMarketingStatus: "IMAGE_CREATED",
+  };
+  if (usesDigitalAssignmentScope(context)) scope.AND = digitalAssignmentScope(context);
+  const where = { ...scope };
+  if (search) where.OR = [
+    { sku: { contains: search, mode: "insensitive" } },
+    { description: { contains: search, mode: "insensitive" } },
+  ];
+  if (from || to) where.imageCreatedAt = {
+    ...(from && { gte: colomboDayStartUtc(from) }),
+    ...(to && { lt: colomboDayStartUtc(addUtcDays(to, 1)) }),
+  };
+  const pageSize = 30;
+  const [total, unfilteredTotal] = await Promise.all([
+    prisma.itemCreationRequest.count({ where }),
+    search || from || to ? prisma.itemCreationRequest.count({ where: scope }) : null,
+  ]);
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const currentPage = Math.min(page, pages);
+  const items = await prisma.itemCreationRequest.findMany({
+    where,
+    include: { digitalMarketingAssignee: { select: { id: true, knownName: true, name: true, email: true } } },
+    orderBy: [{ imageCreatedAt: { sort: "desc", nulls: "last" } }, { id: "desc" }],
+    skip: (currentPage - 1) * pageSize,
+    take: pageSize,
+  });
+  return { items, total, allCompleted: unfilteredTotal ?? total, page: currentPage, pages };
+}
+
 export async function listItemRequests(context: UserContext, filters: Record<string, string | null>) {
   const hasTeamView =
     canUseItemCreation(context, ITEM_CREATION_PERMISSIONS.seo) ||
@@ -623,14 +684,7 @@ export async function listItemRequests(context: UserContext, filters: Record<str
   if (!canViewAllItemCreation(context) && !hasTeamView) return [];
 
   const where: Prisma.ItemCreationRequestWhereInput = { companyId: companyId(context) };
-  const hasAdminView = canViewAllItemCreation(context);
-  const hasDigitalAdminView = canUseItemCreation(context, ITEM_CREATION_PERMISSIONS.digitalMarketingAdmin);
-  const hasDigitalView = canUseItemCreation(context, ITEM_CREATION_PERMISSIONS.digitalMarketing);
-  const hasOtherTeamView =
-    canUseItemCreation(context, ITEM_CREATION_PERMISSIONS.seo) ||
-    canUseItemCreation(context, ITEM_CREATION_PERMISSIONS.purchasing) ||
-    canUseItemCreation(context, ITEM_CREATION_PERMISSIONS.stores);
-  if (!isVaultOsDeployment() && hasDigitalView && !hasDigitalAdminView && !hasAdminView && !hasOtherTeamView) {
+  if (usesDigitalAssignmentScope(context)) {
     const completedCutoff = new Date();
     completedCutoff.setDate(
       completedCutoff.getDate() - ITEM_CREATION_COMPLETED_STAGE_RETENTION_DAYS,
@@ -642,13 +696,7 @@ export async function listItemRequests(context: UserContext, filters: Record<str
           { digitalMarketingStatus: "IMAGE_CREATED", imageCreatedAt: { gte: completedCutoff } },
         ],
       },
-      {
-        OR: [
-          { digitalMarketingAssigneeId: userId(context) },
-          { digitalMarketingAssigneeId: null },
-          { digitalMarketingAssigneeIds: { array_contains: [userId(context)] } },
-        ],
-      },
+      digitalAssignmentScope(context),
     ];
   }
   const sku = filters.sku?.trim();

@@ -3131,6 +3131,62 @@ model HighRiskReorderRecord {
   @@index([companyId, sku, createdAt])
 }
 
+model RopAssignmentDefaults {
+  id          String   @id
+  settings    Json
+  choices     Json
+  percentages Json
+  updatedAt   DateTime @updatedAt
+  updatedById String
+}
+
+model RopAssignmentBatch {
+  id           String   @id @default(cuid())
+  requestId    String   @unique
+  name         String
+  monthFrom    String
+  monthTo      String
+  createdAt    DateTime @default(now())
+  createdById  String
+  creatorName  String
+  approvedAt   DateTime?
+  approvedById String?
+  approverName String?
+  revision     Int      @default(0)
+  snapshot     Bytes
+  review       Bytes
+  summary      Json
+  approvedRows RopAssignmentQuantity[]
+  revisions    RopAssignmentRevision[]
+
+  @@index([createdAt, id])
+}
+
+model RopAssignmentRevision {
+  batchId   String
+  revision  Int
+  batch     RopAssignmentBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  savedAt   DateTime @default(now())
+  userId    String
+  userName  String
+  review    Bytes
+  @@id([batchId, revision])
+}
+
+model RopAssignmentQuantity {
+  batchId       String
+  batch         RopAssignmentBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  sku           String
+  warehouseId   String
+  instanceId    String
+  warehouse     String
+  generated     Int
+  approved      Int
+
+  @@id([batchId, sku, warehouseId])
+  @@index([sku, instanceId, warehouse])
+}
+
 model ProductOsfRop {
   id        String   @id @default(cuid())
   companyId String

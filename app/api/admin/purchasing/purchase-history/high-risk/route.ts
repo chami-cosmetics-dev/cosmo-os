@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { getCurrentColomboReportDate } from "@/lib/grn-pending-email";
 import { loadMarginIssuesReport, ropFulfillmentBand } from "@/lib/margin-issues";
 import { prisma } from "@/lib/prisma";
+import { normalizeSkuKey } from "@/lib/product-items/erp-priority-sync";
 import { getCurrentUserContext, hasPermission } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -81,10 +82,25 @@ export async function GET() {
     orderBy: [{ orderPlaced: "asc" }, { createdAt: "asc" }],
   });
   const priorityBySku = new Map(report.details.map((row) => [row.sku, row.priority]));
+  const products = rows.length ? await prisma.productItem.findMany({
+    where: { companyId: auth.companyId, sku: { in: rows.map((row) => row.sku.trim()), mode: "insensitive" } },
+    select: { sku: true, productTitle: true },
+    orderBy: [{ updatedAt: "desc" }, { id: "asc" }],
+  }) : [];
+  const titleBySku = new Map<string, string>();
+  for (const product of products) {
+    const sku = normalizeSkuKey(product.sku);
+    const title = product.productTitle.trim();
+    if (title && !titleBySku.has(sku)) titleBySku.set(sku, title);
+  }
   return NextResponse.json({
     reportDate,
     cycleStart: cycleStart.toISOString().slice(0, 10),
-    rows: rows.map((row) => ({ ...row, priority: priorityBySku.get(row.sku) ?? "Unspecified" })),
+    rows: rows.map((row) => ({
+      ...row,
+      priority: priorityBySku.get(row.sku) ?? "Unspecified",
+      productTitle: titleBySku.get(normalizeSkuKey(row.sku)) ?? null,
+    })),
   });
 }
 

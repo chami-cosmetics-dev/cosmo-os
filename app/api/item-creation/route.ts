@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   createItemRequest,
   createItemRequests,
+  digitalCompletedHistory,
   ITEM_CREATION_PERMISSIONS,
   listItemRequests,
 } from "@/lib/item-creation/workflow";
@@ -24,6 +25,9 @@ export async function GET(request: NextRequest) {
 
   try {
     const filters = Object.fromEntries(request.nextUrl.searchParams.entries());
+    if (filters.view === "digital-completed") {
+      return NextResponse.json(await digitalCompletedHistory(auth.context!, filters));
+    }
     const items = await listItemRequests(auth.context!, filters);
     return NextResponse.json({ items });
   } catch (error) {

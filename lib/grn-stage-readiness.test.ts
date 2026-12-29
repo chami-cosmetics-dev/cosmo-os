@@ -16,6 +16,13 @@ const complete = {
 describe("GRN downstream readiness", () => {
   beforeEach(() => deployment.vault.mockReturnValue(false));
 
+  it("keeps received manual-book receipts complete without a linked invoice", () => {
+    const row = { ...complete, grnDate: "2026-09-14T23:59:59Z", receivedAt: complete.valuedAt, hasLinkedPurchaseInvoice: false };
+    expect(getCosmoGrnReviewStatus(row, true)).toBe("completed");
+    expect(getCosmoGrnReviewStatus({ ...row, receivedAt: null }, true)).toBe("pricing_review");
+    expect(getCosmoGrnReviewStatus({ ...row, grnDate: "2026-09-15T00:00:00Z" }, true)).toBe("pricing_review");
+  });
+
   it("allows receipt marking after pricing review without old manual stages", () => {
     expect(isGrnReadyForReceipt(complete)).toBe(true);
     expect(isGrnReadyForReceipt({ ...complete, valuationConfirmedAt: null })).toBe(false);

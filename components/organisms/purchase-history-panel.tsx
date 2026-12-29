@@ -42,6 +42,7 @@ type Summary = {
 };
 
 type HighRiskRow = {
+  productTitle: string | null;
   id: string; sku: string; priority: string; cycleStart: string; totalRop: number; totalStock: number; reorderQty: number;
   bestPrice: number | string | null; bestSupplier: string | null; orderPlaced: boolean; orderQty: number | null;
   orderSupplier: string | null; orderReceiveDate: string | null; reasonType: string | null;
@@ -309,6 +310,7 @@ export function PurchaseHistoryPanel({
     if (!needle) return highRiskRows;
     return highRiskRows.filter((row) => [
       row.sku,
+      row.productTitle,
       row.priority,
       row.bestSupplier,
       row.orderSupplier,
@@ -349,7 +351,7 @@ export function PurchaseHistoryPanel({
               <Input
                 value={highRiskFilter}
                 onChange={(event) => setHighRiskFilter(event.target.value)}
-                placeholder="Filter SKU, priority, supplier, reason, date…"
+                placeholder="Filter SKU, product title, priority, supplier, reason, date…"
                 className="max-w-xl"
               />
               <span className="whitespace-nowrap text-sm text-muted-foreground">{filteredHighRiskRows.length} of {highRiskRows.length}</span>
@@ -361,6 +363,7 @@ export function PurchaseHistoryPanel({
         <div className="space-y-3">
           {highRiskRows.length === 0 && !highRiskLoading ? <div className="rounded-md border p-4 text-sm text-muted-foreground">No high risk items.</div> : filteredHighRiskRows.length === 0 ? <div className="rounded-md border p-4 text-sm text-muted-foreground">No high risk items match this filter.</div> : filteredHighRiskRows.map((row) => (
             <article key={row.id} className="rounded-lg border bg-card p-3 text-sm shadow-xs">
+              <h3 className="mb-2 break-words font-semibold">{row.productTitle ?? "Product title unavailable"}</h3>
               <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4 xl:grid-cols-8">
                 <div><p className="text-xs text-muted-foreground">SKU</p><p className="font-mono font-medium">{row.sku}</p></div>
                 <div><p className="text-xs text-muted-foreground">Priority</p><p className="font-medium">{row.priority}</p></div>
