@@ -28,29 +28,29 @@ if (!targetEnv.DATABASE_URL || process.env.DATABASE_URL !== targetEnv.DATABASE_U
 }
 
 const prisma = new PrismaClient();
-const where = {
-  deletedAt: null,
-  docstatus: 1,
-  OR: [
-    { creation: { lt: cutoff } },
-    { creation: null, postingDate: { lt: cutoff } },
-  ],
-};
-const select = {
-  companyId: true,
-  name: true,
-  handoverAt: true,
-  handoverReceivedAt: true,
-  valuedAt: true,
-  valuationConfirmedAt: true,
-  receivedAt: true,
-};
+// Match active receipts in the GRN table, including historical drafts.
+function eligible(alias, cutoffParam) {
+  const payload = `COALESCE(${alias}."rawPayload"->'data', ${alias}."rawPayload")`;
+  return `${alias}."deletedAt" IS NULL AND ${alias}."docstatus" IS DISTINCT FROM 2
+    AND lower(trim(coalesce(${alias}."status", ''))) NOT IN ('cancelled', 'canceled')
+    AND COALESCE((${payload})->>'docstatus', '') <> '2'
+    AND lower(trim(COALESCE((${payload})->>'status', ''))) NOT IN ('cancelled', 'canceled')
+    AND COALESCE(${alias}."creation", ${alias}."postingDate") < ${cutoffParam}
+    AND ${["GrnPurchaseReceipt","GrnBackfillPurchaseReceipt"].map(table =>
+      `NOT EXISTS (SELECT 1 FROM "${table}" amendment WHERE amendment."companyId" = ${alias}."companyId"
+        AND amendment."deletedAt" IS NULL AND amendment."amendedFrom" = ${alias}."name")`).join(" AND ")}`;
+}
+
+function readStages(table) {
+  return prisma.$queryRawUnsafe(`SELECT "handoverAt", "handoverReceivedAt", "valuedAt", "valuationConfirmedAt", "receivedAt"
+    FROM "${table}" r WHERE ${eligible("r", "$1")}`, cutoff);
+}
 
 // The target is validated before these fixed SQL statements are constructed.
 // Keep this batch atomic: an interrupted run must never leave half a workflow closed.
 function stageUpdate(table) {
   return prisma.$executeRawUnsafe(`
-    UPDATE "${table}" SET
+    UPDATE "${table}" AS r SET
       "handoverAt" = COALESCE("handoverAt", $1),
       "handoverReceivedAt" = COALESCE("handoverReceivedAt", $1),
       "valuedAt" = COALESCE("valuedAt", $1),
@@ -61,8 +61,7 @@ function stageUpdate(table) {
       "valuationRejectedAt" = NULL,
       "valuationRejectedById" = NULL,
       "updatedAt" = NOW()
-    WHERE "deletedAt" IS NULL AND "docstatus" = 1
-      AND ("creation" < $2 OR ("creation" IS NULL AND "postingDate" < $2))
+    WHERE ${eligible("r", "$2")}
       AND ("handoverAt" IS NULL OR "handoverReceivedAt" IS NULL OR "valuedAt" IS NULL
         OR "valuationConfirmedAt" IS NULL OR "receivedAt" IS NULL OR "notReceivedAt" IS NOT NULL
         OR "valuationRejectedAt" IS NOT NULL)
@@ -70,13 +69,11 @@ function stageUpdate(table) {
 }
 
 const eligibleReceipts = `
-  SELECT "companyId", "name", FALSE AS "isBackfill", "id" FROM "GrnPurchaseReceipt"
-  WHERE "deletedAt" IS NULL AND "docstatus" = 1
-    AND ("creation" < $1 OR ("creation" IS NULL AND "postingDate" < $1))
+  SELECT "companyId", "name", FALSE AS "isBackfill", "id" FROM "GrnPurchaseReceipt" r
+  WHERE ${eligible("r", "$1")}
   UNION ALL
-  SELECT "companyId", "name", TRUE AS "isBackfill", "id" FROM "GrnBackfillPurchaseReceipt"
-  WHERE "deletedAt" IS NULL AND "docstatus" = 1
-    AND ("creation" < $1 OR ("creation" IS NULL AND "postingDate" < $1))
+  SELECT "companyId", "name", TRUE AS "isBackfill", "id" FROM "GrnBackfillPurchaseReceipt" r
+  WHERE ${eligible("r", "$1")}
 `;
 
 function insertMarginApprovals() {
@@ -101,15 +98,16 @@ function upsertPaymentApprovals() {
     INSERT INTO "GrnPaymentApproval" ("id", "companyId", "purchaseReceiptName", "purchaseReceiptIsBackfill", "approvedAt", "paidAt", "createdAt", "updatedAt")
     SELECT md5(random()::text || clock_timestamp()::text), "companyId", "name", "isBackfill", $2, $2, NOW(), NOW() FROM eligible
     ON CONFLICT ("companyId", "purchaseReceiptName", "purchaseReceiptIsBackfill") DO UPDATE
-      SET "paidAt" = COALESCE("GrnPaymentApproval"."paidAt", EXCLUDED."paidAt"), "updatedAt" = NOW()
-      WHERE "GrnPaymentApproval"."paidAt" IS NULL
+      SET "approvedAt" = COALESCE("GrnPaymentApproval"."approvedAt", EXCLUDED."approvedAt"),
+          "paidAt" = COALESCE("GrnPaymentApproval"."paidAt", EXCLUDED."paidAt"), "updatedAt" = NOW()
+      WHERE "GrnPaymentApproval"."paidAt" IS NULL OR "GrnPaymentApproval"."approvedAt" IS NULL
   `, cutoff, completedAt);
 }
 
 try {
   const [live, backfill] = await Promise.all([
-    prisma.grnPurchaseReceipt.findMany({ where, select }),
-    prisma.grnBackfillPurchaseReceipt.findMany({ where, select }),
+    readStages("GrnPurchaseReceipt"),
+    readStages("GrnBackfillPurchaseReceipt"),
   ]);
   const pending = (rows) => rows.filter((row) => !row.handoverAt || !row.handoverReceivedAt || !row.valuedAt || !row.valuationConfirmedAt || !row.receivedAt).length;
   console.log(JSON.stringify({ target, cutoff: "before 2026-09-15", apply, live: live.length, backfill: backfill.length, liveMissingStages: pending(live), backfillMissingStages: pending(backfill) }));
@@ -142,8 +140,8 @@ try {
   `, cutoff);
   const [verifiedLive, verifiedBackfill] = apply
     ? await Promise.all([
-        prisma.grnPurchaseReceipt.findMany({ where, select }),
-        prisma.grnBackfillPurchaseReceipt.findMany({ where, select }),
+        readStages("GrnPurchaseReceipt"),
+        readStages("GrnBackfillPurchaseReceipt"),
       ])
     : [live, backfill];
   console.log(JSON.stringify({ verification: { liveMissingStages: pending(verifiedLive), backfillMissingStages: pending(verifiedBackfill), pendingMargins: Number(verification.pendingMargins), pendingPayments: Number(verification.pendingPayments) } }));

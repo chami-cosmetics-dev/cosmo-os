@@ -311,11 +311,6 @@ function completedCountForView(items: ItemCreationItem[], view: TeamView, now: n
       (item) => item.seoActivationStatus === "ACTIVATED" && recentCompletionVisible(item.activatedAt, now),
     ).length;
   }
-  if (view === "digitalMarketing") {
-    return items.filter(
-      (item) => item.digitalMarketingStatus === "IMAGE_CREATED" && recentCompletionVisible(item.imageCreatedAt, now),
-    ).length;
-  }
   if (view === "purchasing") {
     return items.filter(
       (item) => item.purchasingStatus === "PRICE_UPDATED" && recentCompletionVisible(item.priceUpdatedAt, now),
@@ -358,6 +353,7 @@ export function ItemCreationPanel({
   vaultOs,
 }: Props) {
   const [items, setItems] = useState(initialItems);
+  const [digitalCompletedTotal, setDigitalCompletedTotal] = useState<number | null>(null);
   const [message, setMessage] = useState("");
   const [createError, setCreateError] = useState("");
   const [filters, setFilters] = useState<Record<string, string>>(initialFilters);
@@ -746,29 +742,6 @@ export function ItemCreationPanel({
       ),
     },
     {
-      title: "Completed",
-      subtitle: "Drive links are ready for the next stages.",
-      team: "digitalMarketing",
-      visible: canAct("digitalMarketing"),
-      items: items.filter(
-        (item) =>
-          item.digitalMarketingStatus === "IMAGE_CREATED" &&
-          recentCompletionVisible(item.imageCreatedAt, now),
-      ),
-      action: (item: ItemCreationItem) => (
-        <div className="flex flex-wrap gap-2">
-          <StatusPill value="COMPLETED" />
-          <button
-            type="button"
-            onClick={() => runAction(`/api/item-creation/${item.id}/digital-marketing/revert`)}
-            className={secondaryButtonClass}
-          >
-            Revert Image
-          </button>
-        </div>
-      ),
-    },
-    {
       title: "Pending",
       subtitle: "ERP prices are being checked or manually confirmed.",
       team: "purchasing",
@@ -861,7 +834,7 @@ export function ItemCreationPanel({
 
         <div className="mt-5 grid gap-3 md:grid-cols-4">
           <MetricCard label="In Progress" value={items.filter((item) => item.overallStatus === "IN_PROGRESS").length} />
-          <MetricCard label="Completed" value={completedCountForView(items, activeView, now)} />
+          <MetricCard label="Completed" value={activeView === "digitalMarketing" ? digitalCompletedTotal : completedCountForView(items, activeView, now)} />
           <MetricCard label="Waiting Prices" value={items.filter((item) => item.purchasingStatus === "WAITING_FOR_PRICES").length} />
           <MetricCard label="Waiting Activation" value={items.filter((item) => item.seoActivationStatus === "WAITING_ACTIVATION").length} />
         </div>
@@ -1249,17 +1222,115 @@ export function ItemCreationPanel({
           vaultOs={vaultOs}
         />
       )}
+      {activeView === "digitalMarketing" && canAct("digitalMarketing") && digitalMarketingAdminPage === "requests" && (
+        <DigitalCompletedHistory workflowItems={items} vaultOs={vaultOs} onAction={runAction}
+          actionPending={isPending} onTotal={setDigitalCompletedTotal} />
+      )}
     </div>
   );
 }
 
-function MetricCard({ label, value }: { label: string; value: number }) {
+type DigitalHistoryPage = { items: ItemCreationItem[]; total: number; pages: number; page: number };
+
+function DigitalCompletedHistory({ workflowItems, vaultOs, onAction, actionPending, onTotal }: {
+  workflowItems: ItemCreationItem[];
+  vaultOs: boolean;
+  onAction: (url: string) => void;
+  actionPending: boolean;
+  onTotal: (total: number) => void;
+}) {
+  const [query, setQuery] = useState({ search: "", from: "", to: "", page: 1 });
+  const [result, setResult] = useState<DigitalHistoryPage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      setLoading(true);
+      setError("");
+      const params = new URLSearchParams({ view: "digital-completed", page: String(query.page) });
+      if (query.search) params.set("search", query.search);
+      if (query.from) params.set("from", query.from);
+      if (query.to) params.set("to", query.to);
+      try {
+        const response = await fetch(`/api/item-creation?${params}`, { signal: controller.signal });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || "Could not load completed items.");
+        if (!controller.signal.aborted) {
+          setResult(data);
+          onTotal(data.allCompleted);
+        }
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "Could not load completed items.");
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, [query, workflowItems, onTotal]);
+
+  return (
+    <section className="space-y-4 rounded-lg border bg-card p-4">
+      <div className="flex items-center justify-between gap-3">
+        <h3 className="font-semibold">Completed</h3>
+        <button type="button" className={secondaryButtonClass} disabled={loading}
+          onClick={() => setQuery({ ...query })}>Refresh</button>
+      </div>
+      <form className="flex flex-wrap items-end gap-3" onSubmit={(event) => {
+        event.preventDefault();
+        const form = new FormData(event.currentTarget);
+        setQuery({ search: String(form.get("search") || "").trim(), from: String(form.get("from") || ""),
+          to: String(form.get("to") || ""), page: 1 });
+      }} onReset={() => setQuery({ search: "", from: "", to: "", page: 1 })}>
+        <label className="grid gap-1 text-sm">SKU or product name
+          <input name="search" type="search" maxLength={250} className={inputClass} />
+        </label>
+        <label className="grid gap-1 text-sm">Completed from
+          <input name="from" type="date" className={inputClass} />
+        </label>
+        <label className="grid gap-1 text-sm">Completed to
+          <input name="to" type="date" className={inputClass} />
+        </label>
+        <button className={primaryButtonClass} disabled={loading}>Apply filters</button>
+        <button type="reset" className={secondaryButtonClass}>Clear</button>
+      </form>
+      {loading ? <p role="status">Loading completed items…</p> : error ? <p role="alert">{error}</p> : result && (
+        <>
+          <p className="text-sm text-muted-foreground" role="status">
+            {result.total ? `${result.total} completed item${result.total === 1 ? "" : "s"}` : "No completed items match these filters."}
+          </p>
+          <div className="grid gap-3 xl:grid-cols-2">
+            {result.items.map((item) => (
+              <RequestCard key={item.id} item={item} team="digitalMarketing" vaultOs={vaultOs}
+                action={<>
+                  <StatusPill value="COMPLETED" />
+                  <button type="button" disabled={actionPending} className={secondaryButtonClass}
+                    onClick={() => onAction(`/api/item-creation/${item.id}/digital-marketing/revert`)}>Revert Image</button>
+                </>} />
+            ))}
+          </div>
+          {result.pages > 1 && <nav aria-label="Completed items pages" className="flex items-center gap-3">
+            <button type="button" disabled={result.page <= 1} className={secondaryButtonClass}
+              onClick={() => setQuery({ ...query, page: result.page - 1 })}>Previous</button>
+            <span>Page {result.page} of {result.pages}</span>
+            <button type="button" disabled={result.page >= result.pages} className={secondaryButtonClass}
+              onClick={() => setQuery({ ...query, page: result.page + 1 })}>Next</button>
+          </nav>}
+        </>
+      )}
+    </section>
+  );
+}
+
+function MetricCard({ label, value }: { label: string; value: number | null }) {
   return (
     <div className="rounded-md border bg-background p-3">
       <div className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
         {label}
       </div>
-      <div className="mt-1 text-2xl font-semibold">{value}</div>
+      <div className="mt-1 text-2xl font-semibold">{value ?? "—"}</div>
     </div>
   );
 }
@@ -2896,6 +2967,8 @@ function RequestCard({
           {showPrices && <InfoBlock label="Price Status" value={PRICE_STATUS_LABELS[priceStatus]} />}
           {showStock && <InfoBlock label="Stock Status" value={status(item.storeStockStatus)} />}
           {showImage && <InfoBlock label="Google Drive" value={<DriveLink url={item.imageDriveUrl} />} />}
+          {team === "digitalMarketing" && item.imageCreatedAt && <InfoBlock label="Image completed"
+            value={new Date(item.imageCreatedAt).toLocaleDateString("en-GB", { timeZone: "Asia/Colombo" })} />}
           {showDigitalAssignee && (
             <InfoBlock
               label="Assigned to"

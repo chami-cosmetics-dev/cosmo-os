@@ -48,6 +48,14 @@ it("keeps Cool Planet under its standard column instead of adding a duplicate", 
   expect(summary.columns).toHaveLength(7);
   expect(summary.rows.at(-1)?.counts[0]).toBe(1);
 });
+it("counts a customer visiting both Nittambuwa warehouses once under Nittambuwa Shop", () => {
+  const summary = build([
+    invoice("1", { warehouse: "Shop Warehouse - SPK" }),
+    invoice("2", { warehouse: "Nittambuwa Shop Warehouse - Cosmo" }),
+  ]).outletCustomers;
+  expect(summary.columns).not.toContain("Shop Warehouse - SPK");
+  expect(summary.rows.at(-1)?.counts[summary.columns.indexOf("Nittambuwa Shop")]).toBe(1);
+});
 it("includes unassigned online invoices in DM-General and deduplicates across both labels", () => {
   const summary = build([invoice("1", { pos: false, merchant: "" }), invoice("2", { pos: false, merchant: "DM-General" })]).onlineCustomers;
   expect(summary.columns).toEqual(["DM-General"]);

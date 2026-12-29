@@ -1,4 +1,5 @@
-import { grnInvoiceReceiptKey, loadGrnLinkedInvoiceKeys } from "@/lib/grn-linked-invoices";
+import { loadGrnPageData } from "@/lib/grn-page-data";
+import { buildPriceTallyRows } from "@/lib/grn-price-tally";
 import type { Prisma } from "@prisma/client";
 import * as XLSX from "xlsx";
 
@@ -6,10 +7,8 @@ import { GRN_PENDING_DAILY_KEY, LEGACY_GRN_PENDING_BODY_HTML, builtinTemplateByK
 import { parseEmailAddressList, renderEmailTemplatePlaceholders } from "@/lib/email-templates/render";
 import { formatAppDateTime, formatAppIsoDate } from "@/lib/format-datetime";
 import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
-import { tallyLinkedItems } from "@/lib/grn";
 import { isGrnReadyForDownstream, isGrnReadyForReceipt } from "@/lib/grn-stage-readiness";
 import { sendErpSyncFailureAlertEmail } from "@/lib/maileroo";
-import { isIntercompanyPurchaseSupplier } from "@/lib/osf/erp-purchases";
 import { prisma } from "@/lib/prisma";
 
 export type GrnPendingEmailSource = "cron" | "manual" | "preview_test";
@@ -35,10 +34,13 @@ export type PendingGrnReportRow = {
   grnReceivedDate: string;
   status: string;
   tally: string;
+  issues: string[];
 };
 
 export type GrnPendingStageSummary = {
   pendingTotal: number;
+  issueCount: number;
+  issueCounts: Record<string, number>;
   pending: number;
   notValued: number;
   notCompleted: number;
@@ -73,18 +75,18 @@ export function getCurrentColomboReportDate(now = new Date()): string {
 }
 
 
-function formatDate(value: Date | null | undefined) {
+function formatDate(value: string | Date | null | undefined) {
   if (!value) return "";
   return formatAppIsoDate(value);
 }
 
 function workflowStatus(row: {
-  handoverAt: Date | null;
-  handoverReceivedAt: Date | null;
-  valuedAt: Date | null;
-  valuationConfirmedAt: Date | null;
+  handoverAt: string | null;
+  handoverReceivedAt: string | null;
+  valuedAt: string | null;
+  valuationConfirmedAt: string | null;
   requiresValuationConfirmation: boolean;
-  receivedAt: Date | null;
+  receivedAt: string | null;
   hasLinkedPurchaseInvoice?: boolean;
 }, isIntercompanySupplier: boolean, approvals?: { marginComplete: boolean; paymentApproved: boolean; paid: boolean }) {
   if (isGrnReadyForDownstream(row, isIntercompanySupplier)) {
@@ -136,6 +138,7 @@ function buildWorkbook(rows: PendingGrnReportRow[]) {
     "GRN Received": row.grnReceivedDate,
     Status: row.status,
     Tally: row.tally,
+    Issues: row.issues.join(", "),
   }));
   const workbook = XLSX.utils.book_new();
   const sheet = XLSX.utils.json_to_sheet(exportRows);
@@ -143,9 +146,14 @@ function buildWorkbook(rows: PendingGrnReportRow[]) {
   return XLSX.write(workbook, { type: "buffer", bookType: "xlsx" }) as Buffer;
 }
 
-function summarizePendingRows(rows: PendingGrnReportRow[]): GrnPendingStageSummary {
+const issueLabels = ["Item quantity mismatch", "Price mismatch", "Missing intercompany SSR"] as const;
+
+export function summarizePendingRows(rows: PendingGrnReportRow[]): GrnPendingStageSummary {
   return {
     pendingTotal: rows.length,
+    issueCount: rows.filter((row) => row.issues.length > 0).length,
+    issueCounts: Object.fromEntries(issueLabels.map((label) => [label, rows.filter((row) => row.issues.includes(label)).length])),
+
     pending: rows.filter((row) => row.status === "Handover pending").length,
     notValued: rows.filter((row) => row.status === "Valuation pending").length,
     notCompleted: rows.filter((row) => row.status === "GRN received pending").length,
@@ -154,6 +162,17 @@ function summarizePendingRows(rows: PendingGrnReportRow[]): GrnPendingStageSumma
     marginApproval: rows.filter((row) => row.status === "Margin approval pending").length,
     paymentApproval: rows.filter((row) => row.status === "Payment approval pending" || row.status === "Paid awaiting approval").length,
     paymentPending: rows.filter((row) => row.status === "Payment pending").length,
+  };
+}
+
+function issuesSection(summary: GrnPendingStageSummary) {
+  const description = summary.issueCount === 0 ? "No pending GRNs have issues."
+    : `${summary.issueCount} pending GRN${summary.issueCount === 1 ? " has" : "s have"} one or more issues.`;
+  const counts = Object.entries(summary.issueCounts).filter(([, count]) => count > 0);
+  return {
+    html: `<h2 style="font-size:16px;margin:22px 0 10px;">Issues</h2><p>${description}</p>` +
+      counts.map(([label, count]) => `<div style="padding:4px 0;">${escapeHtml(label)} &middot; <strong>${count}</strong></div>`).join(""),
+    plain: ["Issues", description, ...counts.map(([label, count]) => `${label}: ${count}`)].join("\n"),
   };
 }
 
@@ -180,7 +199,7 @@ export function buildSummaryTableHtml(summary: GrnPendingStageSummary) {
       ${stages.map(([label, count]) => `<tr><td style="padding:8px;border:1px solid #ddd;">${label}</td><td style="padding:8px;border:1px solid #ddd;text-align:right;">${count}</td></tr>`).join("")}
       <tr style="font-weight:700;"><td style="padding:8px;border:1px solid #ddd;">Total</td><td style="padding:8px;border:1px solid #ddd;text-align:right;">${summary.pendingTotal}</td></tr>
     </tbody>
-  </table>`;
+  </table>${issuesSection(summary).html}`;
 }
 
 async function resolveGrnPendingEmailTemplate(companyId: string) {
@@ -234,6 +253,7 @@ function buildEmailBodies(input: {
       <div style="font-size:15px;line-height:1.5;margin-bottom:22px;"><strong style="font-size:28px;">${input.summary.pendingTotal}</strong> active GRN${input.summary.pendingTotal === 1 ? "" : "s"} awaiting a workflow or payment step.</div>
       <h2 style="font-size:16px;margin:0 0 10px;">Pending by next action</h2>
       <table role="presentation" style="border-collapse:collapse;width:100%;font-size:14px;">${stageRows.map(([label, count]) => `<tr><td style="padding:10px 12px;border-bottom:1px solid #e9edf4;">${escapeHtml(String(label))}</td><td style="padding:10px 12px;border-bottom:1px solid #e9edf4;text-align:right;font-weight:bold;">${count}</td></tr>`).join("")}</table>
+      ${issuesSection(input.summary).html}
       <p style="font-size:13px;color:#596b85;line-height:1.5;margin:22px 0 0;">The attached Excel file has all pending records, stage dates, supplier details, and tally results.</p>
     </div>
     <div style="background:#f8fafd;border-top:1px solid #e4eaf3;padding:14px 30px;font-size:11px;color:#6b7890;">Generated ${escapeHtml(formatAppDateTime(input.generatedAt))}</div>
@@ -254,6 +274,8 @@ Margin approval pending: ${input.summary.marginApproval}
 ${isVaultOsDeployment() ? `Payment approval pending: ${input.summary.paymentApproval}\nPayment pending: ${input.summary.paymentPending}` : `Payment pending: ${input.summary.paymentPending}\nPaid awaiting approval: ${input.summary.paymentApproval}`}
 Total: ${input.summary.pendingTotal}
 
+${issuesSection(input.summary).plain}
+
 Full details are attached as an Excel report.`;
 
   return { htmlBody, plainBody };
@@ -270,113 +292,40 @@ export async function buildGrnPendingReportSnapshot(
   });
   if (!company) throw new Error("Company not found");
 
-  const intercompanySupplierPrefixes = (await prisma.companyLocation.findMany({
-    where: { companyId },
-    select: { supplierPrefix: true },
-  }))
-    .map((location) => location.supplierPrefix?.trim())
-    .filter((prefix): prefix is string => Boolean(prefix));
-
-  const amendedSourceRows = await prisma.grnPurchaseReceipt.findMany({
-    where: {
-      companyId,
-      amendedFrom: { not: null },
-    },
-    select: { amendedFrom: true },
-  });
-  const amendedSourceNames = amendedSourceRows
-    .map((row) => row.amendedFrom)
-    .filter((name): name is string => Boolean(name));
-  const backfillAmendedSourceRows = await prisma.grnBackfillPurchaseReceipt.findMany({
-    where: { companyId, amendedFrom: { not: null } },
-    select: { amendedFrom: true },
-  });
-  const allAmendedSourceNames = [...new Set([
-    ...amendedSourceNames,
-    ...backfillAmendedSourceRows.map((row) => row.amendedFrom).filter((name): name is string => Boolean(name)),
-  ])];
-
-  const receipts = await prisma.grnPurchaseReceipt.findMany({
-    where: {
-      companyId,
-      docstatus: 1,
-      deletedAt: null,
-      ...(allAmendedSourceNames.length > 0 ? { name: { notIn: allAmendedSourceNames } } : {}),
-    },
-    include: { items: true },
-    orderBy: [{ creation: "asc" }, { createdAt: "asc" }],
-  });
-
-  const backfillReceipts = await prisma.grnBackfillPurchaseReceipt.findMany({
-    where: { companyId, docstatus: 1, deletedAt: null,
-      ...(allAmendedSourceNames.length > 0 ? { name: { notIn: allAmendedSourceNames } } : {}),
-    },
-    include: { items: true },
-    orderBy: [{ creation: "asc" }, { createdAt: "asc" }],
-  });
-  type EmailReceipt = {
-    companyId: string; name: string; creation: Date | null; postingDate: Date | null; createdAt: Date;
-    owner: string | null; supplier: string; supplierName: string | null;
-    handoverAt: Date | null; handoverReceivedAt: Date | null; valuedAt: Date | null;
-    valuationConfirmedAt: Date | null; requiresValuationConfirmation: boolean; receivedAt: Date | null;
-    supplierStockReturnName: string | null;
-    items: Array<{ itemCode: string; qty: number | Prisma.Decimal; stockQty: number | Prisma.Decimal | null }>;
-  };
-  const normalizeReceipt = (row: Omit<EmailReceipt, "supplierStockReturnName">, supplierStockReturnName: string | null): EmailReceipt => ({
-    companyId: row.companyId, name: row.name, creation: row.creation, postingDate: row.postingDate,
-    createdAt: row.createdAt, owner: row.owner, supplier: row.supplier, supplierName: row.supplierName,
-    handoverAt: row.handoverAt, handoverReceivedAt: row.handoverReceivedAt, valuedAt: row.valuedAt,
-    valuationConfirmedAt: row.valuationConfirmedAt, requiresValuationConfirmation: row.requiresValuationConfirmation,
-    receivedAt: row.receivedAt, supplierStockReturnName, items: row.items,
-  });
-  const liveKeys = new Set(receipts.map((row) => `${row.companyId}:${row.name}`));
-  const allReceipts: Array<{ row: EmailReceipt; isBackfill: boolean }> = [
-    ...receipts.map((row) => ({ row: normalizeReceipt(row, row.supplierStockReturnName), isBackfill: false })),
-    ...backfillReceipts.filter((row) => !liveKeys.has(`${row.companyId}:${row.name}`))
-      .map((row) => ({ row: normalizeReceipt(row, null), isBackfill: true })),
-  ];
-  const linkedInvoiceKeys = await loadGrnLinkedInvoiceKeys(allReceipts.map(({ row, isBackfill }) => ({ ...row, isBackfill })));
-  allReceipts.sort((a, b) =>
-    (a.row.creation ?? a.row.postingDate ?? a.row.createdAt).getTime()
-    - (b.row.creation ?? b.row.postingDate ?? b.row.createdAt).getTime(),
-  );
-  const receiptNames = [...new Set(allReceipts.map(({ row }) => row.name))];
-  const [marginApprovals, paymentApprovals] = receiptNames.length ? await Promise.all([
-    prisma.grnMarginApproval.findMany({ where: { companyId, purchaseReceiptName: { in: receiptNames } }, select: { purchaseReceiptName: true, purchaseReceiptIsBackfill: true, itemCode: true } }),
-    prisma.grnPaymentApproval.findMany({ where: { companyId, purchaseReceiptName: { in: receiptNames } }, select: { purchaseReceiptName: true, purchaseReceiptIsBackfill: true, approvedAt: true, paidAt: true } }),
-  ]) : [[], []];
-  const approvedItems = new Set(marginApprovals.map((approval) => `${approval.purchaseReceiptIsBackfill}:${approval.purchaseReceiptName}:${approval.itemCode}`));
-  const payments = new Map(paymentApprovals.map((approval) => [`${approval.purchaseReceiptIsBackfill}:${approval.purchaseReceiptName}`, approval]));
-
-  const linkedSsrNames = receipts
-    .map((row) => row.supplierStockReturnName)
-    .filter((name): name is string => Boolean(name));
-  const linkedReturns =
-    linkedSsrNames.length > 0
-      ? await prisma.grnSupplierStockReturn.findMany({
-          where: {
-            companyId,
-            name: { in: linkedSsrNames },
-          },
-          include: { items: true },
-        })
-      : [];
-  const linkedReturnByName = new Map(linkedReturns.map((row) => [row.name, row]));
-
-  const rows = allReceipts.map(({ row, isBackfill }) => {
-    const linkedReturn = !isBackfill && row.supplierStockReturnName
-      ? linkedReturnByName.get(row.supplierStockReturnName)
-      : null;
-    const tallyStatus =
-      linkedReturn && linkedReturn.docstatus !== 2
-        ? tallyLinkedItems(row.items, linkedReturn.items).status
-        : "not_linked";
-
-    return {
+  const data = await loadGrnPageData({ userCompanyId: companyId, companyScope: { companyId }, reportOnly: true });
+  const active = data.purchaseReceipts.filter((row) => row.docstatus === 1 && !row.isCancelled);
+  const receipts = new Map(active.map((row) => [row.name, row]));
+  // Live receipts take precedence when the same document was also backfilled.
+  for (const row of active) if (!row.isBackfill) receipts.set(row.name, row);
+  const returns = new Map(data.supplierStockReturns.map((row) => [row.name, row]));
+  const prefixes = data.intercompanySuppliers.map((rule) => rule.supplier.trim().toLowerCase()).filter(Boolean);
+  const rows: PendingGrnReportRow[] = [];
+  for (const row of receipts.values()) {
+    const status = workflowStatus(row, row.isIntercompanySupplier, {
+      marginComplete: Boolean(row.marginApprovedAt) || row.items.length === 0,
+      paymentApproved: Boolean(row.paymentApprovedAt),
+      paid: Boolean(row.paymentPaidAt),
+    });
+    if (status === "Completed") continue;
+    const issues: string[] = [];
+    if (row.tallyIssues.length || row.tallyIssueItems.length) issues.push(issueLabels[0]);
+    const linkedReturns = row.adjustmentNos.flatMap((name) => returns.get(name) ?? []);
+    if (linkedReturns.length || row.supplierStockReturnPurchaseInvoices.length || row.supplierStockReturnPurchaseInvoice) {
+      const names = new Set([row.name, ...linkedReturns.flatMap((linked) => linked.purchaseReceiptNames)]);
+      const linkedReceipts = [...names].flatMap((name) => receipts.get(name) ?? []).map((receipt) => ({
+        ...receipt,
+        supplierStockReturnPurchaseInvoices: receipt.supplierStockReturnPurchaseInvoices.filter((invoice) => invoice !== null),
+      }));
+      if (buildPriceTallyRows(linkedReturns, linkedReceipts).some((item) => item.issue)) issues.push(issueLabels[1]);
+    }
+    if (!row.adjustmentNo && prefixes.some((prefix) => [row.supplier, row.supplierName].some((s) => s?.toLowerCase().includes(prefix)))) {
+      issues.push(issueLabels[2]);
+    }
+    rows.push({
       prNo: row.name,
-      adjustmentNo: row.supplierStockReturnName ?? "",
-      grnDate: formatDate(row.creation ?? row.postingDate),
-      grnBy: row.owner ?? "",
+      adjustmentNo: row.adjustmentNos.join(", "),
+      grnDate: formatDate(row.grnDate),
+      grnBy: row.grnBy ?? "",
       supplier: row.supplier,
       supplierName: row.supplierName ?? "",
       handoverDate: formatDate(row.handoverAt),
@@ -384,16 +333,12 @@ export async function buildGrnPendingReportSnapshot(
       purchasingReceivedDate: formatDate(row.handoverReceivedAt),
       pricingReviewedDate: formatDate(row.valuationConfirmedAt),
       grnReceivedDate: formatDate(row.receivedAt),
-      status: workflowStatus({ ...row, hasLinkedPurchaseInvoice: linkedInvoiceKeys.has(grnInvoiceReceiptKey({ ...row, isBackfill })) },
-        isIntercompanyPurchaseSupplier(row.supplier, row.supplierName, intercompanySupplierPrefixes),
-        {
-          marginComplete: [...new Set(row.items.map((item) => item.itemCode))].every((code) => approvedItems.has(`${isBackfill}:${row.name}:${code}`)),
-          paymentApproved: Boolean(payments.get(`${isBackfill}:${row.name}`)?.approvedAt),
-          paid: Boolean(payments.get(`${isBackfill}:${row.name}`)?.paidAt),
-        }),
-      tally: tallyLabel(tallyStatus),
-    };
-  }).filter((row) => row.status !== "Completed");
+      status,
+      tally: tallyLabel(row.tallyStatus),
+      issues,
+    });
+  }
+  rows.sort((a, b) => a.grnDate.localeCompare(b.grnDate) || a.prNo.localeCompare(b.prNo));
 
   const generatedAt = new Date().toISOString();
   const summary = summarizePendingRows(rows);

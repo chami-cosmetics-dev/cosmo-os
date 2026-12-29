@@ -56,6 +56,7 @@ export type SupplierPayableLine = {
   erpLabel: string | null;
   outstanding: number;
   currency: string | null;
+  returnCredit?: number;
   itemCode?: string | null;
   itemName?: string | null;
   itemLines?: Array<{ itemCode: string | null; itemName: string | null; poNumber: string | null; quantity: number; amount: number; availableStock: number }>;
@@ -66,6 +67,8 @@ export type SupplierPayableGroup = {
   supplierId: string;
   supplierName: string | null;
   totalOutstanding: number;
+  unallocatedReturnCredits: number;
+  netPayable: number;
   previousDaySettlements: number;
   currency: string | null;
   lines: SupplierPayableLine[];
@@ -170,68 +173,84 @@ function valueFromReportRow(row: unknown, columns: ErpReportColumn[], names: str
   return null;
 }
 
-type AccountsPayableLedgerRow = {
-  supplierKey: string;
-  postingDate: string | null;
-  sequence: number;
-  balance: number;
-  invoice: SupplierPayableLine | null;
-  remaining: number;
-};
-
 const PAYABLE_TOLERANCE = 0.005;
 
-/**
- * ERPNext's Accounts Payable report returns supplier invoices and the matching
- * payment/JV credits as separate ledger rows.  Apply those credits to the
- * oldest supplier debits before deciding which Purchase Invoices are still
- * payable.  This prevents a fully paid invoice from appearing outstanding
- * merely because its payment is represented on another report row.
- */
-function allocatePayableLedgerRows(rows: AccountsPayableLedgerRow[]): SupplierPayableLine[] {
-  const bySupplier = new Map<string, AccountsPayableLedgerRow[]>();
-  for (const row of rows) {
-    const supplierRows = bySupplier.get(row.supplierKey) ?? [];
-    supplierRows.push(row);
-    bySupplier.set(row.supplierKey, supplierRows);
-  }
+// ERP's invoice outstanding already reflects payments and credits allocated as of the report date.
+export function payableInvoiceLines(
+  rows: unknown[],
+  columns: ErpReportColumn[],
+  company: string,
+  reportDate: string,
+): SupplierPayableLine[] {
+  return rows.flatMap((row): SupplierPayableLine[] => {
+    const voucherType = text(valueFromReportRow(row, columns, ["voucher_type"]));
+    const voucherNo = text(valueFromReportRow(row, columns, ["voucher_no", "voucher", "purchase_invoice", "name"]));
+    const supplierId = text(valueFromReportRow(row, columns, ["party", "supplier"]));
+    const balance = money(valueFromReportRow(row, columns, ["outstanding"]));
+    if (!supplierId || balance <= PAYABLE_TOLERANCE) return [];
 
-  for (const supplierRows of bySupplier.values()) {
-    supplierRows.sort((left, right) => {
-      const dateComparison = (left.postingDate ?? "9999-12-31").localeCompare(right.postingDate ?? "9999-12-31");
-      return dateComparison || left.sequence - right.sequence;
+    const isReturn = isTrue(valueFromReportRow(row, columns, ["is_return", "is_return_invoice"]));
+    const isPurchaseInvoice = !isReturn && Boolean(
+      voucherType
+        ? /purchase invoice/i.test(voucherType)
+        : voucherNo && !/^(PAY|PE|JV|JE|Journal)/i.test(voucherNo),
+    );
+    if (!isPurchaseInvoice || !voucherNo) return [];
+    return [{
+      supplierId,
+      supplierName: text(valueFromReportRow(row, columns, ["party_name", "supplier_name"])),
+      company,
+      poNumber: voucherNo,
+      amount: money(valueFromReportRow(row, columns, ["invoice_amount", "amount", "invoiced"])),
+      total: balance,
+      poDate: text(valueFromReportRow(row, columns, ["posting_date", "po_date"])),
+      dueDate: text(valueFromReportRow(row, columns, ["due_date"])),
+      daysPastDue: daysSinceDueDate(text(valueFromReportRow(row, columns, ["due_date"])), reportDate),
+      remark: text(valueFromReportRow(row, columns, ["remarks", "remark", "description"])),
+      erpSlot: null,
+      erpLabel: null,
+      outstanding: balance,
+      currency: text(valueFromReportRow(row, columns, ["currency"])),
+    }];
+  });
+}
+
+// Accounts Payable supplies the open amount at the report date. Check the
+// document type as an overpaid ordinary invoice can also have a negative balance.
+export async function fetchReturnCredits(
+  rows: unknown[], columns: ErpReportColumn[], company: string, cfg: OsfErpCredentials,
+): Promise<SupplierPayableLine[]> {
+  const candidates = rows.flatMap((row) => {
+    const field = (...names: string[]) => valueFromReportRow(row, columns, names);
+    const balance = money(field("outstanding"));
+    const voucherType = text(field("voucher_type"));
+    const name = text(field("voucher_no", "voucher", "purchase_invoice", "name"));
+    const supplierId = text(field("party", "supplier"));
+    if (!name || !supplierId || balance >= -PAYABLE_TOLERANCE ||
+        (voucherType && voucherType.toLowerCase() !== "purchase invoice")) return [];
+    return [{
+      name, supplierId, supplierName: text(field("party_name", "supplier_name")),
+      date: text(field("posting_date")), currency: text(field("currency")), credit: -balance,
+    }];
+  });
+  const names = [...new Set(candidates.map((row) => row.name))];
+  const returns = new Set<string>();
+  for (let i = 0; i < names.length; i += 80) {
+    const batch = names.slice(i, i + 80);
+    const params = new URLSearchParams({
+      fields: JSON.stringify(["name"]),
+      filters: JSON.stringify([["company", "=", company], ["is_return", "=", 1], ["name", "in", batch]]),
+      limit_page_length: String(batch.length),
     });
-
-    const debitQueue: AccountsPayableLedgerRow[] = [];
-    let unappliedCredit = 0;
-    for (const row of supplierRows) {
-      if (row.balance > PAYABLE_TOLERANCE) {
-        row.remaining = row.balance;
-        if (unappliedCredit > PAYABLE_TOLERANCE) {
-          const applied = Math.min(row.remaining, unappliedCredit);
-          row.remaining -= applied;
-          unappliedCredit -= applied;
-        }
-        if (row.remaining > PAYABLE_TOLERANCE) debitQueue.push(row);
-        continue;
-      }
-      if (row.balance >= -PAYABLE_TOLERANCE) continue;
-
-      let credit = Math.abs(row.balance);
-      while (credit > PAYABLE_TOLERANCE && debitQueue.length) {
-        const debit = debitQueue[0]!;
-        const applied = Math.min(debit.remaining, credit);
-        debit.remaining -= applied;
-        credit -= applied;
-        if (debit.remaining <= PAYABLE_TOLERANCE) debitQueue.shift();
-      }
-      unappliedCredit += credit;
-    }
+    const result = await erpGetJson<{ data: { name: string }[] }>(cfg, `/api/resource/Purchase%20Invoice?${params}`);
+    for (const row of result.data) returns.add(row.name);
   }
-
-  return rows
-    .filter((row) => row.invoice && row.remaining > PAYABLE_TOLERANCE)
-    .map((row) => ({ ...row.invoice!, total: row.remaining, outstanding: row.remaining }));
+  return candidates.filter((row) => returns.has(row.name)).map((row) => ({
+    supplierId: row.supplierId, supplierName: row.supplierName, company,
+    poNumber: null, poDate: row.date, dueDate: null, daysPastDue: null,
+    remark: `Return credit ${row.name}`, erpSlot: null, erpLabel: null,
+    amount: 0, total: 0, outstanding: 0, returnCredit: row.credit, currency: row.currency,
+  }));
 }
 
 async function fetchAccountsPayable(input: {
@@ -254,47 +273,7 @@ async function fetchAccountsPayable(input: {
   const json = await erpGetJson<ErpReportResponse>(input.cfg, path);
   const columns = json.message?.columns ?? [];
   const rows = json.message?.result ?? [];
-  const invoiceRows = allocatePayableLedgerRows(
-    rows.flatMap((row, sequence): AccountsPayableLedgerRow[] => {
-      const voucherType = text(valueFromReportRow(row, columns, ["voucher_type"]));
-      const voucherNo = text(valueFromReportRow(row, columns, ["voucher_no", "voucher", "purchase_invoice", "name"]));
-      const supplierId = text(valueFromReportRow(row, columns, ["party", "supplier"]));
-      const balance = money(valueFromReportRow(row, columns, ["outstanding"]));
-      if (!supplierId || Math.abs(balance) <= PAYABLE_TOLERANCE) return [];
-
-      const isReturn = isTrue(valueFromReportRow(row, columns, ["is_return", "is_return_invoice"]));
-      const isPurchaseInvoice = !isReturn && Boolean(
-        voucherType
-          ? /purchase invoice/i.test(voucherType)
-          : voucherNo && !/^(PAY|PE|JV|JE|Journal)/i.test(voucherNo),
-      );
-      const invoice = isPurchaseInvoice ? {
-        supplierId,
-        supplierName: text(valueFromReportRow(row, columns, ["party_name", "supplier_name"])),
-        company: input.company,
-        poNumber: voucherNo,
-        amount: money(valueFromReportRow(row, columns, ["invoice_amount", "amount", "invoiced"])),
-        total: money(valueFromReportRow(row, columns, ["outstanding"])),
-        poDate: text(valueFromReportRow(row, columns, ["posting_date", "po_date"])),
-        dueDate: text(valueFromReportRow(row, columns, ["due_date"])),
-        daysPastDue: daysSinceDueDate(text(valueFromReportRow(row, columns, ["due_date"])), input.reportDate),
-        remark: text(valueFromReportRow(row, columns, ["remarks", "remark", "description"])),
-        erpSlot: null,
-        erpLabel: null,
-        outstanding: balance,
-        currency: text(valueFromReportRow(row, columns, ["currency"])),
-      } satisfies SupplierPayableLine : null;
-
-      return [{
-        supplierKey: supplierId.toLowerCase(),
-        postingDate: text(valueFromReportRow(row, columns, ["posting_date", "bill_date", "date"])),
-        sequence,
-        balance,
-        invoice,
-        remaining: 0,
-      }];
-    })
-  );
+  const invoiceRows = payableInvoiceLines(rows, columns, input.company, input.reportDate);
 
   const receiptByInvoice = new Map<string, string>();
   const receiptDateByInvoice = new Map<string, string>();
@@ -315,7 +294,8 @@ async function fetchAccountsPayable(input: {
       if (invoice && details) itemsByInvoice.set(invoice, details.items);
     }
   }
-  return invoiceRows
+  const credits = await fetchReturnCredits(rows, columns, input.company, input.cfg);
+  const invoices = invoiceRows
     .map((line) => ({
       ...line,
       poNumber: line.poNumber ? receiptByInvoice.get(line.poNumber) ?? null : null,
@@ -326,6 +306,7 @@ async function fetchAccountsPayable(input: {
       itemLines: line.poNumber ? itemsByInvoice.get(line.poNumber) ?? [] : [],
     }))
     .filter((line) => Boolean(line.poNumber));
+  return [...invoices, ...credits];
 }
 
 async function fetchPreviousDaySupplierSettlements(input: {
@@ -436,6 +417,7 @@ function decorateReportLines(input: {
     company: input.company,
     erpSlot: input.erpSlot,
     erpLabel: input.erpLabel,
+    returnCredit: line.returnCredit ?? 0,
     previousDaySettlements: input.previousDaySettlements.get(line.supplierId.toLowerCase()) ?? 0,
   }));
 }
@@ -470,28 +452,34 @@ function zeroSupplierLines(input: {
     .filter((line): line is SupplierPayableLine => Boolean(line));
 }
 
-function supplierKey(line: Pick<SupplierPayableLine, "supplierId" | "supplierName">): string {
-  return (line.supplierId || line.supplierName || "").trim().toLowerCase();
+function supplierKey(line: SupplierPayableLine): string {
+  const supplier = (line.supplierId || line.supplierName || "").trim().toLowerCase();
+  return supplier ? JSON.stringify([supplier, line.currency]) : "";
 }
 
-function groupLines(lines: SupplierPayableLine[]): SupplierPayableGroup[] {
+export function groupLines(lines: SupplierPayableLine[]): SupplierPayableGroup[] {
   const groups = new Map<string, SupplierPayableGroup>();
   const settlementSources = new Map<string, Set<string>>();
   for (const line of lines) {
-    if (line.outstanding <= 0) continue;
+    const credit = line.returnCredit ?? 0;
+    if (line.outstanding <= 0 && credit <= 0) continue;
     const key = supplierKey(line);
     if (!key) continue;
-    const group =
+    const group: SupplierPayableGroup =
       groups.get(key) ??
       ({
         supplierId: line.supplierId,
         supplierName: line.supplierName,
         totalOutstanding: 0,
+        unallocatedReturnCredits: 0,
+        netPayable: 0,
         previousDaySettlements: 0,
         currency: line.currency,
         lines: [],
       } satisfies SupplierPayableGroup);
     group.totalOutstanding += line.outstanding;
+    group.unallocatedReturnCredits += credit;
+    group.netPayable = group.totalOutstanding - group.unallocatedReturnCredits;
     const source = [line.company, line.erpSlot ?? line.erpLabel ?? ""].join("\u0000");
     const sources = settlementSources.get(key) ?? new Set<string>();
     if (!sources.has(source)) {
@@ -543,12 +531,16 @@ export async function loadCachedSupplierPayables(
     .map((snapshot) => snapshot.lastAttemptAt.toISOString())
     .sort()
     .at(-1) ?? null;
+  const errors = snapshots.map((snapshot) => snapshot.error).filter((error): error is string => Boolean(error));
+  if (lines.some((line) => line.outstanding > 0 && line.returnCredit == null)) {
+    errors.push("Generate this report again to include unallocated return credits in the net payable.");
+  }
   return {
     reportDate,
     refreshedAt,
     lastAttemptAt,
     groups: groupLines(lines),
-    errors: snapshots.map((snapshot) => snapshot.error).filter((error): error is string => Boolean(error)),
+    errors,
   };
 }
 
