@@ -1,6 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
 
+import {
+  BirthdayCouponError,
+  claimBirthdayCoupon,
+  getBirthdayCouponConfig,
+  releaseBirthdayCoupon,
+} from "@/lib/birthday-coupon/service";
+import {
+  BIRTHDAY_SMS_MAX_LENGTH,
+  birthdayCouponMerchantCode,
+  birthdayCouponSmsSuffix,
+} from "@/lib/birthday-coupon/shared";
 import { isAllocatedOwner } from "@/lib/customer-insight/ownership";
+import { formatAppIsoDate } from "@/lib/format-datetime";
 import { sendSms } from "@/lib/hutch-sms";
 import {
   buildBirthdayWishMessage,
@@ -137,9 +149,71 @@ export async function POST(request: NextRequest) {
       merchantMobile: dbUser?.mobile ?? null,
     });
 
-  const finalMessage = message.replace(/\s*\[BDWISH\]\s*/g, " ").trim();
+  let finalMessage = message.replace(/\s*\[BDWISH\]\s*/g, " ").trim();
 
-  const result = await sendSms(companyId, phone, finalMessage, context.user.id);
+  const couponEnabled = getBirthdayCouponConfig() != null;
+  if (couponEnabled && !parsed.data.includeCoupon) {
+    const sentCoupon = await prisma.birthdayCoupon.findFirst({
+      where: { companyId, phoneTail, year: new Date().getUTCFullYear(), sentAt: { not: null } },
+      select: { sentAt: true },
+    });
+    if (sentCoupon?.sentAt) {
+      return NextResponse.json(
+        { error: "A birthday wish was already sent to this number this year", sentAt: sentCoupon.sentAt.toISOString() },
+        { status: 409 },
+      );
+    }
+  }
+
+  let couponId: string | null = null;
+  let couponCode: string | null = null;
+  if (parsed.data.includeCoupon) {
+    const merchantCode = birthdayCouponMerchantCode(couponCodes);
+    if (!merchantCode) {
+      return NextResponse.json(
+        { error: "Your staff profile needs a MER code to send a birthday coupon" },
+        { status: 400 },
+      );
+    }
+    const preview = birthdayCouponSmsSuffix({ code: "BDAYXXXXXXXX", merchantCode, expiresOn: "0000-00-00" });
+    if (finalMessage.length + preview.length > BIRTHDAY_SMS_MAX_LENGTH) {
+      return NextResponse.json(
+        { error: `Shorten the message to ${BIRTHDAY_SMS_MAX_LENGTH - preview.length} characters to fit the coupon` },
+        { status: 400 },
+      );
+    }
+    try {
+      const coupon = await claimBirthdayCoupon({
+        companyId,
+        merchantId: context.user.id,
+        merchantCode,
+        contactId: contact.id,
+        phoneTail,
+      });
+      couponId = coupon.id;
+      couponCode = coupon.code;
+      finalMessage += birthdayCouponSmsSuffix({
+        code: coupon.code,
+        merchantCode: coupon.merchantCode,
+        expiresOn: formatAppIsoDate(coupon.expiresAt),
+      });
+    } catch (err) {
+      if (err instanceof BirthdayCouponError) {
+        return NextResponse.json({ error: err.message }, { status: err.status });
+      }
+      console.error("[Birthday coupon] claim failed", err);
+      return NextResponse.json({ error: "Failed to create birthday coupon" }, { status: 502 });
+    }
+  }
+
+  let result: Awaited<ReturnType<typeof sendSms>>;
+  try {
+    result = await sendSms(companyId, phone, finalMessage, context.user.id);
+  } catch (err) {
+    if (couponId) await releaseBirthdayCoupon(couponId, false);
+    throw err;
+  }
+  if (couponId) await releaseBirthdayCoupon(couponId, result.success);
   if (!result.success) {
     return NextResponse.json(
       { error: result.message || "Failed to send SMS" },
@@ -151,5 +225,6 @@ export async function POST(request: NextRequest) {
     ok: true,
     contactId: contact.id,
     phoneNumber: phone,
+    couponCode,
   });
 }

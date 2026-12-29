@@ -81,4 +81,5 @@ export const birthdayWishSendSchema = z.object({
   contactId: cuidSchema,
   phoneNumber: trimmedString(0, LIMITS.mobile.max).optional(),
   message: trimmedString(1, 480).optional(),
+  includeCoupon: z.boolean().optional(),
 });

@@ -126,6 +126,10 @@
       "schedule": "5 * * * *"
     },
     {
+      "path": "/api/cron/birthday-coupon-expiry",
+      "schedule": "20 * * * *"
+    },
+    {
       "path": "/api/cron/sticker-batch-retention",
       "schedule": "15 * * * *"
     },
