@@ -11,7 +11,7 @@ import { formatAppDateTime } from "@/lib/format-datetime";
 type ClaimRequest = {
   id: string; orderId: string; orderReference: string | null; sku: string | null; productTitle: string;
   reviewId: string; reviewerName: string; cosmoCustomerName: string | null; reviewTitle: string; reviewContent: string; rating: number;
-  claimReason: string; status: string; createdAt: string; requestedBy: string; canDecide: boolean;
+  claimReason: string | null; status: string; createdAt: string; requestedBy: string; canDecide: boolean;
   decidedAt: string | null; decidedBy: string | null; decisionReason: string | null;
 };
 type DecisionResult = { error?: string; orderId: string; orderReviewWarning?: string; orderReview?: { reviewStatus: "reviewed"; reviewMarkedAt: string; updatedAt: string } | null };
@@ -60,7 +60,7 @@ export function MerchantReviewClaimApprovals({ onDecision }: { onDecision: (resu
       {loaded && requests.map((claim) => <article key={claim.id} className="space-y-3 rounded-lg border p-4">
         <div><h3 className="font-semibold">{claim.productTitle} · {claim.sku || "No SKU"}</h3><p className="text-sm text-muted-foreground">Invoice {claim.orderReference || claim.orderId} · Review #{claim.reviewId} · Requested by {claim.requestedBy} · {formatAppDateTime(claim.createdAt)}</p></div>
         <dl className="grid gap-3 sm:grid-cols-2"><div><dt className="text-sm text-muted-foreground">Order customer name</dt><dd className="font-medium">{claim.cosmoCustomerName || "Missing customer name"}</dd></div><div><dt className="text-sm text-muted-foreground">TrustShop reviewer name</dt><dd className="font-medium">{claim.reviewerName || "Missing reviewer name"}</dd></div></dl>
-        <div><p className="text-sm font-medium">Reason for claiming</p><p className="whitespace-pre-wrap text-sm">{claim.claimReason}</p></div>
+        <div><p className="text-sm font-medium">Reason for claiming</p><p className="whitespace-pre-wrap text-sm">{claim.claimReason || "No reason provided"}</p></div>
         <div className="rounded bg-muted/40 p-3"><p className="font-medium">{claim.rating}/5 · {claim.reviewTitle}</p><p className="whitespace-pre-wrap text-sm">{claim.reviewContent}</p></div>
         {claim.status === "pending_approval" ? claim.canDecide ? <>
           <label className="block space-y-1 text-sm">Decision note (optional)<Textarea disabled={Boolean(busy)} maxLength={2000} value={notes[claim.id] ?? ""} onChange={(e) => setNotes((current) => ({ ...current, [claim.id]: e.target.value }))} /></label>

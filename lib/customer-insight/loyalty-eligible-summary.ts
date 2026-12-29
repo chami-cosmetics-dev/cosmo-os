@@ -13,6 +13,7 @@ import {
   LOYALTY_GOLD_MIN,
   LOYALTY_PLATINUM_MIN,
 } from "@/lib/customer-insight/loyalty-tier";
+import { assignedMerchantExactWhere } from "@/lib/customer-insight/assigned-merchant-where";
 import {
   fetchAssignedMerchantAliasMap,
   findAssignedMerchantAliasGroup,
@@ -203,22 +204,7 @@ async function assignedMerchantWhere(companyId: string, assignedMerchant?: strin
   if (!needle) return {};
   const aliases = await resolveAssignedMerchantFilterLabels(companyId, needle);
   const labels = aliases.length > 0 ? aliases : [needle];
-  if (labels.length === 1) {
-    return {
-      assignedMerchant: {
-        equals: labels[0],
-        mode: "insensitive" as const,
-      },
-    };
-  }
-  return {
-    OR: labels.map((alias) => ({
-      assignedMerchant: {
-        equals: alias,
-        mode: "insensitive" as const,
-      },
-    })),
-  };
+  return assignedMerchantExactWhere(companyId, labels);
 }
 
 function isOpenPendingStatus(

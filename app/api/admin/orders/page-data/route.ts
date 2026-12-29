@@ -116,6 +116,7 @@ async function handleGet(request: NextRequest) {
       searchParams.get("include_split_payment_queue") === "true",
     returnFilter,
     merCode: searchParams.get("mer_code")?.trim() || undefined,
+    viewer: { userId, roleNames: auth.context!.roleNames },
   });
   perf.mark("query");
 

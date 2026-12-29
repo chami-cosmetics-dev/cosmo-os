@@ -123,7 +123,6 @@ export async function fetchDashboardBrandSales(
         deliveryCompleteAt: true,
         invoiceCompleteAt: true,
         discountCodes: true,
-        rawPayload: true,
         assignedMerchantId: true,
         assignedMerchant: {
           select: dashboardMerchantUserSelect,
@@ -177,7 +176,7 @@ export async function fetchDashboardBrandSales(
     const merchantCouponCode = getMerchantCouponCode({
       sourceName: order.sourceName,
       discountCodes: order.discountCodes,
-      rawPayload: order.rawPayload,
+      rawPayload: null,
       assignedMerchantCouponCodes: order.assignedMerchant?.couponCodes ?? null,
       joinAllDiscountCodes: true,
     });

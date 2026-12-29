@@ -51,7 +51,7 @@ async function loadDuplicateNotice(order: {
       companyId: order.companyId,
       id: { not: order.id },
       cancelledAt: null,
-      NOT: { financialStatus: { equals: "voided", mode: "insensitive" } },
+      NOT: { financialStatus: "voided" },
       createdAt: { gte: since },
       OR: [{ paymentGatewayPrimary: { contains: "koko", mode: "insensitive" } }],
     },

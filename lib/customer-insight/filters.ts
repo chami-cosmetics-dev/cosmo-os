@@ -22,6 +22,7 @@ import {
   loyaltyCode,
   loyaltyLabel,
 } from "@/lib/customer-insight/loyalty-tier";
+import { assignedMerchantExactWhere } from "@/lib/customer-insight/assigned-merchant-where";
 import { merchantMatchKeysForUser } from "@/lib/customer-insight/ownership";
 import type {
   AllocatedFilterResultDto,
@@ -487,13 +488,7 @@ async function buildAllocationWhere(input: FilterQueryInput): Promise<{
   } else if (labels.length === 0) {
     return { empty: true, where };
   } else {
-    where.AND = [
-      {
-        OR: labels.map((label) => ({
-          assignedMerchant: { equals: label, mode: "insensitive" as const },
-        })),
-      },
-    ];
+    where.AND = [await assignedMerchantExactWhere(input.companyId, labels)];
   }
 
   if (input.customerType) andWhere(where, customerTypeWhere(input.customerType));

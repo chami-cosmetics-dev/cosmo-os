@@ -7,6 +7,7 @@ import {
 } from "@/lib/contacts/staff-sales-allocation";
 import { lifetimeTotalsByContactId } from "@/lib/customer-insight/lifetime-totals-batch";
 import { pendingLoyaltySuggestion } from "@/lib/customer-insight/loyalty-outreach";
+import { resolveStoredAssignedMerchantLabels } from "@/lib/customer-insight/assigned-merchant-where";
 import {
   canonicalizeAssignedMerchantLabels,
   expandAssignedMerchantFilter,
@@ -133,7 +134,7 @@ function monthRange(value?: string | null) {
   return { start, end };
 }
 
-export function buildContactAllocationWhereSql(
+export async function buildContactAllocationWhereSql(
   companyId: string,
   filters: ContactAllocationFilters = {}
 ) {
@@ -159,12 +160,17 @@ export function buildContactAllocationWhereSql(
   // One merchant can have several stored labels (e.g. Sanda/semini = Semini = MER103).
   const allocatedTo = clean(filters.allocatedTo);
   if (allocatedTo) {
-    const aliases = expandAssignedMerchantFilter(allocatedTo).map((a) =>
-      a.toLowerCase()
+    const stored = await resolveStoredAssignedMerchantLabels(
+      companyId,
+      expandAssignedMerchantFilter(allocatedTo),
     );
-    conditions.push(
-      Prisma.sql`lower(c."assignedMerchant") IN (${Prisma.join(aliases)})`
-    );
+    if (stored.length === 0) {
+      conditions.push(Prisma.sql`FALSE`);
+    } else {
+      conditions.push(
+        Prisma.sql`c."assignedMerchant" IN (${Prisma.join(stored)})`,
+      );
+    }
   }
 
   const source = clean(filters.source);
@@ -268,19 +274,27 @@ type DistinctTextField =
   | "recentMerchant";
 
 async function fetchDistinct(companyId: string, field: DistinctTextField) {
-  const rows = await prisma.contactMaster.findMany({
-    where: {
-      companyId,
-      [field]: { not: null },
-    },
-    distinct: [field],
-    orderBy: { [field]: "asc" },
-    select: { [field]: true },
-    take: 250,
-  });
+  const rows =
+    field === "gender"
+      ? await prisma.$queryRaw<Array<{ value: string | null }>>`
+          SELECT DISTINCT gender AS value
+          FROM "ContactMaster"
+          WHERE "companyId" = ${companyId}
+            AND gender IS NOT NULL
+          ORDER BY gender ASC
+          LIMIT 250
+        `
+      : await prisma.$queryRaw<Array<{ value: string | null }>>`
+          SELECT DISTINCT "recentMerchant" AS value
+          FROM "ContactMaster"
+          WHERE "companyId" = ${companyId}
+            AND "recentMerchant" IS NOT NULL
+          ORDER BY "recentMerchant" ASC
+          LIMIT 250
+        `;
 
   return rows
-    .map((row) => row[field] as unknown as string | null)
+    .map((row) => row.value)
     .filter((value): value is string => Boolean(value?.trim()));
 }
 
@@ -333,7 +347,7 @@ export async function fetchContactAllocationIds(
   filters: ContactAllocationFilters = {},
   limit = 5000
 ) {
-  const whereSql = buildContactAllocationWhereSql(companyId, filters);
+  const whereSql = await buildContactAllocationWhereSql(companyId, filters);
   const rows = await prisma.$queryRaw<Array<{ id: string }>>`
     SELECT c."id"
     FROM "ContactMaster" c
@@ -348,7 +362,7 @@ export async function fetchContactAllocationPageData(
   companyId: string,
   filters: ContactAllocationFilters = {}
 ): Promise<ContactAllocationPageData> {
-  const whereSql = buildContactAllocationWhereSql(companyId, filters);
+  const whereSql = await buildContactAllocationWhereSql(companyId, filters);
   const [
     countRows,
     contacts,

@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 
 import { loadKokoRefNumbersForOrders } from "@/lib/approval-koko-list";
 import { loadAssignedMerchantAliasMap } from "@/lib/customer-insight/allocation-summary";
+import { attachSlimOrderRawPayloads } from "@/lib/orders/slim-raw-payload";
 import { prisma } from "@/lib/prisma";
 import { logReportDownload } from "@/lib/report-download-log";
 import {
@@ -1025,8 +1026,8 @@ async function buildSnapshotOrders(companyId: string, orderIds: string[], header
     const part: SnapshotOrder[] = [];
     const where = { companyId, id: { in: pageIds } };
     const orders = isItem
-      ? await prisma.order.findMany({ where, include: ORDER_DUMP_ITEM_INCLUDE })
-      : await prisma.order.findMany({ where, include: ORDER_DUMP_INVOICE_INCLUDE });
+      ? await attachSlimOrderRawPayloads(await prisma.order.findMany({ where, omit: { rawPayload: true }, include: ORDER_DUMP_ITEM_INCLUDE }))
+      : await attachSlimOrderRawPayloads(await prisma.order.findMany({ where, omit: { rawPayload: true }, include: ORDER_DUMP_INVOICE_INCLUDE }));
     const lookups = await loadOrderDumpPageLookups({ companyId, orders, refs, includeBrandCatalog: false });
     const ctx: LiveItemContext = {
       orderIdToManualCreatorEmail: lookups.manualCreatorEmails,
@@ -1432,13 +1433,14 @@ async function handleGet(request: NextRequest) {
           : {};
 
         if (report === "invoice-item") {
-          const fetchedOrders = await prisma.order.findMany({
+          const fetchedOrders = await attachSlimOrderRawPayloads(await prisma.order.findMany({
             where: orderWhere,
             orderBy: DUMP_ORDER_ORDER_BY,
             take: DUMP_ITEM_EXPORT_ORDERS + 1,
             ...pagination,
+            omit: { rawPayload: true },
             include: ORDER_DUMP_ITEM_INCLUDE,
-          });
+          }));
           hasMore = fetchedOrders.length > DUMP_ITEM_EXPORT_ORDERS;
           const orders = hasMore ? fetchedOrders.slice(0, DUMP_ITEM_EXPORT_ORDERS) : fetchedOrders;
           nextCursor = hasMore ? orderDumpCursor(orders.at(-1)?.id ?? "") : "";
@@ -1599,13 +1601,14 @@ async function handleGet(request: NextRequest) {
             }, exportConcurrency);
           }
         } else {
-          const fetchedOrders = await prisma.order.findMany({
+          const fetchedOrders = await attachSlimOrderRawPayloads(await prisma.order.findMany({
             where: orderWhere,
             orderBy: DUMP_ORDER_ORDER_BY,
             take: DUMP_INVOICE_EXPORT_ORDERS + 1,
             ...pagination,
+            omit: { rawPayload: true },
             include: ORDER_DUMP_INVOICE_INCLUDE,
-          });
+          }));
           hasMore = fetchedOrders.length > DUMP_INVOICE_EXPORT_ORDERS;
           const orders = hasMore ? fetchedOrders.slice(0, DUMP_INVOICE_EXPORT_ORDERS) : fetchedOrders;
           nextCursor = hasMore ? orderDumpCursor(orders.at(-1)?.id ?? "") : "";
@@ -1759,7 +1762,7 @@ async function handleGet(request: NextRequest) {
         : new Map<string, AdaptCatalogHit>();
 
         if (report === "invoice-item") {
-            const fetchedOrders = await prisma.order.findMany({
+            const fetchedOrders = await attachSlimOrderRawPayloads(await prisma.order.findMany({
               where: dumpWindow ? { AND: [orderWhere, dumpKeyWindowFilter(dumpWindow)] } : orderWhere,
               orderBy: DUMP_ORDER_ORDER_BY,
               ...(dumpWindow
@@ -1768,8 +1771,9 @@ async function handleGet(request: NextRequest) {
                     take: DUMP_ITEM_EXPORT_ORDERS + 1,
                     ...(after ? { skip: 1, cursor: { id: after } } : {}),
                   }),
+              omit: { rawPayload: true },
               include: ORDER_DUMP_ITEM_INCLUDE,
-            });
+            }));
             if (dumpWindow && fetchedOrders.length > DUMP_ITEM_EXPORT_ORDERS + DUMP_INVOICE_WINDOW_SLACK) {
               throw new Error("Dump page is too large. Please try again.");
             }
@@ -1806,7 +1810,7 @@ async function handleGet(request: NextRequest) {
             }, exportConcurrency);
             }
         } else {
-            const fetchedOrders = await prisma.order.findMany({
+            const fetchedOrders = await attachSlimOrderRawPayloads(await prisma.order.findMany({
               where: dumpWindow ? { AND: [orderWhere, dumpKeyWindowFilter(dumpWindow)] } : orderWhere,
               orderBy: DUMP_ORDER_ORDER_BY,
               ...(dumpWindow
@@ -1815,8 +1819,9 @@ async function handleGet(request: NextRequest) {
                     take: DUMP_INVOICE_EXPORT_ORDERS + 1,
                     ...(after ? { skip: 1, cursor: { id: after } } : {}),
                   }),
+              omit: { rawPayload: true },
               include: ORDER_DUMP_INVOICE_INCLUDE,
-            });
+            }));
             if (dumpWindow && fetchedOrders.length > DUMP_INVOICE_EXPORT_ORDERS + DUMP_INVOICE_WINDOW_SLACK) {
               throw new Error("Dump page is too large. Please try again.");
             }

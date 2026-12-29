@@ -114,6 +114,7 @@ export async function GET(request: NextRequest) {
 
   const rops = await prisma.productOsfRop.findMany({
     where: { companyId, sku: { in: skus } },
+    select: { sku: true, columnKey: true, ropQty: true },
   });
   const ropsBySku = new Map<string, Record<string, number>>();
   for (const r of rops) {

@@ -204,7 +204,6 @@ export async function loadCustomerInsight(input: {
             fulfillmentStatus: true,
             sourceName: true,
             discountCodes: true,
-            rawPayload: true,
             companyLocation: { select: { name: true } },
             assignedMerchant: {
               select: { couponCodes: true, knownName: true, name: true, email: true },
@@ -412,12 +411,12 @@ export async function loadCustomerInsight(input: {
         discountCouponCode: getOrderDiscountCouponCode({
           sourceName: o.sourceName,
           discountCodes: o.discountCodes,
-          rawPayload: o.rawPayload,
+          rawPayload: null,
         }),
         merchantCouponCode: getMerchantCouponCode({
           sourceName: o.sourceName,
           discountCodes: o.discountCodes,
-          rawPayload: o.rawPayload,
+          rawPayload: null,
           assignedMerchantCouponCodes: o.assignedMerchant?.couponCodes ?? null,
         }),
         merchantName:

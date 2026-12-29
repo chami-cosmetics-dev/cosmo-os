@@ -19,7 +19,9 @@ import {
   getPaymentMethodInfo,
   orderAlreadyPaidByCardCheckout,
 } from "@/lib/payment-method-label";
+import { findContactMastersByPhones } from "@/lib/contacts/find-by-phones";
 import { buildPhoneLookupVariants } from "@/lib/phone-lookup";
+import { attachSlimOrderRawPayloads } from "@/lib/orders/slim-raw-payload";
 import { prisma } from "@/lib/prisma";
 import { logReportDownload } from "@/lib/report-download-log";
 import { REPORT_DUMP_PERMISSIONS } from "@/lib/report-permissions";
@@ -167,7 +169,6 @@ const ORDER_SELECT = {
   discountCodes: true,
   discountApplications: true,
   shippingLines: true,
-  rawPayload: true,
   currency: true,
   subtotalPrice: true,
   totalDiscounts: true,
@@ -293,7 +294,9 @@ const ITEM_SELECT = {
   },
 } satisfies Prisma.OrderSelect;
 
-type MasterOrder = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }>;
+type MasterOrder = Prisma.OrderGetPayload<{ select: typeof ORDER_SELECT }> & {
+  rawPayload: Prisma.JsonValue | null;
+};
 type ItemOrder = Prisma.OrderGetPayload<{ select: typeof ITEM_SELECT }>;
 
 type ContactBits = {
@@ -648,45 +651,54 @@ async function loadContacts(companyId: string, orders: MasterOrder[]) {
 
   const phoneList = [...phones];
   const emailList = [...emails];
-  const contacts = await prisma.contactMaster.findMany({
-    where: {
-      companyId,
-      OR: [
-        ...(phoneList.length > 0 ? [{ phoneNumber: { in: phoneList } }] : []),
-        ...(emailList.length > 0 ? [{ email: { in: emailList, mode: "insensitive" as const } }] : []),
-        ...(phoneList.length > 0 ? [{ phones: { some: { phoneNumber: { in: phoneList } } } }] : []),
-        ...(emailList.length > 0 ? [{ emails: { some: { email: { in: emailList, mode: "insensitive" as const } } } }] : []),
-      ],
-    },
-    select: {
-      name: true,
-      phoneNumber: true,
-      email: true,
-      customerType: true,
-      category: true,
-      district: true,
-      zone: true,
-      area: true,
-      town: true,
-      city: true,
-      address: true,
-      country: true,
-      gender: true,
-      language: true,
-      occupation: true,
-      workPlace: true,
-      assignedMerchant: true,
-      recentMerchant: true,
-      source: true,
-      origin: true,
-      whatsappAllowed: true,
-      loyaltyAssignedTier: true,
-      loyaltyOutreachStatus: true,
-      remarks: true,
-      phones: { select: { phoneNumber: true } },
-      emails: { select: { email: true } },
-    },
-  });
+  const contactSelect = {
+    name: true,
+    phoneNumber: true,
+    email: true,
+    customerType: true,
+    category: true,
+    district: true,
+    zone: true,
+    area: true,
+    town: true,
+    city: true,
+    address: true,
+    country: true,
+    gender: true,
+    language: true,
+    occupation: true,
+    workPlace: true,
+    assignedMerchant: true,
+    recentMerchant: true,
+    source: true,
+    origin: true,
+    whatsappAllowed: true,
+    loyaltyAssignedTier: true,
+    loyaltyOutreachStatus: true,
+    remarks: true,
+    phones: { select: { phoneNumber: true } },
+    emails: { select: { email: true } },
+  } as const;
+  const contactById = new Map<string, Awaited<ReturnType<typeof findContactMastersByPhones<typeof contactSelect>>>[number]>();
+  if (phoneList.length > 0) {
+    for (const row of await findContactMastersByPhones(companyId, phoneList, contactSelect)) {
+      contactById.set(row.id, row);
+    }
+  }
+  if (emailList.length > 0) {
+    const emailRows = await prisma.contactMaster.findMany({
+      where: {
+        companyId,
+        OR: [
+          { email: { in: emailList, mode: "insensitive" } },
+          { emails: { some: { email: { in: emailList, mode: "insensitive" } } } },
+        ],
+      },
+      select: { id: true, ...contactSelect },
+    });
+    for (const row of emailRows) contactById.set(row.id, row);
+  }
+  const contacts = [...contactById.values()];
 
   for (const contact of contacts) {
     const bits: ContactBits = {
@@ -908,13 +920,13 @@ async function handleGet(request: NextRequest) {
             continue;
           }
 
-          const orders = await prisma.order.findMany({
+          const orders = await attachSlimOrderRawPayloads(await prisma.order.findMany({
             where: orderWhere,
             orderBy: ORDER_BY,
             take: PAGE_SIZE,
             ...(cursorId ? { skip: 1, cursor: { id: cursorId } } : {}),
             select: ORDER_SELECT,
-          });
+          }));
           if (orders.length === 0) break;
           const orderIds = orders.map((order) => order.id);
           const [contacts, kokoRefs, creatorEmails] = await Promise.all([

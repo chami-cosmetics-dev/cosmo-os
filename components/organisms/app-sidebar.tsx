@@ -286,6 +286,9 @@ export function AppSidebar({
     canViewConsultationInsights ||
     canViewCustomerInsight ||
     canRegisterUsers;
+  const canConnectShops = !isVaultOsDeployment() && hasSidebarPermission("settings.google_shops");
+  const canManageShops = !isVaultOsDeployment() && hasSidebarPermission("google_shops.manage");
+  const canViewShops = canManageShops || (!isVaultOsDeployment() && hasSidebarPermission("google_shops.read"));
   const canViewSettings =
     canViewCompanySettings ||
     canViewSuppliersSettings ||
@@ -937,6 +940,30 @@ export function AppSidebar({
                   isActive={pathname === "/dashboard/store/material-transfer/receive"}
                 />
               )}
+            </SidebarGroupContent>
+          </SidebarGroup>
+        )}
+        {(canViewShops || canConnectShops) && (
+          <SidebarGroup>
+            <SidebarGroupLabel>Google shops</SidebarGroupLabel>
+            <SidebarGroupContent>
+              {canConnectShops && (
+                <NavItem href="/dashboard/google-shops/connect" icon={Store} label="Connect" isActive={pathname === "/dashboard/google-shops/connect"} />
+              )}
+              {canViewShops && ([
+                ["", "Overview", LayoutDashboard],
+                ["new", "New scan", MapPinned],
+                ["scans", "Scan history", History],
+                ["reviews", "Reviews", MessageSquare],
+                ["posts", "Create post", Plus],
+                ["scheduled-posts", "Manage posts", ClipboardList],
+                ["performance", "Performance", TrendingUp],
+                ["review-counter", "Review counter", Calculator],
+              ] as const).map(([section, label, icon]) => {
+                if (!canManageShops && (section === "new" || section === "posts")) return null;
+                const href = "/dashboard/google-shops" + (section ? "/" + section : "");
+                return <NavItem key={href} href={href} icon={icon} label={label} isActive={pathname === href} />;
+              })}
             </SidebarGroupContent>
           </SidebarGroup>
         )}

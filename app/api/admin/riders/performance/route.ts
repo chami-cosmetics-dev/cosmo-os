@@ -19,6 +19,7 @@ import {
 } from "@/lib/rider-delivery-charge";
 import { resolveOrderShippingDisplay } from "@/lib/order-shipping-display";
 import { incentiveMatchForOrder, loadRiderIncentiveContext } from "@/lib/rider-incentive-resolve";
+import { attachSlimOrderRawPayloads } from "@/lib/orders/slim-raw-payload";
 import { prisma } from "@/lib/prisma";
 import { requirePermission } from "@/lib/rbac";
 import { aggregateRiderIncentives, isIncentiveEligibleOrder } from "@/lib/rider-incentive";
@@ -85,7 +86,6 @@ export async function GET(request: NextRequest) {
             totalShipping: true,
             shippingLines: true,
             shippingAddress: true,
-            rawPayload: true,
             sourceName: true,
             discountCodes: true,
             financialStatus: true,
@@ -103,6 +103,7 @@ export async function GET(request: NextRequest) {
       select: { labelKey: true, label: true, riderDeliveryCharge: true },
     }),
   ]);
+  await attachSlimOrderRawPayloads(tasks.map((task) => task.order));
 
   const districtOptions: RiderDistrictChargeOption[] = chargeRules.map((rule) => ({
     labelKey: rule.labelKey,

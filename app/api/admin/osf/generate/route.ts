@@ -221,7 +221,10 @@ export async function POST(request: NextRequest) {
         resolveOsfColumns(companyId),
         historicalAsOf
           ? Promise.resolve([])
-          : prisma.productOsfRop.findMany({ where: { companyId } }),
+          : prisma.productOsfRop.findMany({
+              where: { companyId },
+              select: { sku: true, columnKey: true, ropQty: true },
+            }),
         aggregateMonthlySalesBySku(companyId, salesMonth),
         aggregateSalesBySkuByMonthInRange(
           companyId,

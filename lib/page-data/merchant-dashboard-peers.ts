@@ -1,7 +1,8 @@
+import { isDashboardSalesOrderEligible } from "@/lib/page-data/dashboard-sales";
 import {
-  buildDashboardSalesDateFilter,
-  isDashboardSalesOrderEligible,
-} from "@/lib/page-data/dashboard-sales";
+  loadMerchantSalesLocations,
+  loadMerchantSalesOrders,
+} from "@/lib/page-data/merchant-dashboard-orders";
 import type { DashboardSalesDateType } from "@/lib/page-data/dashboard-overview-shared";
 import {
   emptyChannelSales,
@@ -10,7 +11,6 @@ import {
 } from "@/lib/merchant-dashboard/channel-sales";
 import type { LocationShareRow } from "@/lib/merchant-dashboard/motivation-types";
 import type { PeerBoardInputRow } from "@/lib/merchant-dashboard/peer-board";
-import { prisma } from "@/lib/prisma";
 import { normalizeMerCodeKey } from "@/lib/merchant-allocation";
 import { getMerchantCouponCode } from "@/lib/order-merchant-coupon";
 import {
@@ -179,39 +179,9 @@ export async function fetchMerchantCohortSales(
     );
   }
 
-  const dateFilter = buildDashboardSalesDateFilter({
-    fromDate,
-    toDate,
-    dateType,
-  });
-
   const [locations, orders] = await Promise.all([
-    prisma.companyLocation.findMany({
-      where: { companyId },
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, defaultMerchantUserId: true },
-    }),
-    prisma.order.findMany({
-      where: {
-        companyId,
-        ...dateFilter,
-      },
-      select: {
-        companyLocationId: true,
-        assignedMerchantId: true,
-        totalPrice: true,
-        totalShipping: true,
-        shippingLines: true,
-        sourceName: true,
-        financialStatus: true,
-        fulfillmentStatus: true,
-        fulfillmentStage: true,
-        deliveryCompleteAt: true,
-        invoiceCompleteAt: true,
-        discountCodes: true,
-        rawPayload: true,
-      },
-    }),
+    loadMerchantSalesLocations(companyId),
+    loadMerchantSalesOrders(companyId, params.fromYmd, params.toYmd, dateType),
   ]);
 
   const locationById = new Map(locations.map((loc) => [loc.id, loc]));
@@ -225,7 +195,7 @@ export async function fetchMerchantCohortSales(
     const merchantCouponCode = getMerchantCouponCode({
       sourceName: order.sourceName,
       discountCodes: order.discountCodes,
-      rawPayload: order.rawPayload,
+      rawPayload: null,
       assignedMerchantCouponCodes: null,
       joinAllDiscountCodes: true,
     });

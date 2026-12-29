@@ -247,7 +247,7 @@ export async function reconcileDeliveredInvoiceCompleteStage(companyId: string):
       cancelledAt: null,
       NOT: [
         { financialStatus: { equals: "refunded", mode: "insensitive" } },
-        { financialStatus: { equals: "voided", mode: "insensitive" } },
+        { financialStatus: "voided" },
       ],
     },
     data: {

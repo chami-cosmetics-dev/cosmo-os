@@ -11,7 +11,7 @@ export async function findRiderTaskForMutation(taskId: string, riderId: string) 
       order: {
         cancelledAt: null,
         NOT: {
-          financialStatus: { equals: "voided", mode: "insensitive" },
+          financialStatus: "voided",
         },
       },
     },

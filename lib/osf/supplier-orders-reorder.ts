@@ -73,7 +73,10 @@ export async function computeSupplierOrderSnapshot(companyId: string, skus: stri
 
   const [columns, ropRows] = await Promise.all([
     resolveOsfColumns(companyId),
-    prisma.productOsfRop.findMany({ where: { companyId, sku: { in: uniqueSkus } } }),
+    prisma.productOsfRop.findMany({
+      where: { companyId, sku: { in: uniqueSkus } },
+      select: { sku: true, columnKey: true, ropQty: true },
+    }),
   ]);
   const stockCols = columns.filter((c) => c.active && c.includeInStock);
   const ropCols = columns.filter((c) => c.active && c.includeInRop);

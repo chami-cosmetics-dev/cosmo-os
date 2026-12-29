@@ -11,7 +11,7 @@ const bindingSchema = z.object({
   purpose: z.literal("purchase-history:read"),
   companyId: text,
   tokenHash: z.string().regex(/^[a-f0-9]{64}$/),
-  expiresAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime().nullish(),
   erpCompanies: z.record(text, z.union([text, z.array(text).min(1).max(20)])),
 });
 const requestSchema = z.strictObject({
@@ -52,7 +52,8 @@ export function createPurchaseHistoryHandler(deps: {
         return Object.hasOwn(bindings, destination) ? bindings[destination] : null;
       } catch { return null; }
     })();
-    if (!token || !binding || Date.parse(binding.expiresAt) <= now ||
+    const expired = binding?.expiresAt != null && Date.parse(binding.expiresAt) <= now;
+    if (!token || !binding || expired ||
         !timingSafeEqual(createHash("sha256").update(token).digest(), Buffer.from(binding.tokenHash, "hex"))) {
       return respond({ code: "UNAUTHORIZED" }, 401);
     }

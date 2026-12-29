@@ -16,6 +16,7 @@ const db = vi.hoisted(() => ({
   user: { findMany: vi.fn() },
   role: { findMany: vi.fn() },
   auditLog: { findMany: vi.fn() },
+  $queryRaw: vi.fn(async () => []),
 }));
 const store = vi.hoisted(() => ({
   saved: null as unknown,

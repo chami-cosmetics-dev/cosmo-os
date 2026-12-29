@@ -17,7 +17,7 @@ const bindingSchema = z.strictObject({
   locationId: id,
   storeHostname: z.string().regex(/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/),
   tokenHash: z.string().regex(/^[0-9a-f]{64}$/),
-  expiresAt: z.string().datetime(),
+  expiresAt: z.string().datetime().nullish(),
 });
 type Binding = z.infer<typeof bindingSchema>;
 type Row = {
@@ -85,7 +85,8 @@ export function createProductMediaHandler(deps: {
     const binding = readBinding(deps.config());
     const token = /^Bearer ([A-Za-z0-9_-]{32,256})$/.exec(request.headers.get("authorization") ?? "")?.[1];
     const now = deps.now?.() ?? Date.now();
-    if (!token || !binding || Date.parse(binding.expiresAt) <= now ||
+    const expired = binding?.expiresAt != null && Date.parse(binding.expiresAt) <= now;
+    if (!token || !binding || expired ||
         !timingSafeEqual(createHash("sha256").update(token).digest(), Buffer.from(binding.tokenHash, "hex"))) {
       return fail(401, "UNAUTHORIZED");
     }

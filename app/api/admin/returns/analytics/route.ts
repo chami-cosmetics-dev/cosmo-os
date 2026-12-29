@@ -6,6 +6,7 @@ import {
   fetchReturnsReasonAnalytics,
   isReturnsYearMonth,
 } from "@/lib/page-data/order-returns";
+import { loadMerchantOrderScope } from "@/lib/merchant-order-scope";
 import { requirePermission } from "@/lib/rbac";
 
 export const dynamic = "force-dynamic";
@@ -34,6 +35,11 @@ export async function GET(request: NextRequest) {
   const analytics = await fetchReturnsReasonAnalytics({
     companyId,
     yearMonth: parsed.data,
+    merchantScope: await loadMerchantOrderScope(
+      companyId,
+      auth.context!.user!.id,
+      auth.context!.roleNames,
+    ),
   });
 
   return NextResponse.json(analytics);
