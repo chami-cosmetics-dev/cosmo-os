@@ -16,9 +16,10 @@ describe("Claim identity and reason", () => {
     expect(claimCustomerName({ shippingAddress: {}, customer: { firstName: "Hiruni", lastName: "Fernando" } })).toBe("Hiruni Fernando");
     expect(claimCustomerName({ shippingAddress: null })).toBe("");
   });
-  it("requires a nonblank bounded reason for every claim", () => {
+  it("allows an optional bounded reason", () => {
     const claim = { action: "claim", reviewId: "12", page: 1 };
-    for (const reason of [undefined, "   ", "a".repeat(2001)]) expect(trustShopSubmission.safeParse({ ...claim, reason }).success).toBe(false);
+    expect(trustShopSubmission.safeParse(claim).success).toBe(true);
+    for (const reason of ["a".repeat(2001)]) expect(trustShopSubmission.safeParse({ ...claim, reason }).success).toBe(false);
     expect(trustShopSubmission.parse({ ...claim, reason: " Confirmed by customer " })).toMatchObject({ reason: "Confirmed by customer" });
   });
 });
