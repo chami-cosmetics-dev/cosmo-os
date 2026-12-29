@@ -1,3 +1,9 @@
+import {
+  BIRTHDAY_COUPON_CODE_PLACEHOLDER,
+  BIRTHDAY_COUPON_EXPIRY_PLACEHOLDER,
+  birthdayCouponSmsLine,
+} from "@/lib/birthday-coupon/shared";
+
 /** Default Cosmetics.lk storefront for birthday SMS. */
 export const BIRTHDAY_WISH_STORE_URL = "https://cosmetics.lk";
 
@@ -14,6 +20,7 @@ export function buildBirthdayWishMessage(input: {
   merchantName: string;
   merchantMobile?: string | null;
   storeUrl?: string | null;
+  couponMerchantCode?: string | null;
 }): string {
   const greeting =
     BIRTHDAY_GREETINGS[Math.floor(Math.random() * BIRTHDAY_GREETINGS.length)] ??
@@ -24,6 +31,13 @@ export function buildBirthdayWishMessage(input: {
   const mobile = input.merchantMobile?.trim() || "";
 
   let message = greeting.replace(/\{\{name\}\}/g, name);
+  if (input.couponMerchantCode) {
+    message += ` ${birthdayCouponSmsLine({
+      code: BIRTHDAY_COUPON_CODE_PLACEHOLDER,
+      merchantCode: input.couponMerchantCode,
+      expiresOn: BIRTHDAY_COUPON_EXPIRY_PLACEHOLDER,
+    })}`;
+  }
   if (merchant) {
     message += ` — from your cosmetics.lk advisor ${merchant}.`;
   }
@@ -31,5 +45,6 @@ export function buildBirthdayWishMessage(input: {
     message += ` Contact me for further details: ${mobile}.`;
   }
   message += ` Shop now: ${storeUrl}`;
-  return message;
+  // Em dashes force the longer coupon SMS into costlier Unicode segments.
+  return input.couponMerchantCode ? message.replaceAll("—", "-") : message;
 }

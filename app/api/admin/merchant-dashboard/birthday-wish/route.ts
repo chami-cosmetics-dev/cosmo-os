@@ -9,7 +9,8 @@ import {
 import {
   BIRTHDAY_SMS_MAX_LENGTH,
   birthdayCouponMerchantCode,
-  birthdayCouponSmsSuffix,
+  applyBirthdayCouponToSms,
+  stripBirthdayCouponFromSms,
 } from "@/lib/birthday-coupon/shared";
 import { isAllocatedOwner } from "@/lib/customer-insight/ownership";
 import { formatAppIsoDate } from "@/lib/format-datetime";
@@ -147,9 +148,15 @@ export async function POST(request: NextRequest) {
       customerName: contact.name,
       merchantName,
       merchantMobile: dbUser?.mobile ?? null,
+      couponMerchantCode: parsed.data.includeCoupon ? birthdayCouponMerchantCode(couponCodes) : null,
     });
 
   let finalMessage = message.replace(/\s*\[BDWISH\]\s*/g, " ").trim();
+
+  const senderMerchantCode = birthdayCouponMerchantCode(couponCodes);
+  if (!parsed.data.includeCoupon && senderMerchantCode) {
+    finalMessage = stripBirthdayCouponFromSms(finalMessage, senderMerchantCode);
+  }
 
   const couponEnabled = getBirthdayCouponConfig() != null;
   if (couponEnabled && !parsed.data.includeCoupon) {
@@ -168,17 +175,21 @@ export async function POST(request: NextRequest) {
   let couponId: string | null = null;
   let couponCode: string | null = null;
   if (parsed.data.includeCoupon) {
-    const merchantCode = birthdayCouponMerchantCode(couponCodes);
+    const merchantCode = senderMerchantCode;
     if (!merchantCode) {
       return NextResponse.json(
         { error: "Your staff profile needs a MER code to send a birthday coupon" },
         { status: 400 },
       );
     }
-    const preview = birthdayCouponSmsSuffix({ code: "BDAYXXXXXXXX", merchantCode, expiresOn: "0000-00-00" });
-    if (finalMessage.length + preview.length > BIRTHDAY_SMS_MAX_LENGTH) {
+    const preview = applyBirthdayCouponToSms(finalMessage, {
+      code: "BDAYXXXXXXXX",
+      merchantCode,
+      expiresOn: "0000-00-00",
+    });
+    if (preview.length > BIRTHDAY_SMS_MAX_LENGTH) {
       return NextResponse.json(
-        { error: `Shorten the message to ${BIRTHDAY_SMS_MAX_LENGTH - preview.length} characters to fit the coupon` },
+        { error: `Shorten the message by ${preview.length - BIRTHDAY_SMS_MAX_LENGTH} characters to fit the coupon` },
         { status: 400 },
       );
     }
@@ -192,7 +203,7 @@ export async function POST(request: NextRequest) {
       });
       couponId = coupon.id;
       couponCode = coupon.code;
-      finalMessage += birthdayCouponSmsSuffix({
+      finalMessage = applyBirthdayCouponToSms(finalMessage, {
         code: coupon.code,
         merchantCode: coupon.merchantCode,
         expiresOn: formatAppIsoDate(coupon.expiresAt),
