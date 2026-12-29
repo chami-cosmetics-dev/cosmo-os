@@ -26,6 +26,7 @@ export type BelowThresholdSku = {
   ogfPrice: number | null;
   targetPurchaseRate: number | null;
   reorderThresholdPercent: number | null;
+  note: string | null;
   rops: Record<string, number>;
   totalStock: number;
   totalRop: number;
@@ -54,6 +55,7 @@ export async function listBelowThresholdSkus(
         ogfPrice: true,
         targetPurchaseRate: true,
         reorderThresholdPercent: true,
+        note: true,
       },
     }),
     prisma.productOsfRop.findMany({
@@ -187,6 +189,7 @@ export async function listBelowThresholdSkus(
       targetPurchaseRate:
         profile?.targetPurchaseRate != null ? Number(profile.targetPurchaseRate) : null,
       reorderThresholdPercent: profile?.reorderThresholdPercent ?? null,
+      note: profile?.note ?? null,
       rops,
       totalStock,
       totalRop,

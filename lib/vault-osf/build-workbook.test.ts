@@ -142,6 +142,9 @@ describe("vault OSF workbook", () => {
     expect(idx("stockTotal")).toBeLessThan(idx("stockRatio"));
     expect(idx("stockRatio")).toBeLessThan(idx("sales:2026-04:total"));
     expect(defs[idx("stockRatio")]!.header).toBe("Stock Ratio");
+    expect(idx("note")).toBe(idx("stockRatio") + 1);
+    expect(defs[idx("note")]!.header).toBe("Note");
+    expect(idx("note")).toBeLessThan(idx("sales:2026-04:total"));
     expect(idx("sales:2026-09:total")).toBeLessThan(idx("purchQty:2026-04"));
     expect(idx("purchValue:2026-09")).toBeLessThan(idx("mrp"));
     expect(idx("discountedPrice")).toBeLessThan(idx("maxSale"));
@@ -186,6 +189,15 @@ describe("vault OSF workbook", () => {
     )[0]!;
     expect(row.targetPurchaseRate).toBe(4200.5);
     expect(buildVaultMainRows(input())[0]!.targetPurchaseRate).toBeNull();
+  });
+
+  it("writes the SKU note and leaves missing notes blank", () => {
+    const row = buildVaultMainRows(
+      input({ notes: new Map([["NW004-2", "Hold until January"]]) }),
+    )[0]!;
+    expect(row.note).toBe("Hold until January");
+    expect(buildVaultMainRows(input())[0]!.note).toBeNull();
+    expect(vaultOsfSubtotalColumn("note")).toBe(false);
   });
 
   it("writes Supplier 1 / Supplier 2 name and price from ranked invoice suppliers", () => {

@@ -56,10 +56,14 @@ export async function PATCH(
       data.shopAvailability === undefined &&
       data.ogfPrice === undefined &&
       data.targetPurchaseRate === undefined &&
+      data.note === undefined &&
       data.rops === undefined;
     if (!onlyThreshold) {
       return NextResponse.json(
-        { error: "purchasing.osf.manage required to edit availability, OGF, target rate, or ROP" },
+        {
+          error:
+            "purchasing.osf.manage required to edit availability, OGF, target rate, note, or ROP",
+        },
         { status: 403 },
       );
     }
@@ -99,6 +103,7 @@ export async function PATCH(
       targetPurchaseRate: data.targetPurchaseRate === undefined ? null : data.targetPurchaseRate,
       reorderThresholdPercent:
         data.reorderThresholdPercent === undefined ? null : data.reorderThresholdPercent,
+      note: data.note || null,
     },
     update: {
       ...(data.shopAvailability !== undefined ? { shopAvailability: data.shopAvailability } : {}),
@@ -109,6 +114,7 @@ export async function PATCH(
       ...(data.reorderThresholdPercent !== undefined
         ? { reorderThresholdPercent: data.reorderThresholdPercent }
         : {}),
+      ...(data.note !== undefined ? { note: data.note || null } : {}),
     },
   });
 
@@ -167,6 +173,7 @@ export async function PATCH(
     targetPurchaseRate:
       profile.targetPurchaseRate != null ? Number(profile.targetPurchaseRate) : null,
     reorderThresholdPercent: profile.reorderThresholdPercent,
+    note: profile.note,
     rops: ropsMap,
   });
 }

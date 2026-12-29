@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   applyOsRegExportGuard,
+  customerTypeWhere,
   hasNoPurchaseInDateRange,
   noPurchaseDateRangeWhere,
   purchasedAtBounds,
@@ -280,5 +281,21 @@ describe("osRegWhereAnd", () => {
       { osRegistrationCreated: { not: true } },
       { osRegLocation: { equals: "Kandy", mode: "insensitive" } },
     ]);
+  });
+});
+
+describe("customerTypeWhere", () => {
+  it("matches the registered gold or platinum tier", () => {
+    expect(customerTypeWhere("gold")).toEqual({ loyaltyAssignedTier: "gold" });
+    expect(customerTypeWhere("platinum")).toEqual({ loyaltyAssignedTier: "platinum" });
+  });
+
+  it("treats unregistered contacts as standard", () => {
+    expect(customerTypeWhere("standard")).toEqual({
+      OR: [
+        { loyaltyAssignedTier: null },
+        { loyaltyAssignedTier: { notIn: ["gold", "platinum"] } },
+      ],
+    });
   });
 });

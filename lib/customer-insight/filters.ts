@@ -135,6 +135,8 @@ export type FilterQueryInput = {
   osRegCreated?: boolean;
   /** Admin-only: include already-registered contacts stamped via register. */
   osRegAlready?: boolean;
+  /** Registered ContactMaster.loyaltyAssignedTier, matching the results badge. */
+  customerType?: LoyaltyTierKey;
   minTotal?: number;
   maxTotal?: number;
   birthdayFrom?: MonthDay;
@@ -400,6 +402,17 @@ export function noPurchaseMonthsWhere(months: 3 | 6, now = new Date()) {
   };
 }
 
+/** Same meaning as effectiveLoyaltyTierKey: anything not gold/platinum is standard. */
+export function customerTypeWhere(type: LoyaltyTierKey) {
+  if (type !== "standard") return { loyaltyAssignedTier: type };
+  return {
+    OR: [
+      { loyaltyAssignedTier: null },
+      { loyaltyAssignedTier: { notIn: ["gold", "platinum"] } },
+    ],
+  };
+}
+
 function andWhere(where: Record<string, unknown>, clause: unknown) {
   const existingAnd = Array.isArray(where.AND)
     ? (where.AND as unknown[])
@@ -433,6 +446,7 @@ function insightFilterNeedsPhonePeers(input: FilterQueryInput): boolean {
   return Boolean(
     input.assignedMerchant?.trim() ||
       input.city?.trim() ||
+      input.customerType ||
       input.purchaseLocationId?.trim() ||
       (input.brands && input.brands.length > 0) ||
       (input.items && input.items.length > 0) ||
@@ -476,6 +490,8 @@ async function buildAllocationWhere(input: FilterQueryInput): Promise<{
   } else {
     where.AND = [await assignedMerchantExactWhere(input.companyId, labels)];
   }
+
+  if (input.customerType) andWhere(where, customerTypeWhere(input.customerType));
 
   if (input.loyaltyRegisteredFrom || input.loyaltyRegisteredTo) {
     const assignedAt: Record<string, Date> = {};

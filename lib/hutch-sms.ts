@@ -214,13 +214,17 @@ async function sendSmsOnce(
       return { success: true };
     }
 
-    return {
-      success: false,
-      message:
-        smsData.error ??
-        smsData.message ??
-        "SMS provider did not accept the message",
-    };
+    const errorMessage =
+      smsData.error ??
+      smsData.message ??
+      "SMS provider did not accept the message";
+
+    // Retrying cannot help until Hutch reactivates the billing account
+    if (String(errorMessage).toLowerCase().includes("billing account inactive")) {
+      return { success: false, message: errorMessage, retryable: false };
+    }
+
+    return { success: false, message: errorMessage };
   } catch (error) {
     console.error("Hutch SMS send failed:", error);
     tokenCache.delete(companyId);

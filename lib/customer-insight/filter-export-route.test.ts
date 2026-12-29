@@ -21,7 +21,7 @@ it('streams a large export from one filter pass with one CSV header', async () =
       lastPurchaseAt: null, firstPurchaseAt: null, lastContactedAt: null, callUpdateStatus: 'Pending',
     })),
   }));
-  const response = await GET(new NextRequest('http://localhost/api/admin/customer-insight/filter/export'));
+  const response = await GET(new NextRequest('http://localhost/api/admin/customer-insight/filter/export?customerType=standard'));
   expect(response.status).toBe(200);
   const csv = await response.text();
   const lines = csv.trim().split('\r\n');
@@ -29,5 +29,10 @@ it('streams a large export from one filter pass with one CSV header', async () =
   expect(lines[0]).toContain('CONTACT_ID');
   expect(csv).toContain('contact-2000,');
   expect(filter).toHaveBeenCalledTimes(1);
-  expect(filter.mock.calls[0]?.[0]).toMatchObject({ forExport: true, skipTotalCount: true });
+  expect(filter.mock.calls[0]?.[0]).toMatchObject({ forExport: true, skipTotalCount: true, customerType: 'standard' });
+});
+
+it('rejects an unknown customer type', async () => {
+  const response = await GET(new NextRequest('http://localhost/api/admin/customer-insight/filter/export?customerType=silver'));
+  expect(response.status).toBe(400);
 });
