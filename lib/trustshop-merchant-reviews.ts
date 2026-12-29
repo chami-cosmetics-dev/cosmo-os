@@ -10,7 +10,7 @@ import { trustShopClientIp } from "@/lib/trustshop-client-ip";
 
 export type TrustShopClaim = { reviewId: string | null; status: string; claimedBy: string | null };
 export const trustShopSubmission = z.discriminatedUnion("action", [
-  z.object({ action: z.literal("claim"), reviewId: z.string().regex(/^\d+$/).max(30), page: z.number().int().min(1).max(100000), reason: z.string().trim().min(1, "Enter a reason for this claim.").max(2000) }),
+  z.object({ action: z.literal("claim"), reviewId: z.string().regex(/^\d+$/).max(30), page: z.number().int().min(1).max(100000), reason: z.string().trim().max(2000).optional() }),
   z.object({ action: z.literal("review"), name: z.string().trim().min(1).max(200), email: z.string().trim().email().max(255),
     content: z.string().trim().min(1).max(4000), title: z.string().trim().max(100), star: z.number().int().min(1).max(5),
     customer_display_name: z.enum(["first_name", "first_name_last_name"]).default("first_name_last_name") }),
@@ -93,7 +93,7 @@ export async function saveTrustShopReview(scope: ReviewScope, body: z.infer<type
     ("id","companyId","storeLocationId","orderId","lineItemId","productId","reviewId","merchantUserId","status","manualProductKey","sku",
      "action","productTitle","variantTitle","orderReference","assignedMerchantUserId","reviewTitle","reviewContent","rating","reviewerName","reviewerEmail","reviewerEmailHash","customerDisplayName","reviewCreatedAt","providerStatus","buyerVerified","completedAt","claimReason","cosmoCustomerName")
     VALUES (${id},${companyId},${config.locationId},${orderId},${scope.lineItemId},${String(productId)},${reviewId},${merchantUserId},${status},${scope.manualProductKey ?? null},${scope.sku},
-      ${action},${scope.productTitle},${scope.variantTitle},${scope.orderReference},${scope.assignedMerchantUserId},${snapshot.title},${snapshot.content},${snapshot.rating},${snapshot.name},${snapshot.email},${snapshot.emailHash},${snapshot.displayName},${snapshot.reviewedAt},${snapshot.providerStatus},${snapshot.buyerVerified},${completedAt},${body.action === "claim" ? body.reason : null},${scope.customerName}) ON CONFLICT DO NOTHING`;
+      ${action},${scope.productTitle},${scope.variantTitle},${scope.orderReference},${scope.assignedMerchantUserId},${snapshot.title},${snapshot.content},${snapshot.rating},${snapshot.name},${snapshot.email},${snapshot.emailHash},${snapshot.displayName},${snapshot.reviewedAt},${snapshot.providerStatus},${snapshot.buyerVerified},${completedAt},${body.action === "claim" ? body.reason || null : null},${scope.customerName}) ON CONFLICT DO NOTHING`;
   if (!inserted) return NextResponse.json({ error: "This review or selected item/product has already been claimed or submitted." }, { status: 409 });
   if (needsApproval) return NextResponse.json({ reviewId, status: "pending_approval" }, { status: 202 });
   if (body.action === "review") {

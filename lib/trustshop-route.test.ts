@@ -132,10 +132,10 @@ describe("TrustShop review authorization and claims", () => {
     expect(mocks.complete).toHaveBeenCalledWith("company", orderId, "user");
   });
 
-  it("rejects a claim with no reason before listing or saving the review", async () => {
+  it("saves a claim with a blank reason", async () => {
     const response = await POST(request({ action: "claim", reviewId: "10", page: 1, reason: "   " }), params());
-    expect(response?.status).toBe(400);
-    expect(mocks.list).not.toHaveBeenCalled(); expect(mocks.execute).not.toHaveBeenCalled();
+    expect(response?.status).toBe(200);
+    expect(insertedReview()).toMatchObject({ claimReason: null });
   });
 
   it("requires approval when the saved customer name is missing, ignoring a client-supplied name", async () => {
