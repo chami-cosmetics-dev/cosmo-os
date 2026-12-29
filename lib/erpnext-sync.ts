@@ -10,6 +10,7 @@ import {
 } from "@/lib/erp-shopify-sync-eligibility";
 import { LIMITS } from "@/lib/validation";
 import { resolveErpSalesInvoiceCouponFields } from "@/lib/erp-coupon-resolve";
+import { applyBirthdayCouponMerchant } from "@/lib/birthday-coupon/attribution";
 import {
   buildCreditNoteReturnItems,
   buildCreditNoteReturnTaxes,
@@ -2704,9 +2705,10 @@ export async function syncOrderToERPNext(
   const useShippingTaxRow = shopifyShippingAmt > 0 && !!cfg.shippingChargeAccount;
   const useShippingItem = shopifyShippingAmt > 0 && !!cfg.shippingItem && !useShippingTaxRow;
 
+  const birthdayCoupon = await applyBirthdayCouponMerchant(order.companyId, shopifyData.discount_codes);
   const erpCouponResolved = await buildErpSalesInvoiceCouponFields(cfg, {
     sourceName: order.sourceName,
-    discountCodes: shopifyData.discount_codes,
+    discountCodes: birthdayCoupon?.discountCodes ?? shopifyData.discount_codes,
     rawPayload: shopifyData,
     paymentGatewayNames: shopifyData.payment_gateway_names ?? [],
   });
@@ -2996,9 +2998,13 @@ export async function syncOrderToERPNextFromOrder(order: OrderWithVaultData): Pr
 
   const { date: dateStr, time: postingTime } = toColomboDT();
 
+  const birthdayCoupon = await applyBirthdayCouponMerchant(
+    order.companyId,
+    Array.isArray(order.discountCodes) ? (order.discountCodes as Array<{ code?: unknown }>) : null,
+  );
   const erpCouponResolved = await buildErpSalesInvoiceCouponFields(cfg, {
     sourceName: order.sourceName,
-    discountCodes: order.discountCodes,
+    discountCodes: birthdayCoupon?.discountCodes ?? order.discountCodes,
     rawPayload: order.rawPayload,
     paymentGatewayPrimary: order.paymentGatewayPrimary,
     paymentGatewayNames: order.paymentGatewayNames ?? [],

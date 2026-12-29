@@ -55,6 +55,7 @@ model Company {
   approvalKokoReferences              ApprovalKokoReference[]
   notifications                       Notification[]
   smsLogs                             SmsLog[]
+  birthdayCoupons                     BirthdayCoupon[]
   smsNotificationConfigs              SmsNotificationConfig[]
   smsPortalConfig                     SmsPortalConfig?
   users                               User[]                               @relation("CompanyMembers")
@@ -803,6 +804,7 @@ model User {
   orderRemarksAdded                       OrderRemark[]
   orderSampleFreeIssuesAdded              OrderSampleFreeIssue[]
   smsLogs                                 SmsLog[]
+  birthdayCoupons                         BirthdayCoupon[]
   company                                 Company?                       @relation("CompanyMembers", fields: [companyId], references: [id])
   deliveryPayments                        DeliveryPayment[]
   mobileSessions                          RiderMobileSession[]
@@ -2225,6 +2227,32 @@ model SmsLog {
   createdAt   DateTime @default(now())
   company     Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
   sentBy      User?    @relation(fields: [sentById], references: [id])
+}
+
+/// One-time 20% coupon sent with a birthday SMS. Orders using it belong to the sender.
+model BirthdayCoupon {
+  id                  String    @id @default(cuid())
+  companyId           String
+  code                String
+  merchantId          String?
+  merchantCode        String
+  contactId           String
+  phoneTail           String
+  year                Int
+  expiresAt           DateTime
+  shopifyStoreHandle  String
+  shopifyDiscountId   String
+  shopifyRemovedAt    DateTime?
+  claimedAt           DateTime?
+  sentAt              DateTime?
+  createdAt           DateTime  @default(now())
+  company             Company   @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  merchant            User?     @relation(fields: [merchantId], references: [id], onDelete: SetNull)
+
+  @@unique([companyId, code])
+  @@unique([companyId, phoneTail, year])
+  @@index([shopifyRemovedAt, expiresAt])
+  @@index([merchantId])
 }
 
 model Role {

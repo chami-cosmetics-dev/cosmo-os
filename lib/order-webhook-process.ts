@@ -7,6 +7,7 @@ import { syncContactMasterFromShopifyOrder } from "@/lib/contact-master-sync";
 import { LIMITS } from "@/lib/validation";
 import { ensureCustomerAndLink } from "@/lib/order-customers";
 import { resolveAssignedMerchant } from "@/lib/order-assignment";
+import { applyBirthdayCouponMerchant } from "@/lib/birthday-coupon/attribution";
 import { ensureProductItemAndCreateLineItem } from "@/lib/order-line-items";
 import { sendOrderSms } from "@/lib/order-sms";
 import { resolveCustomerPhone } from "@/lib/order-sms-resolvers";
@@ -120,7 +121,11 @@ export async function processOrderWebhook(
   const isNewOrder = !existingOrder;
 
   const customerId = await ensureCustomerAndLink(data, companyId, isNewOrder);
-  const assignedMerchantId = await resolveAssignedMerchant(data, effectiveLocation);
+  const birthdayCoupon = await applyBirthdayCouponMerchant(companyId, data.discount_codes);
+  const discountCodes = birthdayCoupon?.discountCodes ?? data.discount_codes;
+  const assignedMerchantId =
+    birthdayCoupon?.merchantId ??
+    (await resolveAssignedMerchant({ ...data, discount_codes: discountCodes }, effectiveLocation));
 
   const sourceName = (data.source_name ?? "web").trim().slice(0, 20) || "web";
   const totalPrice = parseDecimal(data.total_price) ?? new Decimal(0);
@@ -198,8 +203,8 @@ export async function processOrderWebhook(
       ? (data.billing_address as Prisma.InputJsonValue)
       : Prisma.JsonNull,
     discountCodes:
-      data.discount_codes && data.discount_codes.length > 0
-        ? (data.discount_codes as Prisma.InputJsonValue)
+      discountCodes && discountCodes.length > 0
+        ? (discountCodes as Prisma.InputJsonValue)
         : Prisma.JsonNull,
     discountApplications:
       data.discount_applications && data.discount_applications.length > 0

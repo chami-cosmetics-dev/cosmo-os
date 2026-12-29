@@ -23,6 +23,8 @@ import { getHeadMerchantUserIds } from "@/lib/merchant-intern";
 import { isMerchantRoleName } from "@/lib/merchant-role";
 import { fetchCallCenterPerformanceRows } from "@/lib/page-data/call-center-performance";
 import { fetchMerchantNearestBirthdays } from "@/lib/page-data/merchant-dashboard-birthdays";
+import { getBirthdayCouponConfig } from "@/lib/birthday-coupon/service";
+import { birthdayCouponMerchantCode } from "@/lib/birthday-coupon/shared";
 import { fetchMerchantLoyaltyOutreach } from "@/lib/page-data/merchant-dashboard-loyalty";
 import { fetchMerchantSalesHistory, previousYearMonth } from "@/lib/page-data/merchant-dashboard-history";
 import {
@@ -165,6 +167,8 @@ export type MerchantDashboardPageData = {
     shop: { orderCount: number; amount: number };
     online: { orderCount: number; amount: number };
   };
+  /** Viewer's MER code when they can attach a birthday coupon; null otherwise. */
+  birthdayCouponMerchantCode: string | null;
   nearestBirthdays: Array<{
     contactId: string;
     name: string;
@@ -1091,6 +1095,18 @@ export async function getMerchantDashboardPageData(input: {
     gmAlerts,
     gmChannelFooter,
     viewedMerchantChannelMtd,
+    birthdayCouponMerchantCode: getBirthdayCouponConfig()
+      ? birthdayCouponMerchantCode(
+          profileUser.id === input.viewerUserId
+            ? profileUser.couponCodes
+            : (
+                await prisma.user.findFirst({
+                  where: { id: input.viewerUserId, companyId: input.companyId },
+                  select: { couponCodes: true },
+                })
+              )?.couponCodes,
+        )
+      : null,
     nearestBirthdays,
     returns,
     today,
