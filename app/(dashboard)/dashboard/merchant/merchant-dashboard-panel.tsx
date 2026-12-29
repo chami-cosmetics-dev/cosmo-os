@@ -62,6 +62,12 @@ import { formatAppTime } from "@/lib/format-datetime";
 import { notify } from "@/lib/notify";
 import { loyaltyProfileIncompleteMessage } from "@/lib/customer-insight/loyalty-profile-complete";
 import { buildBirthdayWishMessage } from "@/lib/page-data/merchant-birthday-wish-message";
+import {
+  BIRTHDAY_COUPON_PERCENT,
+  BIRTHDAY_COUPON_VALID_DAYS,
+  BIRTHDAY_SMS_MAX_LENGTH,
+  birthdayCouponSmsSuffix,
+} from "@/lib/birthday-coupon/shared";
 import type { CallQueueRowDto } from "@/lib/customer-insight/call-queue";
 import type {
   MerchantDashboardOverviewRow,
@@ -473,6 +479,7 @@ export function MerchantDashboardPanel({ initialData }: Props) {
     MerchantDashboardPageData["nearestBirthdays"][number] | null
   >(null);
   const [wishMessage, setWishMessage] = useState("");
+  const [wishWithCoupon, setWishWithCoupon] = useState(true);
   const [callUpdateRow, setCallUpdateRow] = useState<CallQueueRowDto | null>(null);
   const [callOutcome, setCallOutcome] = useState<string>(
     CALL_CENTER_UNCONTACTED_CATEGORY,
@@ -858,6 +865,7 @@ export function MerchantDashboardPanel({ initialData }: Props) {
     row: MerchantDashboardPageData["nearestBirthdays"][number],
   ) {
     setWishContact(row);
+    setWishWithCoupon(row.daysUntil < BIRTHDAY_COUPON_VALID_DAYS);
     setWishMessage(
       buildBirthdayWishMessage({
         customerName: row.name,
@@ -882,6 +890,7 @@ export function MerchantDashboardPanel({ initialData }: Props) {
           contactId: wishContact.contactId,
           phoneNumber: wishContact.phoneNumber || undefined,
           message: wishMessage.trim(),
+          includeCoupon: Boolean(data.birthdayCouponMerchantCode) && wishWithCoupon,
         }),
       });
       const json = await res.json();
@@ -889,7 +898,11 @@ export function MerchantDashboardPanel({ initialData }: Props) {
         notify.error(json.error ?? "Failed to send birthday wish");
         return;
       }
-      notify.success("Birthday wish SMS sent.");
+      notify.success(
+        json.couponCode
+          ? `Birthday wish SMS sent with coupon ${json.couponCode}.`
+          : "Birthday wish SMS sent.",
+      );
       setWishContact(null);
     } catch {
       notify.error("Failed to send birthday wish");
@@ -2865,6 +2878,38 @@ export function MerchantDashboardPanel({ initialData }: Props) {
                 Edit freely before send. One wish per phone per year.
               </p>
             </div>
+            {data.birthdayCouponMerchantCode ? (
+              <div className="space-y-1 rounded-md border p-3">
+                <label className="flex items-center gap-2 text-sm font-medium">
+                  <input
+                    type="checkbox"
+                    className="size-4"
+                    checked={wishWithCoupon}
+                    disabled={isBusy}
+                    onChange={(e) => setWishWithCoupon(e.target.checked)}
+                  />
+                  Add {BIRTHDAY_COUPON_PERCENT}% coupon valid for {BIRTHDAY_COUPON_VALID_DAYS} days
+                </label>
+                {wishWithCoupon ? (
+                  <p className="text-muted-foreground text-[11px]">
+                    A unique code is added when you send. Orders using it count for{" "}
+                    {data.birthdayCouponMerchantCode}. Message {wishMessage.trim().length}/
+                    {BIRTHDAY_SMS_MAX_LENGTH -
+                      birthdayCouponSmsSuffix({
+                        code: "BDAYXXXXXXXX",
+                        merchantCode: data.birthdayCouponMerchantCode,
+                        expiresOn: "0000-00-00",
+                      }).length}{" "}
+                    characters.
+                  </p>
+                ) : null}
+                {wishContact && wishContact.daysUntil >= BIRTHDAY_COUPON_VALID_DAYS ? (
+                  <p className="text-muted-foreground text-[11px]">
+                    This coupon would expire before the customer&apos;s birthday.
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
           </div>
           <DialogFooter>
             <Button
