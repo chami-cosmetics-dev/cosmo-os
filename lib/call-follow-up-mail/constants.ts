@@ -9,6 +9,8 @@ export const CALL_FOLLOW_UP_MAIL_KEY = "call_follow_up_mail";
 export const CALL_FOLLOW_UP_CALLED_STATUSES = [
   "Interested",
   "Not Interested",
+  "Not Interested in call",
+  "Not Interested in SMS",
   "Interested-SMS",
   "Contacted",
   "Wrong Number",

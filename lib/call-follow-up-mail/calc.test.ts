@@ -94,6 +94,12 @@ describe("status", () => {
     expect(normalizeCallFollowUpStatus("Some old category")).toBe("N/A");
     expect(normalizeCallFollowUpStatus("")).toBe("N/A");
     expect(normalizeCallFollowUpStatus("interested-sms")).toBe("Interested-SMS");
+    expect(normalizeCallFollowUpStatus("not interested in call")).toBe(
+      "Not Interested in call",
+    );
+    expect(normalizeCallFollowUpStatus("Not Interested in SMS")).toBe(
+      "Not Interested in SMS",
+    );
     expect(normalizeCallFollowUpStatus(" Black List ")).toBe("Black List");
   });
 });
@@ -129,6 +135,8 @@ describe("summary", () => {
     expect(summary.counts.map((c) => [c.status, c.count])).toEqual([
       ["Interested", 7],
       ["Not Interested", 3],
+      ["Not Interested in call", 0],
+      ["Not Interested in SMS", 0],
       ["Interested-SMS", 4],
       ["Contacted", 5],
       ["Wrong Number", 2],
