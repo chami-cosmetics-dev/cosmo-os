@@ -75,6 +75,19 @@ describe("call-queue hide windows", () => {
     ).toBe(false);
   });
 
+  it("Not Interested in call uses the same 2-month hide as Not Interested", () => {
+    const at = new Date("2026-08-24T12:00:00.000Z");
+    expect(
+      isHiddenFromCallQueueAssign({
+        now: new Date("2026-08-30T00:00:00.000Z"),
+        currentCategory: "Not Interested in call",
+        lastNonAllocationAt: at,
+        lastNonAllocationCategory: "Not Interested in call",
+        hasPendingQueue: false,
+      }),
+    ).toBe(true);
+  });
+
   it("Not Interested uses 2-month hide, Not Responding uses 1 week", () => {
     const at = new Date("2026-08-24T12:00:00.000Z");
     expect(

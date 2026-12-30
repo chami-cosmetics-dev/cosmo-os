@@ -51,6 +51,8 @@ describe("call center categories", () => {
     expect(CALL_CENTER_OUTCOME_VALUES).not.toContain(CALL_CENTER_UNCONTACTED_CATEGORY);
     expect(isCallCenterOutcome("N/A")).toBe(false);
     expect(isCallCenterOutcome("Interested")).toBe(true);
+    expect(isCallCenterOutcome("Not Interested in call")).toBe(true);
+    expect(isCallCenterOutcome("Not Interested in SMS")).toBe(true);
   });
 
   it("treats N/A call update status as not contacted yet", () => {

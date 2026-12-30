@@ -411,6 +411,37 @@ export async function updateCitypakWaybillPrintDetails(input: {
   return { ok: true, trackingNumber: waybill.waybillNo };
 }
 
+async function resolveManualCitypakCredentials(companyId: string, selectedId: string) {
+  const prefixAccount = await prisma.citypakAccount.findFirst({
+    where: { id: selectedId, companyId },
+    select: { id: true, accountId: true, apiToken: true },
+  });
+  if (prefixAccount?.apiToken) {
+    return {
+      token: prefixAccount.apiToken,
+      accountId: prefixAccount.accountId,
+      accountDbId: prefixAccount.id,
+      locationId: null as string | null,
+      source: "prefix" as const,
+    };
+  }
+
+  const location = await prisma.companyLocation.findFirst({
+    where: { id: selectedId, companyId },
+    select: { id: true, citypakAccountId: true, citypakApiToken: true },
+  });
+  const accountId = location?.citypakAccountId?.trim() ?? "";
+  const token = location?.citypakApiToken?.trim() ?? "";
+  if (!location || !accountId || !token) return null;
+  return {
+    token,
+    accountId,
+    accountDbId: null as string | null,
+    locationId: location.id,
+    source: "location" as const,
+  };
+}
+
 export async function createCitypakManualShipment(input: {
   companyId: string;
   courierServiceName: string | null | undefined;
@@ -420,16 +451,13 @@ export async function createCitypakManualShipment(input: {
   uploadId?: string | null;
 }): Promise<CitypakShipmentAttempt & { waybillId?: string | null }> {
   try {
-  const account = await prisma.citypakAccount.findFirst({
-    where: { id: input.accountDbId, companyId: input.companyId },
-    select: { id: true, accountId: true, apiToken: true, invoicePrefix: true, label: true },
-  });
-  if (!account?.apiToken) {
+  const credentials = await resolveManualCitypakCredentials(input.companyId, input.accountDbId);
+  if (!credentials) {
     return { status: "falcon", error: "CityPak account not found or token missing" };
   }
 
   const created = await createCitypakOrder({
-    token: account.apiToken,
+    token: credentials.token,
     reference: input.reference,
     receiverName: input.shipment.receiverName,
     receiverAddress1: input.shipment.receiverAddress1,
@@ -454,8 +482,10 @@ export async function createCitypakManualShipment(input: {
     uploadId: input.uploadId ?? null,
     rawPayload: {
       manual: true,
-      citypakAccountId: account.accountId,
-      citypakAccountDbId: account.id,
+      citypakAccountId: credentials.accountId,
+      citypakAccountDbId: credentials.accountDbId,
+      citypakLocationId: credentials.locationId,
+      citypakAccountSource: credentials.source,
       citypakOrderId: created.orderId,
       trackingNumber: created.trackingNumber,
       reference: input.reference,

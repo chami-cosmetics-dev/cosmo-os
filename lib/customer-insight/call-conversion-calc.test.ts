@@ -47,7 +47,14 @@ describe("isAnsweredCallCategory", () => {
     }
   });
   it("counts other statuses as answered", () => {
-    for (const c of ["Interested", "Not Interested", "Interested-SMS", "Contacted"]) {
+    for (const c of [
+      "Interested",
+      "Not Interested",
+      "Not Interested in call",
+      "Not Interested in SMS",
+      "Interested-SMS",
+      "Contacted",
+    ]) {
       expect(isAnsweredCallCategory(c)).toBe(true);
     }
   });

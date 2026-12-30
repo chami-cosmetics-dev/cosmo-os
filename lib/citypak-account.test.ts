@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   maskCitypakApiToken,
+  mergeCitypakDispatchAccountOptions,
   nextCitypakLocationCredentials,
   pickCitypakDispatchAccount,
   publicCitypakLocationFields,
@@ -97,6 +98,85 @@ describe("nextCitypakLocationCredentials", () => {
         apiToken: "406-new-token",
       })
     ).toEqual({ ok: true, accountId: "13719", apiToken: "406-new-token" });
+  });
+});
+
+describe("mergeCitypakDispatchAccountOptions", () => {
+  it("adds location-only CityPak accounts that prefix settings do not cover", () => {
+    expect(
+      mergeCitypakDispatchAccountOptions({
+        prefixAccounts: [
+          { id: "acc-100", label: "MNK Trading", invoicePrefix: "100", accountId: "13536" },
+          { id: "acc-110", label: "DTD Trading", invoicePrefix: "110", accountId: "13587" },
+        ],
+        locations: [
+          {
+            id: "loc-mnk",
+            name: "MNK Trading Lanka Pvt Ltd",
+            shortName: "MNK",
+            citypakAccountId: "13536",
+            hasApiToken: true,
+            latestOrderRef: "100-000001",
+          },
+          {
+            id: "loc-kad",
+            name: "KAD Trading Lanka  (Pvt) Ltd",
+            shortName: "KAD",
+            citypakAccountId: "13719",
+            hasApiToken: true,
+            latestOrderRef: "140-001024",
+          },
+          {
+            id: "loc-udara",
+            name: "Udara Trading Lanka (Pvt) Ltd",
+            shortName: "Udara",
+            citypakAccountId: "13717",
+            hasApiToken: true,
+            latestOrderRef: "120-000586",
+          },
+          {
+            id: "loc-usp",
+            name: "USP Trading Lanka (Pvt) Ltd",
+            shortName: "USP",
+            citypakAccountId: "13734",
+            hasApiToken: true,
+            latestOrderRef: "130-000501",
+          },
+          {
+            id: "loc-lwk",
+            name: "LWK Enterprises Pvt Ltd",
+            shortName: "LWK",
+            citypakAccountId: null,
+            hasApiToken: false,
+            latestOrderRef: "300-002056",
+          },
+        ],
+      })
+    ).toEqual([
+      { id: "acc-100", label: "MNK Trading", invoicePrefix: "100", accountId: "13536" },
+      { id: "acc-110", label: "DTD Trading", invoicePrefix: "110", accountId: "13587" },
+      { id: "loc-udara", label: "Udara Trading", invoicePrefix: "120", accountId: "13717" },
+      { id: "loc-usp", label: "USP Trading", invoicePrefix: "130", accountId: "13734" },
+      { id: "loc-kad", label: "KAD Trading", invoicePrefix: "140", accountId: "13719" },
+    ]);
+  });
+
+  it("skips a location with an account id but no API token", () => {
+    expect(
+      mergeCitypakDispatchAccountOptions({
+        prefixAccounts: [],
+        locations: [
+          {
+            id: "loc-kad",
+            name: "KAD Trading Lanka  (Pvt) Ltd",
+            shortName: "KAD",
+            citypakAccountId: "13719",
+            hasApiToken: false,
+            latestOrderRef: "140-001024",
+          },
+        ],
+      })
+    ).toEqual([]);
   });
 });
 

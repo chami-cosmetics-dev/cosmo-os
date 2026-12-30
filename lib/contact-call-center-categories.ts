@@ -5,6 +5,8 @@ export const CALL_CENTER_UNCONTACTED_CATEGORY = "N/A" as const;
 export const CALL_CENTER_OUTCOME_VALUES = [
   "Interested",
   "Not Interested",
+  "Not Interested in call",
+  "Not Interested in SMS",
   "Not Responding",
   "Wrong Number",
   "Black List",
@@ -27,6 +29,8 @@ export const CALL_CENTER_CATEGORY_COLORS: Record<CallCenterCategory, string> = {
   "N/A": "#7dd3fc", // light blue
   Interested: "#4b5563", // dark gray
   "Not Interested": "#86efac", // light green
+  "Not Interested in call": "#22c55e", // green
+  "Not Interested in SMS": "#84cc16", // lime
   "Not Responding": "#fb923c", // orange
   "Wrong Number": "#a855f7", // purple
   "Black List": "#f472b6", // pink
