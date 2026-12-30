@@ -4,6 +4,7 @@ import { buildLoyaltyDto } from "@/lib/customer-insight/loyalty-tier";
 import { buildProgressBarDto } from "@/lib/customer-insight/progress-bar";
 import { pendingLoyaltySuggestion } from "@/lib/customer-insight/loyalty-outreach";
 import type {
+  CancellationDto,
   ContactInsightDto,
   ContactRemovedEmailDto,
   CustomerInsightDto,
@@ -110,6 +111,7 @@ export function buildCustomerInsightDto(input: {
   contact: ContactInsightDto;
   loyalty: LoyaltyDto;
   frequency: FrequencyDto;
+  cancellation: CancellationDto;
   topItems: TopItemDto[];
   series: SeriesPointDto[];
   chartsAvailable: boolean;
@@ -134,6 +136,7 @@ export function buildCustomerInsightDto(input: {
     contact: input.contact,
     loyalty: input.loyalty,
     frequency: input.frequency,
+    cancellation: input.cancellation,
     topItems: input.topItems,
     series: input.series,
     chartsAvailable: input.chartsAvailable,

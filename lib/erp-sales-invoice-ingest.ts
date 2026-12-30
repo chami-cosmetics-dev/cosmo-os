@@ -36,6 +36,8 @@ import { isVaultOsDeployment } from "@/lib/falcon-waybill-brand";
 import { syncContactMasterSafely } from "@/lib/contact-master-sync";
 import { erpSlotSourceFromLabel } from "@/lib/erpnext-contact-sync";
 import { normalizeMerCodeKey } from "@/lib/merchant-allocation";
+import { orderUsesWholesaleCoupon } from "@/lib/contacts/wholesale-order-allocation";
+import { isWholesaleTrackingCode } from "@/lib/merchant-wholesale";
 import { parseErpShippingAddress, storedDistrictFromAddress } from "@/lib/address-district";
 import { linkedVaultOrderSubmittedInvoicePatch } from "@/lib/erp-fulfillment-block";
 import {
@@ -85,6 +87,9 @@ async function findLinkedVaultOrderForErpInvoice(data: {
       cancelReason: true,
       erpnextInvoiceId: true,
       assignedMerchant: { select: { name: true } },
+      sourceName: true,
+      discountCodes: true,
+      rawPayload: true,
     },
   });
 }
@@ -252,6 +257,7 @@ async function syncContactFromErpInvoice(input: {
   instanceLabel: string | null;
   recentMerchant?: string | null;
   assignedMerchantMer?: string | null;
+  wholesaleOrder?: boolean;
 }) {
   if (!input.customerEmail && !input.customerPhone) return;
   try {
@@ -268,6 +274,7 @@ async function syncContactFromErpInvoice(input: {
       name: input.customerName,
       recentMerchant: input.recentMerchant ?? null,
       assignedMerchantMer: input.assignedMerchantMer,
+      wholesaleOrder: input.wholesaleOrder,
       auditBehavior: "summary_only",
     });
     console.log(
@@ -443,6 +450,14 @@ export async function ingestParsedErpSalesInvoice(input: {
       const assignedMerchantMer = merCouponCode
         ? normalizeMerCodeKey(merCouponCode)
         : null;
+      const wholesaleOrder =
+        isWholesaleTrackingCode(merCouponCode) ||
+        orderUsesWholesaleCoupon({
+          sourceName: linkedVaultOrder.sourceName,
+          discountCodes: linkedVaultOrder.discountCodes,
+          rawPayload: linkedVaultOrder.rawPayload,
+          merchantCouponCode: merCouponCode,
+        });
       await syncContactFromErpInvoice({
         companyId: linkedVaultOrder.companyId,
         invoiceName: data.name,
@@ -452,7 +467,8 @@ export async function ingestParsedErpSalesInvoice(input: {
         postingDate: data.posting_date,
         instanceLabel: instanceCreds.label,
         recentMerchant: linkedVaultOrder.assignedMerchant?.name ?? null,
-        assignedMerchantMer,
+        assignedMerchantMer: wholesaleOrder ? null : assignedMerchantMer,
+        wholesaleOrder,
       });
     }
 
@@ -827,6 +843,16 @@ export async function ingestParsedErpSalesInvoice(input: {
     });
   }
 
+  const wholesaleOrder =
+    isWholesaleTrackingCode(merCouponCode) ||
+    orderUsesWholesaleCoupon({
+      sourceName: order.sourceName,
+      discountCodes: erpDiscountCodes,
+      rawPayload: data,
+      merchantCouponCode: merCouponCode,
+    }) ||
+    ingestCouponCodes.some((code) => isWholesaleTrackingCode(code));
+
   await syncContactFromErpInvoice({
     companyId: location.companyId,
     invoiceName: data.name,
@@ -836,7 +862,12 @@ export async function ingestParsedErpSalesInvoice(input: {
     postingDate: data.posting_date,
     instanceLabel: instanceCreds.label,
     recentMerchant: order.assignedMerchant?.name ?? null,
-    assignedMerchantMer: merCouponCode ? normalizeMerCodeKey(merCouponCode) : null,
+    assignedMerchantMer: wholesaleOrder
+      ? null
+      : merCouponCode
+        ? normalizeMerCodeKey(merCouponCode)
+        : null,
+    wholesaleOrder,
   });
 
   if (financialStatus === "voided" || isCreditNoted) {

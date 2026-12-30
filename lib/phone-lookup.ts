@@ -16,10 +16,19 @@ export function isPhoneLikeSearch(search: string): boolean {
   return digits.length >= Math.ceil(significant.length * 0.7);
 }
 
+/** Extra trunk zeros Adapt sometimes stores (`0075…` / `00075…`). */
+function addExtraLeadingZeroVariants(out: Set<string>, nineDigit: string) {
+  if (nineDigit.length !== 9) return;
+  const local = `0${nineDigit}`;
+  out.add(`00${nineDigit}`);
+  out.add(`0${local}`);
+  out.add(`00${local}`);
+}
+
 /** Variants used to match `ContactMaster.phoneNumber` and `Order.customerPhone` across formats. */
 export function buildPhoneLookupVariants(raw: string): string[] {
   const t = raw.trim();
-  let d = phoneDigitsOnly(raw);
+  const d = phoneDigitsOnly(raw);
   const out = new Set<string>();
   if (t) out.add(t);
   if (d) {
@@ -27,21 +36,25 @@ export function buildPhoneLookupVariants(raw: string): string[] {
     if (d.length === 9) {
       out.add(`0${d}`);
       out.add(`94${d}`);
+      addExtraLeadingZeroVariants(out, d);
     }
     if (d.length === 10 && d.startsWith("0")) {
       out.add(d.slice(1));
       out.add(`94${d.slice(1)}`);
       out.add(`940${d.slice(1)}`);
+      addExtraLeadingZeroVariants(out, d.slice(1));
     }
     if (d.length === 11 && d.startsWith("94")) {
       out.add(`0${d.slice(2)}`);
       out.add(d.slice(2));
+      addExtraLeadingZeroVariants(out, d.slice(2));
     }
     if (d.length === 12 && d.startsWith("94") && d[2] === "0") {
       const local = d.slice(2);
       out.add(local);
       out.add(local.slice(1));
       out.add(`94${local.slice(1)}`);
+      addExtraLeadingZeroVariants(out, local.slice(1));
     }
   }
 

@@ -185,7 +185,13 @@ function isErrorNumberValue(value: string): boolean {
 }
 
 /** Roster entries that are not merchants — not listed on the card. */
-const CALL_FOLLOW_UP_NOT_MERCHANTS = new Set(["senuja", "shevon", "staff sales"]);
+const CALL_FOLLOW_UP_NOT_MERCHANTS = new Set([
+  "senuja",
+  "shevon",
+  "staff sales",
+  "wholesale",
+  "wholesale category",
+]);
 
 /**
  * Merchants (Insight "Allocated to" roster), split by the staff "Shop merchant" flag.

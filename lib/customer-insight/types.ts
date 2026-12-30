@@ -95,6 +95,14 @@ export type FrequencyDto = {
   avgDaysBetweenOrders: number | null;
 };
 
+export type CancellationDto = {
+  cancelledCount: number;
+  /** Placed Cosmo orders + Adapt invoices, including cancelled/voided. */
+  orderCount: number;
+  /** cancelledCount / orderCount * 100, one decimal. 0 when no orders. */
+  percent: number;
+};
+
 export type TopItemDto = {
   name: string;
   quantity: number;
@@ -173,7 +181,7 @@ export type ProgressBarDto = {
 };
 
 /** Full owner insight, or limited fields when visibility is "limited".
- * Limited (exact lookup of another merchant's contact): name, phone, email, loyalty, invoice lines, top items.
+ * Limited (exact lookup of another merchant's contact): name, phone, email, loyalty, cancellation, invoice lines, top items.
  * Owner-only: full profile, progress, contacted, spend chart, edit.
  */
 export type CustomerInsightDto = {
@@ -187,6 +195,7 @@ export type CustomerInsightDto = {
   /** Owner / admin only */
   contact?: ContactInsightDto;
   frequency?: FrequencyDto;
+  cancellation?: CancellationDto;
   topItems?: TopItemDto[];
   series?: SeriesPointDto[];
   chartsAvailable?: boolean;
