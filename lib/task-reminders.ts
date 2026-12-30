@@ -1,5 +1,9 @@
 import { Prisma } from "@prisma/client";
 import { unstable_cache } from "next/cache";
+import {
+  loadSlimWaybillPayloads,
+  WAYBILL_STATUS_KEYS,
+} from "@/lib/citypak-waybill-slim-payload";
 
 import {
   DELIVERY_PAYMENT_APPROVAL,
@@ -1247,10 +1251,14 @@ export async function listCitypakOverdueOrders(
       waybills: {
         where: { source: CITYPAK_WAYBILL_SOURCE },
         orderBy: { createdAt: "desc" },
-        select: { id: true, waybillNo: true, rawPayload: true },
+        select: { id: true, waybillNo: true },
       },
     },
   });
+  const waybillPayloads = await loadSlimWaybillPayloads(
+    orders.flatMap((order) => order.waybills.map((waybill) => waybill.id)),
+    WAYBILL_STATUS_KEYS,
+  );
 
   return orders
     .filter(
@@ -1258,7 +1266,13 @@ export async function listCitypakOverdueOrders(
         !merchantUserId ||
         merchants.some((m) => merchantOwnsCitypakDeliveryFailedOrder(order, m.id, m.codes)),
     )
-    .map((order) => toCitypakOverdueOrder(order, now))
+    .map((order) => toCitypakOverdueOrder({
+      ...order,
+      waybills: order.waybills.map((waybill) => ({
+        ...waybill,
+        rawPayload: waybillPayloads.get(waybill.id) ?? null,
+      })),
+    }, now))
     .filter((row): row is CitypakOverdueOrder => row !== null);
 }
 

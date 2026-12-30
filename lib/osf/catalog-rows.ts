@@ -1,6 +1,7 @@
 import "server-only";
 
 import type { Prisma } from "@prisma/client";
+import { unstable_cache } from "next/cache";
 
 import {
   buildOsfCatalogRowsFromItems,
@@ -19,13 +20,19 @@ export type CatalogFilters = {
   skuPrefix?: string;
 };
 
-/**
- * One row per distinct company SKU (prefer most recently updated ProductItem).
- * Bundle packs are omitted. Site Status prefers Shopify active over draft.
- */
-export async function buildCatalogRows(
+function catalogFilterKey(filters: CatalogFilters) {
+  return JSON.stringify({
+    includeInactive: filters.includeInactive === true,
+    vendorIds: [...(filters.vendorIds ?? [])].sort(),
+    itemStatusCategories: [...(filters.itemStatusCategories ?? [])].sort(),
+    erpProductPriorities: [...(filters.erpProductPriorities ?? [])].sort(),
+    skuPrefix: filters.skuPrefix?.trim() ?? "",
+  });
+}
+
+async function loadCatalogRows(
   companyId: string,
-  filters: CatalogFilters = {},
+  filters: CatalogFilters,
 ): Promise<OsfCatalogRow[]> {
   const where: Prisma.ProductItemWhereInput = {
     companyId,
@@ -81,4 +88,23 @@ export async function buildCatalogRows(
   });
 
   return buildOsfCatalogRowsFromItems(items);
+}
+
+const getCachedCatalogRows = unstable_cache(
+  async (companyId: string, filtersKey: string) =>
+    loadCatalogRows(companyId, JSON.parse(filtersKey) as CatalogFilters),
+  ["osf-catalog-rows"],
+  { revalidate: 300 },
+);
+
+/**
+ * One row per distinct company SKU (prefer most recently updated ProductItem).
+ * Bundle packs are omitted. Site Status prefers Shopify active over draft.
+ */
+export async function buildCatalogRows(
+  companyId: string,
+  filters: CatalogFilters = {},
+): Promise<OsfCatalogRow[]> {
+  // shortcut: catalog can lag 5 min after a product sync, drop cache if OSF must be live
+  return getCachedCatalogRows(companyId, catalogFilterKey(filters));
 }

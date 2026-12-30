@@ -13,6 +13,10 @@ import {
 import { invoiceCandidates } from "@/lib/order-waybills";
 import { prisma } from "@/lib/prisma";
 import { resolveCitypakApiToken } from "@/lib/citypak-token";
+import {
+  loadSlimWaybillPayloads,
+  WAYBILL_STATUS_KEYS,
+} from "@/lib/citypak-waybill-slim-payload";
 
 /** Gap between CityPak track calls in a sweep — the API has no bulk endpoint. */
 export const CITYPAK_STATUS_SWEEP_GAP_MS = 400;
@@ -188,13 +192,14 @@ export async function refreshCitypakWaybillStatusesByIds(input: {
       companyId: input.companyId,
       source: CITYPAK_WAYBILL_SOURCE,
     },
-    select: { id: true, companyId: true, rawPayload: true },
+    select: { id: true, companyId: true },
   });
+  const payloads = await loadSlimWaybillPayloads(rows.map((row) => row.id), WAYBILL_STATUS_KEYS);
 
   const due = input.includeTerminal
     ? rows
     : rows.filter((row) => {
-        const { status } = readCitypakWaybillStatus(row.rawPayload);
+        const { status } = readCitypakWaybillStatus(payloads.get(row.id) ?? null);
         return !status || !isCitypakTerminalStatus(status);
       });
 
