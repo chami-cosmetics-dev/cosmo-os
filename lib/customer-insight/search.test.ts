@@ -33,6 +33,8 @@ describe("phoneNumbersMatch", () => {
     expect(phoneNumbersMatch("0774223062", "774223062")).toBe(true);
     expect(phoneNumbersMatch("074 202 3010", "0742023010")).toBe(true);
     expect(phoneNumbersMatch("+94 74 202 3010", "074 202 3010")).toBe(true);
+    expect(phoneNumbersMatch("752073461", "00752073461")).toBe(true);
+    expect(phoneNumbersMatch("0752073461", "00752073461")).toBe(true);
   });
 
   it("rejects different numbers that only share last digits", () => {
@@ -48,5 +50,11 @@ describe("buildExactPhoneSearchOrFilters", () => {
     expect(filters.length).toBe(2);
     expect(JSON.stringify(filters)).not.toContain("endsWith");
     expect(filters[0]).toHaveProperty("phoneNumber.in");
+  });
+
+  it("includes extra-leading-zero stored forms", () => {
+    const filters = buildExactPhoneSearchOrFilters("0752073461");
+    const phoneIn = (filters[0] as { phoneNumber: { in: string[] } }).phoneNumber.in;
+    expect(phoneIn).toEqual(expect.arrayContaining(["00752073461"]));
   });
 });

@@ -40,6 +40,7 @@ export function toLimitedInsightDto(full: CustomerInsightDto): CustomerInsightDt
           osRegBadge: contact.osRegBadge ?? null,
         }
       : undefined,
+    cancellation: full.cancellation,
     invoices: full.invoices.map((row) => ({
       ...row,
       // Keep purchase lines for exact lookups of other merchants' customers.

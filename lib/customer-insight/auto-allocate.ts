@@ -1,3 +1,5 @@
+import { resolveWholesaleContactAllocation } from "@/lib/contacts/wholesale-order-allocation";
+
 /** Contact Master roster bucket for a Shopify customer with no merchant. */
 export const SHOPIFY_UNALLOCATED_ASSIGNED_MERCHANT = "DM - General";
 
@@ -35,4 +37,20 @@ export function resolveAutoAllocateMerchant(input: {
   if (existing) return null;
   const next = input.purchaseMerchantLabel?.trim();
   return next || null;
+}
+
+/**
+ * Contact allocation for an order sync.
+ * WH-coupon orders move the contact into WholeSale, even if already allocated.
+ * Other orders only fill a blank allocation.
+ */
+export function resolveSyncedContactAllocation(input: {
+  assignedMerchant: string | null | undefined;
+  purchaseMerchantLabel: string | null | undefined;
+  wholesaleOrder?: boolean;
+}): string | null {
+  if (input.wholesaleOrder) {
+    return resolveWholesaleContactAllocation(input.assignedMerchant);
+  }
+  return resolveAutoAllocateMerchant(input);
 }

@@ -39,6 +39,11 @@ const sampleOwner: CustomerInsightDto = {
     lastOrderAt: null,
     avgDaysBetweenOrders: null,
   },
+  cancellation: {
+    cancelledCount: 1,
+    orderCount: 4,
+    percent: 25,
+  },
   topItems: [{ name: "X", quantity: 1, spend: 10 }],
   series: [{ month: "2026-01", spend: 10, orderCount: 1 }],
   chartsAvailable: true,
@@ -101,6 +106,7 @@ describe("toLimitedInsightDto", () => {
     expect(limited.loyalty.lifetimeTotal).toBe(100_000);
     expect(limited.invoices[0]?.lineItems).toEqual(sampleOwner.invoices[0]?.lineItems);
     expect(limited.topItems).toEqual(sampleOwner.topItems);
+    expect(limited.cancellation).toEqual(sampleOwner.cancellation);
     expect(limited.contact).toEqual({
       id: "c1",
       name: "Cust",

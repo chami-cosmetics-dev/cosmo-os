@@ -1,5 +1,6 @@
 import { writeAuditLog } from "@/lib/audit-log";
 import { syncContactMaster } from "@/lib/contact-master-sync";
+import { orderUsesWholesaleCoupon } from "@/lib/contacts/wholesale-order-allocation";
 import { shopifyUnallocatedMerchantLabel } from "@/lib/customer-insight/auto-allocate";
 import { buildPhoneLookupVariants, pickNameFromShippingJson } from "@/lib/phone-lookup";
 import { prisma } from "@/lib/prisma";
@@ -18,6 +19,8 @@ type ContactBackfillCandidate = {
   createdAt: Date;
   assignedMerchant: { name: string | null; email: string | null } | null;
   sourceName: string;
+  discountCodes: unknown;
+  rawPayload: unknown;
 };
 
 type ContactBackfillPreviewSample = {
@@ -114,6 +117,8 @@ async function loadBackfillCandidates(companyId: string, scanLimit: number, batc
         shippingAddress: true,
         createdAt: true,
         sourceName: true,
+        discountCodes: true,
+        rawPayload: true,
         assignedMerchant: { select: { name: true, email: true } },
       },
     }),
@@ -220,6 +225,11 @@ export async function runContactBackfill(companyId: string, actorUserId: string)
       ...(shopifyOrder
         ? { assignedMerchantMer: shopifyUnallocatedMerchantLabel(recentMerchant) }
         : {}),
+      wholesaleOrder: orderUsesWholesaleCoupon({
+        sourceName: order.sourceName,
+        discountCodes: order.discountCodes,
+        rawPayload: order.rawPayload,
+      }),
       auditBehavior: "summary_only",
     });
 

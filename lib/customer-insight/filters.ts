@@ -168,6 +168,33 @@ export type FilterQueryInput = {
 
 /** Item-rank slice only. Unranked tot/city/birthday filters scan full admin or assigned set. */
 const FILTER_CANDIDATE_CAP = 800;
+
+/**
+ * Fast SQL page uses cached purchaseTotalValue, which is not Lifetime.
+ * Min/max must load candidates and compare live Lifetime instead.
+ */
+export function insightFilterSqlPaginate(input: {
+  hasBrands: boolean;
+  hasItemScope: boolean;
+  needLastContacted: boolean;
+  needAllocated: boolean;
+  birthdayFrom?: MonthDay;
+  purchaseLocationId?: string | null;
+  minTotal?: number;
+  maxTotal?: number;
+}): boolean {
+  return (
+    !input.hasBrands &&
+    !input.hasItemScope &&
+    !input.needLastContacted &&
+    !input.needAllocated &&
+    !input.birthdayFrom &&
+    !input.purchaseLocationId &&
+    input.minTotal == null &&
+    input.maxTotal == null
+  );
+}
+
 const LAST_CONTACTED_ID_CHUNK = 4_000;
 
 export function matchesBirthdayThisMonth(
@@ -803,13 +830,16 @@ export async function filterAllocatedContacts(
     input.lastContactedFrom || input.lastContactedTo
   );
   const needAllocated = Boolean(input.allocatedFrom || input.allocatedTo);
-  const sqlPaginate =
-    !hasBrands &&
-    !hasItemScope &&
-    !needLastContacted &&
-    !needAllocated &&
-    !input.birthdayFrom &&
-    !purchaseLocationId;
+  const sqlPaginate = insightFilterSqlPaginate({
+    hasBrands,
+    hasItemScope,
+    needLastContacted,
+    needAllocated,
+    birthdayFrom: input.birthdayFrom,
+    purchaseLocationId,
+    minTotal: input.minTotal,
+    maxTotal: input.maxTotal,
+  });
 
   let sqlPageTotal: number | null = null;
   let candidates: ContactCandidate[];

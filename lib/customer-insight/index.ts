@@ -37,6 +37,7 @@ export {
   invoiceLineDisplayName,
 } from "@/lib/customer-insight/invoices";
 export { buildFrequencyMetrics } from "@/lib/customer-insight/frequency";
+export { buildCancellationMetrics } from "@/lib/customer-insight/cancellation";
 export { aggregateTopItems } from "@/lib/customer-insight/top-items";
 export { buildMonthlySeries } from "@/lib/customer-insight/series";
 export { loadCustomerInsight, resolveInsightLoadViewer } from "@/lib/customer-insight/load";
@@ -53,6 +54,7 @@ export { buildProgressBarDto } from "@/lib/customer-insight/progress-bar";
 export {
   getMerchantDisplayName,
   resolveAutoAllocateMerchant,
+  resolveSyncedContactAllocation,
 } from "@/lib/customer-insight/auto-allocate";
 export {
   brandFromVendorName,

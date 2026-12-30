@@ -89,6 +89,18 @@ describe("buildPhoneLookupVariants", () => {
       expect.arrayContaining(["0717106114", "94717106114", "+94717106114"]),
     );
   });
+
+  it("includes Adapt extra-leading-zero stored forms", () => {
+    expect(buildPhoneLookupVariants("0752073461")).toEqual(
+      expect.arrayContaining(["00752073461", "000752073461"]),
+    );
+    expect(buildPhoneLookupVariants("752073461")).toEqual(
+      expect.arrayContaining(["0752073461", "00752073461"]),
+    );
+    expect(buildPhoneLookupVariants("00752073461")).toEqual(
+      expect.arrayContaining(["0752073461", "00752073461"]),
+    );
+  });
 });
 
 describe("buildPhoneSearchSuffixes", () => {
