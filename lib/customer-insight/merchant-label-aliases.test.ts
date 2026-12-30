@@ -37,6 +37,20 @@ describe("assigned merchant aliases", () => {
     expect(expandAssignedMerchantFilter("STAFF SALES")).toEqual(["STAFF SALES"]);
   });
 
+  it("keeps WHOLESALE as its own bucket", () => {
+    expect(findAssignedMerchantAliasGroup("WHOLESALE")?.value).toBe("WHOLESALE");
+    expect(findAssignedMerchantAliasGroup("WholeSale")?.value).toBe("WHOLESALE");
+    expect(findAssignedMerchantAliasGroup("WholeSale category")?.value).toBe(
+      "WHOLESALE",
+    );
+    expect(expandAssignedMerchantFilter("WHOLESALE")).toEqual(
+      expect.arrayContaining(["WHOLESALE", "WholeSale category"]),
+    );
+    expect(expandAssignedMerchantFilter("WholeSale")).toEqual(
+      expect.arrayContaining(["WHOLESALE", "WholeSale category"]),
+    );
+  });
+
   it("keeps ERROR NUMBER as its own bucket", () => {
     expect(findAssignedMerchantAliasGroup("ERROR NUMBER")?.value).toBe(
       "ERROR NUMBER"

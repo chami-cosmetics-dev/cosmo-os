@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   getMerchantDisplayName,
   resolveAutoAllocateMerchant,
+  resolveSyncedContactAllocation,
   shopifyUnallocatedMerchantLabel,
 } from "@/lib/customer-insight/auto-allocate";
 
@@ -48,6 +49,37 @@ describe("resolveAutoAllocateMerchant", () => {
         assignedMerchant: null,
         purchaseMerchantLabel: "  ",
       })
+    ).toBeNull();
+  });
+});
+
+describe("resolveSyncedContactAllocation", () => {
+  it("moves a WH order contact into WholeSale even when already allocated", () => {
+    expect(
+      resolveSyncedContactAllocation({
+        assignedMerchant: "Dinuli",
+        purchaseMerchantLabel: "Dinuli",
+        wholesaleOrder: true,
+      }),
+    ).toBe("WHOLESALE");
+  });
+
+  it("leaves a contact already in WholeSale", () => {
+    expect(
+      resolveSyncedContactAllocation({
+        assignedMerchant: "WHOLESALE",
+        purchaseMerchantLabel: "Dinuli",
+        wholesaleOrder: true,
+      }),
+    ).toBeNull();
+  });
+
+  it("keeps normal orders from overwriting allocation", () => {
+    expect(
+      resolveSyncedContactAllocation({
+        assignedMerchant: "Alice",
+        purchaseMerchantLabel: "Dinuli",
+      }),
     ).toBeNull();
   });
 });

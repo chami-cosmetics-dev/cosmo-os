@@ -50,6 +50,10 @@ describe("allocation assignee resolve", () => {
     expect(resolveAllocationAssignee("Error number category", users)).toBe(
       "ERROR NUMBER"
     );
+    expect(resolveAllocationAssignee("WHOLESALE", users)).toBe("WHOLESALE");
+    expect(resolveAllocationAssignee("WholeSale category", users)).toBe(
+      "WHOLESALE",
+    );
   });
 
   it("rejects an unknown merchant", () => {

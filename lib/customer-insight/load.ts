@@ -16,6 +16,7 @@ import {
   type HistoryScopeInput,
 } from "@/lib/customer-insight/history-scope";
 import { effectiveLoyaltyTierKey } from "@/lib/customer-insight/erp-loyalty";
+import { buildCancellationMetrics } from "@/lib/customer-insight/cancellation";
 import { buildFrequencyMetrics } from "@/lib/customer-insight/frequency";
 import { mergeAndPaginateInvoices } from "@/lib/customer-insight/invoices";
 import {
@@ -361,6 +362,10 @@ export async function loadCustomerInsight(input: {
 
   const { series, chartsAvailable } = buildMonthlySeries(seriesEvents);
   const frequency = buildFrequencyMetrics(loyaltyEligibleDates);
+  const cancellation = buildCancellationMetrics({
+    orders,
+    adaptRows,
+  });
   const topItems = aggregateTopItems({
     orders: historyOrders.map((o) => ({
       cancelledAt: o.cancelledAt,
@@ -500,6 +505,7 @@ export async function loadCustomerInsight(input: {
       };
     })(),
     frequency,
+    cancellation,
     topItems,
     series,
     chartsAvailable,

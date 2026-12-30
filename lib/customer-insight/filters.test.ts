@@ -10,6 +10,7 @@ import {
   matchesBirthdayRange,
   matchesBirthdayThisMonth,
   mergeBrandLastPurchaseAts,
+  insightFilterSqlPaginate,
   mergeRankedSpendMaps,
   monthDayKey,
   osRegWhereAnd,
@@ -281,6 +282,24 @@ describe("osRegWhereAnd", () => {
       { osRegistrationCreated: { not: true } },
       { osRegLocation: { equals: "Kandy", mode: "insensitive" } },
     ]);
+  });
+});
+
+describe("insightFilterSqlPaginate", () => {
+  const base = {
+    hasBrands: false,
+    hasItemScope: false,
+    needLastContacted: false,
+    needAllocated: false,
+  };
+
+  it("uses SQL paging when no live Lifetime bound is set", () => {
+    expect(insightFilterSqlPaginate(base)).toBe(true);
+  });
+
+  it("skips SQL cache paging when min or max total is set", () => {
+    expect(insightFilterSqlPaginate({ ...base, minTotal: 100_000 })).toBe(false);
+    expect(insightFilterSqlPaginate({ ...base, maxTotal: 50_000 })).toBe(false);
   });
 });
 

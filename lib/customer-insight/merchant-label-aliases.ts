@@ -2,7 +2,7 @@
  * Insight filter options + query expansion for ContactMaster.assignedMerchant.
  *
  * Dropdown = company merchant-role users + fixed buckets
- * (DM-General, STAFF SALES, ERROR NUMBER).
+ * (DM-General, STAFF SALES, ERROR NUMBER, WHOLESALE).
  * Filter expands to all labels that can appear on contacts for that pick.
  */
 
@@ -31,7 +31,7 @@ export type AssignedMerchantAliasGroup = {
 /**
  * Fixed buckets (not merchant-role users):
  * - MER115 / DM_General (Vault ERP) ≡ DM - General
- * - STAFF SALES / ERROR NUMBER stay separate
+ * - STAFF SALES / ERROR NUMBER / WHOLESALE stay separate
  */
 export const ASSIGNED_MERCHANT_ALIAS_GROUPS: AssignedMerchantAliasGroup[] = [
   {
@@ -54,6 +54,11 @@ export const ASSIGNED_MERCHANT_ALIAS_GROUPS: AssignedMerchantAliasGroup[] = [
     value: "ERROR NUMBER",
     label: "Error number category",
     aliases: ["ERROR NUMBER", "Error number category", "Error Number"],
+  },
+  {
+    value: "WHOLESALE",
+    label: "WholeSale category",
+    aliases: ["WHOLESALE", "WholeSale category", "WholeSale", "Wholesale"],
   },
   {
     value: "Sanda/semini",
@@ -430,7 +435,7 @@ export function merchantPreviewViewerFromSelection(input: {
 
 /**
  * Resolve dropdown value → merchant-session viewer (no admin short-circuit).
- * Fixed buckets (DM-General, STAFF SALES) use alias labels as knownName.
+ * Fixed buckets (DM-General, STAFF SALES, WHOLESALE) use alias labels as knownName.
  */
 export async function viewerIdentityForMerchantFilter(
   companyId: string,
@@ -458,7 +463,7 @@ export async function viewerIdentityForMerchantFilter(
 
 /**
  * Roster (same list as the Insight "Allocated to" dropdown) with the merchant-role user ids
- * behind each entry (none for fixed buckets such as DM-General / STAFF SALES / ERROR NUMBER),
+ * behind each entry (none for fixed buckets such as DM-General / STAFF SALES / ERROR NUMBER / WHOLESALE),
  * plus the stored-label → roster map used to resolve ContactMaster.assignedMerchant.
  */
 export async function listInsightMerchantRosterWithUsers(companyId: string): Promise<{

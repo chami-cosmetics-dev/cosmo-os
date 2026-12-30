@@ -10,7 +10,12 @@ import {
 } from "@/lib/contact-identifiers";
 import { shouldPreferIncomingContactName } from "@/lib/contact-master-name";
 import {
-  resolveAutoAllocateMerchant,
+  WHOLESALE_ASSIGNED_MERCHANT,
+  WHOLESALE_DISPLAY_LABEL,
+} from "@/lib/contacts/staff-sales-allocation";
+import { orderUsesWholesaleCoupon } from "@/lib/contacts/wholesale-order-allocation";
+import {
+  resolveSyncedContactAllocation,
   shopifyUnallocatedMerchantLabel,
 } from "@/lib/customer-insight/auto-allocate";
 import { buildPhoneLookupVariants } from "@/lib/phone-lookup";
@@ -43,6 +48,8 @@ type SyncContactMasterInput = {
    * - `assignedMerchantMer === undefined` means legacy behavior: allocate using `recentMerchant`.
    */
   assignedMerchantMer?: string | null;
+  /** WH-coupon orders move the contact into the WholeSale allocation bucket. */
+  wholesaleOrder?: boolean;
   auditBehavior?: "full" | "summary_only";
 };
 
@@ -233,6 +240,7 @@ async function updatePurchaseSnapshotForContacts(input: {
   occurredAt: Date;
   recentMerchant: string | null;
   assignedMerchantMer?: string | null;
+  wholesaleOrder?: boolean;
 }) {
   const uniqueIds = [...new Set(input.contactIds)];
   if (uniqueIds.length === 0) return 0;
@@ -270,7 +278,36 @@ async function updatePurchaseSnapshotForContacts(input: {
   }
 
   let allocateResultCount = 0;
-  if (allocationValue) {
+  if (input.wholesaleOrder) {
+    const wholesaleLabel = resolveSyncedContactAllocation({
+      assignedMerchant: null,
+      purchaseMerchantLabel: null,
+      wholesaleOrder: true,
+    });
+    if (wholesaleLabel) {
+      const allocateResult = await prisma.contactMaster.updateMany({
+        where: {
+          id: { in: uniqueIds },
+          OR: [
+            { assignedMerchant: null },
+            { assignedMerchant: "" },
+            {
+              assignedMerchant: {
+                notIn: [
+                  WHOLESALE_ASSIGNED_MERCHANT,
+                  WHOLESALE_DISPLAY_LABEL,
+                  "WholeSale",
+                  "Wholesale",
+                ],
+              },
+            },
+          ],
+        },
+        data: { assignedMerchant: wholesaleLabel },
+      });
+      allocateResultCount = allocateResult.count;
+    }
+  } else if (allocationValue) {
     const allocateResult = await prisma.contactMaster.updateMany({
       where: {
         id: { in: uniqueIds },
@@ -346,6 +383,7 @@ async function syncContactMasterPrimaryOnly(input: SyncContactMasterInput): Prom
       : normalizeMerchant(input.assignedMerchantMer);
   const allocationMerchantLabel =
     input.assignedMerchantMer === undefined ? recentMerchant : assignedMerchantMer ?? null;
+  const wholesaleOrder = Boolean(input.wholesaleOrder);
   const source = normalizeSource(input.source);
   const sourceType = input.sourceType ?? "shopify_order";
 
@@ -430,9 +468,10 @@ async function syncContactMasterPrimaryOnly(input: SyncContactMasterInput): Prom
         return { status: "unchanged" as const, contactId: recheckedIdentity.contact.id };
       }
 
-      const autoAssigned = resolveAutoAllocateMerchant({
+      const autoAssigned = resolveSyncedContactAllocation({
         assignedMerchant: null,
         purchaseMerchantLabel: allocationMerchantLabel,
+        wholesaleOrder,
       });
 
       const created = await tx.contactMaster.create({
@@ -499,9 +538,10 @@ async function syncContactMasterPrimaryOnly(input: SyncContactMasterInput): Prom
   ) {
     updateData.lastPurchaseAt = input.occurredAt;
   }
-  const autoAssigned = resolveAutoAllocateMerchant({
+  const autoAssigned = resolveSyncedContactAllocation({
     assignedMerchant: matchedContact.assignedMerchant,
     purchaseMerchantLabel: allocationMerchantLabel,
+    wholesaleOrder,
   });
   if (autoAssigned) updateData.assignedMerchant = autoAssigned;
 
@@ -534,6 +574,7 @@ export async function syncContactMaster(input: SyncContactMasterInput): Promise<
       : normalizeMerchant(input.assignedMerchantMer);
   const allocationMerchantLabel =
     input.assignedMerchantMer === undefined ? recentMerchant : assignedMerchantMer ?? null;
+  const wholesaleOrder = Boolean(input.wholesaleOrder);
   const source = normalizeSource(input.source);
   const orderLabel = buildSourceLabel(input.sourceId, input.orderNumber);
   const { emailMatches, phoneMatches } = await findMatchingContacts(input.companyId, email, phoneNumber);
@@ -549,6 +590,7 @@ export async function syncContactMaster(input: SyncContactMasterInput): Promise<
       occurredAt: input.occurredAt,
       recentMerchant,
       assignedMerchantMer,
+      wholesaleOrder,
     });
 
     if (auditBehavior === "full") {
@@ -607,9 +649,10 @@ export async function syncContactMaster(input: SyncContactMasterInput): Promise<
         return { status: "unchanged" as const, contactId: recheckedIdentity.contact.id };
       }
 
-      const autoAssigned = resolveAutoAllocateMerchant({
+      const autoAssigned = resolveSyncedContactAllocation({
         assignedMerchant: null,
         purchaseMerchantLabel: allocationMerchantLabel,
+        wholesaleOrder,
       });
 
       const createdEmail = emailForCreate(
@@ -742,9 +785,10 @@ export async function syncContactMaster(input: SyncContactMasterInput): Promise<
   ) {
     updateData.lastPurchaseAt = input.occurredAt;
   }
-  const autoAssigned = resolveAutoAllocateMerchant({
+  const autoAssigned = resolveSyncedContactAllocation({
     assignedMerchant: matchedContact.assignedMerchant,
     purchaseMerchantLabel: allocationMerchantLabel,
+    wholesaleOrder,
   });
   if (autoAssigned) {
     updateData.assignedMerchant = autoAssigned;
@@ -814,6 +858,11 @@ export async function syncContactMasterFromShopifyOrder(input: SyncContactMaster
     name: pickBestCustomerName(input.order),
     recentMerchant,
     assignedMerchantMer: shopifyUnallocatedMerchantLabel(recentMerchant),
+    wholesaleOrder: orderUsesWholesaleCoupon({
+      sourceName: "web",
+      discountCodes: input.order.discount_codes,
+      rawPayload: input.order,
+    }),
     auditBehavior: "full",
   };
 

@@ -136,6 +136,13 @@ function loyaltyNotInterestedCopy(reason?: string | null) {
   return trimmed ? `Not interested · ${trimmed}` : "Not interested";
 }
 
+function formatCancellation(
+  cancellation: CustomerInsightDto["cancellation"]
+) {
+  if (!cancellation || cancellation.orderCount === 0) return null;
+  return `${cancellation.percent}% cancelled (${cancellation.cancelledCount} of ${cancellation.orderCount})`;
+}
+
 function formatMoney(amount: number, currency = "LKR") {
   return `${currency} ${new Intl.NumberFormat("en-LK", {
     maximumFractionDigits: 0,
@@ -947,6 +954,7 @@ export function CustomerInsightPanel({
 
   const isBusy = busyKey !== null;
   const isOwner = insight?.visibility === "owner";
+  const cancellationLabel = formatCancellation(insight?.cancellation);
   /** Exact-phone limited view still gets purchase lines + top items. */
   const showPurchaseLines = Boolean(insight);
   const showTopItemsChart =
@@ -3222,6 +3230,11 @@ export function CustomerInsightPanel({
                     <p className="text-lg font-semibold tabular-nums">
                       {formatMoney(insight.loyalty.lifetimeTotal, insight.loyalty.currency)}
                     </p>
+                    {cancellationLabel ? (
+                      <p className="text-xs font-medium text-rose-700 dark:text-rose-400">
+                        {cancellationLabel}
+                      </p>
+                    ) : null}
                     {insight.loyaltyEligibility ? (
                       <p className="text-xs font-medium text-amber-700 dark:text-amber-400">
                         {loyaltyEligibleCopy(insight.loyaltyEligibility)}
@@ -3586,6 +3599,11 @@ export function CustomerInsightPanel({
                         <p className="text-xs text-muted-foreground">
                           Across {insight.frequency.orderCount} order
                           {insight.frequency.orderCount === 1 ? "" : "s"}
+                        </p>
+                      ) : null}
+                      {cancellationLabel ? (
+                        <p className="text-xs font-medium text-rose-700 dark:text-rose-400">
+                          {cancellationLabel}
                         </p>
                       ) : null}
                     </div>
