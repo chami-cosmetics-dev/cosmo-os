@@ -18,7 +18,7 @@ export type OgfPriceSyncResult = {
 };
 
 /**
- * Pull Cosmo ERP "OGF Price List" (LWK POS) rates into ProductOsfProfile.ogfPrice.
+ * Pull Cosmo ERP "OGF Price List" (USP / LWK POS) rates into ProductOsfProfile.ogfPrice.
  * Does not touch ProductItem.price (Shopify/online catalog stays independent).
  * On ERP failure: leaves existing ogfPrice values unchanged.
  */

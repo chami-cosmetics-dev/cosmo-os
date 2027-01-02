@@ -1,7 +1,7 @@
 import "server-only";
 import { prisma } from "@/lib/prisma";
 import { resolveTransferSlots, listTransferWarehouses } from "@/lib/material-transfer/erp";
-import { warehouseMatchesOutlet, outletErp2CompanyCode, warehouseHasErp2CompanyCode } from "@/lib/material-transfer/receive";
+import { warehouseMatchesOutlet, outletErp2CompanyCodes, warehouseHasErp2CompanyCode } from "@/lib/material-transfer/receive";
 import { isShopWarehouseName } from "@/lib/item-trends/shop-warehouse-name";
 import { fetchBinActualQty, type OsfErpCredentials } from "@/lib/osf/erp-stock";
 import { outletPriceList, type PriceUpdateDraft } from "./shared";
@@ -104,8 +104,8 @@ export async function previewPriceUpdate(companyId: string, draft: PriceUpdateDr
         for (const source of sources) {
             if (!source.instance)
                 continue;
-            const code = outletErp2CompanyCode(outlet.name);
-            const matches = source.rows.filter(w => source.slot === "erp1" ? warehouseMatchesOutlet(w.name, outlet.name) : Boolean(code && warehouseHasErp2CompanyCode(w.name, code)));
+            const codes = outletErp2CompanyCodes(outlet.name);
+            const matches = source.rows.filter(w => source.slot === "erp1" ? warehouseMatchesOutlet(w.name, outlet.name) : codes.some(code => warehouseHasErp2CompanyCode(w.name, code)));
             for (const w of matches) {
                 const loc = locations.filter(l => l.erpnextInstanceId === source.instance!.id && l.erpnextCompany === w.company);
                 if (loc.length !== 1) {

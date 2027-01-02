@@ -146,6 +146,34 @@ describe("resolveShopToMain", () => {
     });
   });
 
+  it("sends OGF ERP2 returns from USP shop when leftover LWK shop is also allocated", () => {
+    const result = resolveShopToMain("OGF", [
+      warehouse("OGF Shop Warehouse - Cosmo", "Cosmetics.lk", "erp1"),
+      warehouse("Main Warehouse - Cosmo", "Cosmetics.lk", "erp1"),
+      warehouse("Shop Warehouse - LWK", "LWK Enterprises (Pvt) Ltd", "erp2"),
+      warehouse("Main Warehouse - LWK", "LWK Enterprises (Pvt) Ltd", "erp2"),
+      warehouse("Shop Warehouse - USP", "USP Trading Lanka (Pvt) Ltd", "erp2"),
+      warehouse("Main Warehouse - USP", "USP Trading Lanka (Pvt) Ltd", "erp2"),
+    ]);
+    expect(result).toEqual({
+      ok: true,
+      legs: [
+        {
+          slot: "erp1",
+          erpCompany: "Cosmetics.lk",
+          sourceWarehouse: "OGF Shop Warehouse - Cosmo",
+          targetWarehouse: "Main Warehouse - Cosmo",
+        },
+        {
+          slot: "erp2",
+          erpCompany: "USP Trading Lanka (Pvt) Ltd",
+          sourceWarehouse: "Shop Warehouse - USP",
+          targetWarehouse: "Main Warehouse - USP",
+        },
+      ],
+    });
+  });
+
   it("sends a mapped outlet from that company's shop warehouse to its main warehouse", () => {
     const coolPlanet = resolveShopToMain("Cool Planet Nugegoda", [
       warehouse("Shop Warehouse - MNK", "MNK Trading", "erp2"),

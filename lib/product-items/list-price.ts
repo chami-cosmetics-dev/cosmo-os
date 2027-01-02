@@ -9,7 +9,7 @@ function toMoney(value: string | number | null | undefined): string | null {
 
 /**
  * Product Items price column:
- * LWK location filter → OGF list rate when present.
+ * USP / LWK location filter → OGF list rate when present.
  * Chami location 005 + shop → GCC PRICE LIST when present.
  * Other locations, and Chami online → Standard Selling catalog.
  */

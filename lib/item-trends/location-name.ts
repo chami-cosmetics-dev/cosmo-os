@@ -1,6 +1,7 @@
 /** Company code → physical shop. One display name, not `LWK` beside `OGF`. */
 const COMPANY_TO_SHOP: Record<string, string> = {
   lwk: "OGF",
+  usp: "OGF",
   ogf: "OGF",
   lml: "Pepiliyana",
   lmj: "Pepiliyana",
@@ -25,7 +26,7 @@ function shopFromCompanyKey(value: string): string | undefined {
 
 /**
  * One warehouse label. Company code becomes the shop:
- * LWK → OGF, LML/LMJ → Pepiliyana, MNK → Cool Planet,
+ * USP/LWK → OGF, LML/LMJ → Pepiliyana, MNK → Cool Planet,
  * AJS → Kiribathgoda, DRO → Maharagama, CHAMI → GCC.
  */
 export function displayWarehouseName(label: string): string {

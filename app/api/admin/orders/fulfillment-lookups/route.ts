@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 
+import { loadCitypakDispatchAccountOptions } from "@/lib/citypak-dispatch-accounts";
 import { prisma } from "@/lib/prisma";
 import { requireAnyPermission } from "@/lib/rbac";
 
@@ -43,16 +44,10 @@ export async function GET() {
     );
   }
 
-  const citypakAccountsQuery = {
-    where: { companyId },
-    orderBy: { invoicePrefix: "asc" as const },
-    select: { id: true, label: true, invoicePrefix: true, accountId: true },
-  };
-
   const cached = lookupsCache.get(companyId);
   // CityPak accounts change in settings; always re-read so dispatch dropdowns stay current.
   if (cached && cached.expiresAt > Date.now()) {
-    const citypakAccounts = await prisma.citypakAccount.findMany(citypakAccountsQuery);
+    const citypakAccounts = await loadCitypakDispatchAccountOptions(companyId);
     const payload = { ...cached.payload, citypakAccounts };
     lookupsCache.set(companyId, { expiresAt: cached.expiresAt, payload });
     return NextResponse.json(payload);
@@ -83,7 +78,7 @@ export async function GET() {
         orderBy: { name: "asc" },
         select: { id: true, name: true, mobile: true },
       }),
-      prisma.citypakAccount.findMany(citypakAccountsQuery),
+      loadCitypakDispatchAccountOptions(companyId),
     ]);
 
   const payload: FulfillmentLookupsPayload = {

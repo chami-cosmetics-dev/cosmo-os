@@ -65,7 +65,7 @@ const LAYER_CONFIG: Record<
   { label: string; short: string; description: string }
 > = {
   ogf: {
-    label: "OGF (LWK POS)",
+    label: "OGF (USP POS)",
     short: "OGF",
     description: "One Galle Face store retail price list",
   },

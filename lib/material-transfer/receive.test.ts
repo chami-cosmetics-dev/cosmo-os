@@ -44,6 +44,8 @@ describe("shop scope", () => {
     expect(see("Shop Warehouse - SPK", "Nittabuwa")).toBe(true);
     expect(see("Shop Warehouse - SPK", "Nittambuwa")).toBe(true);
     expect(see("Shop Warehouse - LWK", "OGF")).toBe(true);
+    expect(see("Shop Warehouse - USP", "OGF")).toBe(true);
+    expect(see("Shop Warehouse - USP", "GCC")).toBe(false);
     expect(see("Shop Warehouse - DRO", "Maharagama")).toBe(true);
     expect(see("Main Warehouse - DRO", "Maharagama")).toBe(true);
     expect(see("Shop Warehouse - DRO", "GCC")).toBe(false);

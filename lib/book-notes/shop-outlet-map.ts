@@ -57,6 +57,12 @@ export const BOOK_NOTE_OUTLET_SHOP_MAP: readonly BookNoteOutletShopMap[] = [
   },
   {
     outletName: "OGF",
+    tradingShortName: "USP",
+    cosmeticsPosProfile: "OGF Shop",
+    cosmeticsWarehouses: ["OGF Shop Warehouse - Cosmo"],
+  },
+  {
+    outletName: "OGF",
     tradingShortName: "LWK",
     cosmeticsPosProfile: "OGF Shop",
     cosmeticsWarehouses: ["OGF Shop Warehouse - Cosmo"],

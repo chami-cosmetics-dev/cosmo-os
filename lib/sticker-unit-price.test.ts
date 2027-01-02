@@ -21,6 +21,14 @@ describe("isLwkLocation", () => {
     expect(isLwkLocation("003", "Cosmetics.lk")).toBe(false);
     expect(isLwkLocation(null, "lwk shop")).toBe(true);
   });
+
+  it("matches USP as the current OGF shop company", () => {
+    expect(isLwkLocation("USP")).toBe(true);
+    expect(isLwkLocation("013")).toBe(true);
+    expect(isLwkLocation("013", "USP Trading Lanka (Pvt) Ltd")).toBe(true);
+    expect(isLwkLocation(null, "usp shop")).toBe(true);
+    expect(isLwkLocation("006", "Cosmetics.lk")).toBe(false);
+  });
 });
 
 describe("isChamiLocation", () => {

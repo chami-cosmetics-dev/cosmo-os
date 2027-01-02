@@ -59,12 +59,37 @@ function toMoneyString(rate: number | null | undefined): string | null {
   return n.toFixed(2);
 }
 
+const erpInstanceSelect = {
+  erpnextInstance: {
+    select: {
+      id: true,
+      label: true,
+      baseUrl: true,
+      apiKey: true,
+      apiSecret: true,
+    },
+  },
+} as const;
+
 /**
- * Prefer the ERP instance linked to the LWK location; else Cosmetics/Cosmo by label or URL.
+ * Prefer the ERP instance linked to the USP OGF shop location, then LWK;
+ * else Cosmetics/Cosmo by label or URL.
  */
 export async function resolveLwkErpInstance(
   companyId: string
 ): Promise<OsfErpInstance | null> {
+  const uspLocation = await prisma.companyLocation.findFirst({
+    where: {
+      companyId,
+      OR: [
+        { locationReference: { equals: "USP", mode: "insensitive" } },
+        { locationReference: "013" },
+        { shortName: { equals: "USP", mode: "insensitive" } },
+        { name: { contains: "USP", mode: "insensitive" } },
+      ],
+    },
+    select: erpInstanceSelect,
+  });
   const lwkLocation = await prisma.companyLocation.findFirst({
     where: {
       companyId,
@@ -73,20 +98,12 @@ export async function resolveLwkErpInstance(
         { name: { contains: "LWK", mode: "insensitive" } },
       ],
     },
-    select: {
-      erpnextInstance: {
-        select: {
-          id: true,
-          label: true,
-          baseUrl: true,
-          apiKey: true,
-          apiSecret: true,
-        },
-      },
-    },
+    select: erpInstanceSelect,
   });
 
-  const linked = lwkLocation?.erpnextInstance;
+  const linked = [uspLocation?.erpnextInstance, lwkLocation?.erpnextInstance].find(
+    (row) => row?.baseUrl && row.apiKey && row.apiSecret,
+  );
   if (linked?.baseUrl && linked.apiKey && linked.apiSecret) {
     return {
       id: linked.id,

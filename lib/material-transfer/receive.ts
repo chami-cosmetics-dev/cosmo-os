@@ -16,7 +16,7 @@ const OUTLET_WORDS = new Set(["shop", "warehouse", "main", "stores", "store"]);
  * ERP2 company code → outlet. Material transfer only: who sees a transfer,
  * and shop-to-main from that company's shop warehouse to its main warehouse.
  * LMJ Pepiliyana, MNK Cool Planet Nugegoda, AJS Kiribathgoda, Chami GCC,
- * DTD Negombo (Thilakma Negombo), SPK Nittambuwa, LWK OGF, DRO Maharagama.
+ * DTD Negombo (Thilakma Negombo), SPK Nittambuwa, USP/LWK OGF, DRO Maharagama.
  * Galle is the GCC outlet, so it shares Chami. CoolPlanet staff see the
  * Cosmetics Cool Planet warehouse and the MNK shop warehouse.
  */
@@ -28,6 +28,7 @@ const ERP2_CODE_OUTLETS: Record<string, readonly string[]> = {
   dtd: ["negombo", "thilakma negombo", "thilakma negmbo"],
   spk: ["nittambuwa", "nittabuwa"],
   lwk: ["ogf"],
+  usp: ["ogf"],
   dro: ["maharagama"],
 };
 
@@ -93,13 +94,16 @@ export function warehouseMatchesOutlet(warehouse: string, outletName: string | n
   return (OUTLET_WAREHOUSE_ALIASES[key] ?? []).some((alias) => warehouseNameContainsOutlet(warehouse, alias));
 }
 
-export function outletErp2CompanyCode(outletName: string | null | undefined): string | null {
+export function outletErp2CompanyCodes(outletName: string | null | undefined): string[] {
   const outlet = (outletName ?? "").trim();
-  if (!outlet) return null;
-  for (const [code, aliases] of Object.entries(ERP2_CODE_OUTLETS)) {
-    if (outletMatchesAlias(outlet, aliases)) return code;
-  }
-  return null;
+  if (!outlet) return [];
+  return Object.entries(ERP2_CODE_OUTLETS)
+    .filter(([, aliases]) => outletMatchesAlias(outlet, aliases))
+    .map(([code]) => code);
+}
+
+export function outletErp2CompanyCode(outletName: string | null | undefined): string | null {
+  return outletErp2CompanyCodes(outletName)[0] ?? null;
 }
 
 export function warehouseHasErp2CompanyCode(warehouse: string, code: string): boolean {
@@ -107,8 +111,9 @@ export function warehouseHasErp2CompanyCode(warehouse: string, code: string): bo
 }
 
 function transferMatchesCompanyOutlet(targetWarehouse: string, outletName: string | null): boolean {
-  const code = outletErp2CompanyCode(outletName);
-  return Boolean(code && warehouseHasErp2CompanyCode(targetWarehouse, code));
+  return outletErp2CompanyCodes(outletName).some((code) =>
+    warehouseHasErp2CompanyCode(targetWarehouse, code),
+  );
 }
 
 export function transferVisibleToShop(targetWarehouse: string, scope: ShopScope): boolean {

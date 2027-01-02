@@ -2,7 +2,7 @@ import type { StockPriceMissingGap } from "@/lib/stock-price-missing/gap";
 
 /**
  * OSF columns that mean "this SKU is allowed at OGF".
- * LWK is the OGF shop; Cosmo also has an OGF Shop warehouse column.
+ * USP is the current OGF shop company; LWK is leftover. Cosmo also has an OGF Shop warehouse column.
  */
 export function isOgfOsfColumn(col: {
   key: string;
@@ -22,7 +22,7 @@ export function isOgfOsfColumn(col: {
       if (token) tokens.add(token);
     }
   }
-  return tokens.has("ogf") || tokens.has("lwk");
+  return tokens.has("ogf") || tokens.has("lwk") || tokens.has("usp");
 }
 
 export function ogfRopColumnKeys(
@@ -41,7 +41,7 @@ export function ogfRopColumnKeys(
 }
 
 /**
- * No OSF OGF/LWK ROP means item is not allowed at OGF — drop OGF-missing.
+ * No OSF OGF/USP/LWK ROP means item is not allowed at OGF — drop OGF-missing.
  * `hasOgfRop === null` leaves the gap unchanged (OGF columns not configured).
  */
 export function applyOgfRopGate(

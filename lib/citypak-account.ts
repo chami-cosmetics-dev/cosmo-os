@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { matchCitypakAccount } from "@/lib/citypak-api";
+import { extractOrderSeriesPrefix } from "@/lib/falcon-waybill-brand";
 import { LIMITS, trimmedString } from "@/lib/validation";
 
 export type CitypakDispatchAccount = {
@@ -100,5 +101,66 @@ export function pickCitypakDispatchAccount(input: {
     locationId: null,
     source: "prefix",
   };
+}
+
+export type CitypakAccountOption = {
+  id: string;
+  label: string;
+  invoicePrefix: string;
+  accountId: string;
+};
+
+export type CitypakLocationAccountSource = {
+  id: string;
+  name: string;
+  shortName: string | null;
+  citypakAccountId: string | null;
+  hasApiToken: boolean;
+  latestOrderRef?: string | null;
+};
+
+export function locationCitypakDropdownLabel(location: {
+  name: string;
+  shortName: string | null;
+}): string {
+  const shortName = location.shortName?.trim() ?? "";
+  if (!shortName) return location.name.trim();
+  if (shortName.toLowerCase() === "cosmetics.lk") return "Cosmetics.lk";
+  if (/trading$/i.test(shortName)) return shortName;
+  return `${shortName} Trading`;
+}
+
+/** Prefix accounts plus location-only CityPak keys that are not already mapped. */
+export function mergeCitypakDispatchAccountOptions(input: {
+  prefixAccounts: CitypakAccountOption[];
+  locations: CitypakLocationAccountSource[];
+}): CitypakAccountOption[] {
+  const seenAccountIds = new Set(
+    input.prefixAccounts.map((account) => account.accountId.trim()).filter(Boolean)
+  );
+  const extras: CitypakAccountOption[] = [];
+
+  for (const location of input.locations) {
+    const accountId = location.citypakAccountId?.trim() ?? "";
+    if (!accountId || !location.hasApiToken || seenAccountIds.has(accountId)) continue;
+    seenAccountIds.add(accountId);
+    extras.push({
+      id: location.id,
+      label: locationCitypakDropdownLabel(location),
+      invoicePrefix:
+        extractOrderSeriesPrefix(location.latestOrderRef ?? "") ??
+        location.shortName?.trim() ??
+        "",
+      accountId,
+    });
+  }
+
+  return [...input.prefixAccounts, ...extras].sort((left, right) => {
+    const prefixCompare = left.invoicePrefix.localeCompare(right.invoicePrefix, undefined, {
+      numeric: true,
+    });
+    if (prefixCompare !== 0) return prefixCompare;
+    return left.label.localeCompare(right.label);
+  });
 }
 

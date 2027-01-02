@@ -51,6 +51,17 @@ describe("pickCosmoCatalogErpInstance", () => {
       }),
     ).toBeNull();
   });
+
+  it("does not use USP/ERP_2 as catalog source", () => {
+    expect(
+      pickCosmoCatalogErpInstance({
+        locations: [
+          { name: "USP Trading Lanka (Pvt) Ltd", locationReference: "013", instanceId: "erp2" },
+        ],
+        instances: [erp2],
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("pickCosmoCatalogErp2Fallback", () => {

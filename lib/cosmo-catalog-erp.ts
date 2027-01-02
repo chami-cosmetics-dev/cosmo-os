@@ -14,7 +14,8 @@ export function isCosmeticsShopLocation(
   name: string,
   locationReference?: string | null,
 ): boolean {
-  if (/lwk/i.test(name) || (locationReference ?? "").trim().toUpperCase() === "LWK") {
+  const ref = (locationReference ?? "").trim().toUpperCase();
+  if (/lwk/i.test(name) || /usp/i.test(name) || ref === "LWK" || ref === "USP" || ref === "013") {
     return false;
   }
   return /cosmetics\.lk/i.test(name);

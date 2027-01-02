@@ -9,7 +9,7 @@ const ROWS: SourceRow[] = [
   { column: "ROP / Common ROP", source: "Cosmo UI", note: "Edited on this page — not ERP" },
   { column: "% / 70% / Order qty", source: "Calc", note: "From stock + ROP" },
   { column: "MRP / Discounted", source: "Cosmo", note: "Compare-at / sell price" },
-  { column: "OGF Price", source: "ERP", note: "Cosmo ERP OGF Price List (LWK POS) — synced into OS" },
+  { column: "OGF Price", source: "ERP", note: "Cosmo ERP OGF Price List (USP POS) — synced into OS" },
   {
     column: "Target Purchase Rate",
     source: "Cosmo UI",
