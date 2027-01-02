@@ -1,6 +1,6 @@
 import { isShopWarehouseName } from "@/lib/item-trends/shop-warehouse-name";
 import {
-  outletErp2CompanyCode,
+  outletErp2CompanyCodes,
   warehouseHasErp2CompanyCode,
   warehouseMatchesOutlet,
 } from "@/lib/material-transfer/receive";
@@ -99,12 +99,18 @@ export function resolveShopToMain(
     });
   }
 
-  const companyCode = outletErp2CompanyCode(outlet);
-  if (companyCode) {
-    const erp2Shops = warehouses.filter(
+  const companyCodes = outletErp2CompanyCodes(outlet);
+  if (companyCodes.length > 0) {
+    let erp2Shops = warehouses.filter(
       (row) =>
-        row.slot === "erp2" && isShopWarehouseName(row.name) && warehouseHasErp2CompanyCode(row.name, companyCode),
+        row.slot === "erp2" &&
+        isShopWarehouseName(row.name) &&
+        companyCodes.some((code) => warehouseHasErp2CompanyCode(row.name, code)),
     );
+    if (erp2Shops.length > 1) {
+      const current = erp2Shops.filter((row) => warehouseHasErp2CompanyCode(row.name, "usp"));
+      if (current.length === 1) erp2Shops = current;
+    }
     if (erp2Shops.length > 1) {
       return { ok: false, error: "More than one shop warehouse matches this outlet." };
     }

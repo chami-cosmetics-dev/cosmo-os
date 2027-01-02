@@ -9,6 +9,7 @@ export const OUTLET_ALIASES: Record<string, string> = {
   "Main Warehouse - AJS": "Kiribathgoda Shop Warehouse - Cosmo",
   "Shop Warehouse - DRO": "Maharagama Shop Warehouse - Cosmo",
   "Shop Warehouse - SPK": "Nittambuwa Shop Warehouse - Cosmo",
+  "Shop Warehouse - USP": "OGF Shop Warehouse - Cosmo",
   "Shop Warehouse - LWK": "OGF Shop Warehouse - Cosmo",
   "Shop Warehouse - LMJ": "Pepiliyana Shop Warehouse - Cosmo",
   "Shop Warehouse - DTD": "Negombo Shop Warehouse - Cosmo",

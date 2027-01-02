@@ -181,7 +181,7 @@ interface StickerBatchClientProps {
   suppliers: SupplierOption[];
   locations: LocationOption[];
   itemCatalog: ItemCatalogRow[];
-  /** Cosmo ERP OGF Price List rates keyed by SKU (for LWK location). */
+  /** Cosmo ERP OGF Price List rates keyed by SKU (for USP / LWK OGF shop location). */
   lwkPriceBySku: Record<string, string>;
   /** Cosmo ERP Standard Selling rates keyed by SKU (non-LWK stickers). */
   standardSellingBySku: Record<string, string>;

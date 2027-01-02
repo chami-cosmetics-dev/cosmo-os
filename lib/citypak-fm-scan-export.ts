@@ -6,6 +6,10 @@ import {
   type CitypakFmScanWaybill,
 } from "@/lib/citypak-fm-scan";
 import { parseAppCalendarDayEnd, parseAppCalendarDayStart } from "@/lib/format-datetime";
+import {
+  attachSlimWaybillPayloads,
+  WAYBILL_FM_SCAN_KEYS,
+} from "@/lib/citypak-waybill-slim-payload";
 import { prisma } from "@/lib/prisma";
 
 export type CitypakFmScanExportResult =
@@ -47,16 +51,16 @@ export async function exportCitypakFmScan(input: {
     };
   }
 
-  const rows = await prisma.orderWaybill.findMany({
+  const rows = await attachSlimWaybillPayloads(await prisma.orderWaybill.findMany({
     where,
     orderBy: [{ createdAt: "asc" }, { waybillNo: "asc" }],
     select: {
+      id: true,
       waybillNo: true,
       invoiceNumber: true,
       createdAt: true,
-      rawPayload: true,
     },
-  });
+  }), WAYBILL_FM_SCAN_KEYS);
 
   const waybills: CitypakFmScanWaybill[] = rows.map((row) => ({
     waybillNo: row.waybillNo,

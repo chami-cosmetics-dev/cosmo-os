@@ -11,6 +11,10 @@ import type {
   WaybillUploadHistoryRow,
 } from "@/lib/page-data/waybill-lookup-types";
 import { CITYPAK_API_BATCH_FILE_TYPE, CITYPAK_WAYBILL_SOURCE } from "@/lib/citypak-api";
+import {
+  attachSlimWaybillPayloads,
+  WAYBILL_HISTORY_KEYS,
+} from "@/lib/citypak-waybill-slim-payload";
 import { deleteStoredFileQuietly, isLegacyBlobUrl, parseCloudinaryUrl } from "@/lib/file-storage";
 import { prisma } from "@/lib/prisma";
 
@@ -993,7 +997,7 @@ export async function listCitypakApiWaybillBatches(
   const waybills =
     batchIds.length === 0
       ? []
-      : await prisma.orderWaybill.findMany({
+      : await attachSlimWaybillPayloads(await prisma.orderWaybill.findMany({
           where: {
             companyId,
             source: CITYPAK_WAYBILL_SOURCE,
@@ -1015,7 +1019,6 @@ export async function listCitypakApiWaybillBatches(
             invoiceNumber: true,
             courierName: true,
             orderId: true,
-            rawPayload: true,
             createdAt: true,
             order: {
               select: {
@@ -1028,7 +1031,7 @@ export async function listCitypakApiWaybillBatches(
               },
             },
           },
-        });
+        }), WAYBILL_HISTORY_KEYS);
 
   const byUpload = new Map<string, CitypakApiWaybillHistoryRow[]>();
   for (const row of waybills) {
@@ -1069,7 +1072,7 @@ export async function listCitypakApiWaybillBatches(
   });
 
   // Older API waybills saved before batching — group by calendar day so history still usable.
-  const orphans = await prisma.orderWaybill.findMany({
+  const orphans = await attachSlimWaybillPayloads(await prisma.orderWaybill.findMany({
     where: {
       companyId,
       source: CITYPAK_WAYBILL_SOURCE,
@@ -1091,7 +1094,6 @@ export async function listCitypakApiWaybillBatches(
       invoiceNumber: true,
       courierName: true,
       orderId: true,
-      rawPayload: true,
       createdAt: true,
       order: {
         select: {
@@ -1104,7 +1106,7 @@ export async function listCitypakApiWaybillBatches(
         },
       },
     },
-  });
+  }), WAYBILL_HISTORY_KEYS);
 
   if (orphans.length > 0) {
     const byDay = new Map<string, CitypakApiWaybillHistoryRow[]>();

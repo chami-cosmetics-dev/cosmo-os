@@ -54,6 +54,7 @@ const cosmoWarehouseDefaults: Record<"erp1" | "erp2", Record<string, InputRow["t
     "Shop Warehouse - DTD": "Excluded",
     "Main Warehouse - KAD": "Online",
     "Main Warehouse - USP": "Online",
+    "Shop Warehouse - USP": "Shop",
     "Main Warehouse - Udara": "Online",
   },
 };

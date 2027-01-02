@@ -1,5 +1,6 @@
 import "server-only";
 
+import { loadSlimStockReturnPayloads } from "@/lib/grn-slim-payload";
 import { prisma } from "@/lib/prisma";
 import { isIntercompanyPurchaseSupplier } from "@/lib/osf/erp-purchases";
 import { getAllOsfErpInstances, type OsfErpCredentials } from "@/lib/osf/erp-stock";
@@ -284,8 +285,8 @@ export async function loadInventoryAgeing(
     const ssrNames = [...new Set([...links.values()].flatMap((v) => [...v]))];
     if (!ssrNames.length) continue;
     const [ssrs, backfillSsrs, returns, backfillReturns, materialIssues] = await Promise.all([
-      prisma.grnSupplierStockReturn.findMany({ where: { companyId, name: { in: ssrNames }, docstatus: 1, deletedAt: null }, select: { name: true, rawPayload: true } }),
-      prisma.grnBackfillSupplierStockReturn.findMany({ where: { companyId, name: { in: ssrNames }, docstatus: 1, deletedAt: null }, select: { name: true, rawPayload: true } }),
+      loadSlimStockReturnPayloads("GrnSupplierStockReturn", companyId, ssrNames),
+      loadSlimStockReturnPayloads("GrnBackfillSupplierStockReturn", companyId, ssrNames),
       prisma.grnPurchaseInvoice.findMany({ where: { companyId, docstatus: 1, isReturn: 1, OR: [{ supplierStockReturnName: { in: ssrNames } }, { items: { some: { supplierStockReturn: { in: ssrNames } } } }] }, select: { name: true, supplierStockReturnName: true, items: { select: { itemCode: true, supplierStockReturn: true } } } }),
       prisma.grnBackfillPurchaseInvoice.findMany({ where: { companyId, docstatus: 1, isReturn: 1, OR: [{ supplierStockReturnName: { in: ssrNames } }, { items: { some: { supplierStockReturn: { in: ssrNames } } } }] }, select: { name: true, supplierStockReturnName: true, items: { select: { itemCode: true, supplierStockReturn: true } } } }),
       prisma.grnSupplierStockReturnMaterialIssueLink.findMany({ where: { companyId, supplierStockReturnName: { in: ssrNames } }, select: { supplierStockReturnName: true, materialIssue: { select: { name: true, docstatus: true, postingDate: true, items: { select: { itemCode: true, qty: true, effectiveRate: true } } } } } }),
