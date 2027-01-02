@@ -114,6 +114,7 @@ describe("lastPurchaseAtForCheckoutPhones", () => {
 
 describe("lookupLastPurchaseAtByPhones", () => {
   it("scans orders once per column for a full invoice dump page", async () => {
+    // 2000 phones × ~12 lookup variants ≈ 24k keys. Both columns must stay one scan each.
     const phones = Array.from({ length: 2000 }, (_, i) => `077${String(i).padStart(7, "0")}`);
     await lookupLastPurchaseAtByPhones("company-a", phones);
     expect(db.$queryRaw).toHaveBeenCalledTimes(2);

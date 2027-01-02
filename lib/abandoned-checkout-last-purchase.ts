@@ -11,7 +11,8 @@ import { prisma } from "@/lib/prisma";
 
 const PHONE_VARIANT_CHUNK = 400;
 // btrim() rules out the phone indexes, so every chunk rescans the company's orders: keep it to one.
-const ORDER_KEY_CHUNK = 20_000;
+// A 2000-phone dump page now expands to ~12 variants each (~24k keys) after Adapt extra-zero forms.
+const ORDER_KEY_CHUNK = 40_000;
 
 export type LastPurchaseContact = {
   id?: string;
