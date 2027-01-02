@@ -5,6 +5,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sendOgfSyncSummaryEmail } from "@/lib/maileroo";
 import { logOgfEmail } from "@/lib/ogf-email-log";
+import { OGF_MALL_SOURCE_NAMES } from "@/lib/ogf-sale-filter";
 
 const OGF_NOTIFY_EMAIL = "chami@cosmetics.lk";
 
@@ -67,6 +68,10 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ ok: true, skipped: true });
   }
 
+  const sourceNameSql = Prisma.join(
+    OGF_MALL_SOURCE_NAMES.map((name) => Prisma.sql`${name}`),
+  );
+
   const mallCode = process.env.OGF_MALL_CODE ?? "CCB1";
   const clientId = process.env.OGF_CLIENT_ID ?? "";
   const clientSecret = process.env.OGF_CLIENT_SECRET ?? "";
@@ -89,6 +94,8 @@ export async function GET(request: NextRequest) {
       AND ("invoiceCompleteAt" IS NOT NULL OR "fulfillmentStage" = 'delivery_complete')
       AND "ogfSyncedAt" IS NULL
       AND "cancelledAt" IS NULL
+      AND "sourceName" IN (${sourceNameSql})
+      AND ("erpnextWarehouse" IS NULL OR "erpnextWarehouse" LIKE ${"Shop Warehouse%"})
     ORDER BY "createdAt" ASC
   `);
 
