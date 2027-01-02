@@ -29,11 +29,19 @@ export class BirthdayCouponError extends Error {
 export function getBirthdayCouponConfig() {
   const discount = process.env.BIRTHDAY_COUPON_SHOPIFY_DISCOUNT_ID?.trim();
   const pricingRule = process.env.BIRTHDAY_COUPON_ERP_PRICING_RULE?.trim();
-  if (!discount || !pricingRule || !process.env.SHOPIFY_ADMIN_ACCESS_TOKEN?.trim()) return null;
+  const pricingRuleErp2 = process.env.BIRTHDAY_COUPON_ERP2_PRICING_RULE?.trim();
+  if (
+    !discount ||
+    !pricingRule ||
+    !pricingRuleErp2 ||
+    !process.env.SHOPIFY_ADMIN_ACCESS_TOKEN?.trim()
+  ) {
+    return null;
+  }
   const discountId = discount.startsWith("gid://")
     ? discount
     : `gid://shopify/DiscountCodeNode/${discount}`;
-  return { discountId, pricingRule };
+  return { discountId, pricingRule, pricingRuleErp2 };
 }
 
 function generateCode(): string {
@@ -234,17 +242,30 @@ async function ensureErpCoupon(erp: ErpTarget, coupon: BirthdayCoupon, pricingRu
   }
 }
 
+function pickErpTarget(
+  instances: Array<{ baseUrl: string; apiKey: string; apiSecret: string }>,
+  host: RegExp,
+): ErpTarget | null {
+  const match = instances.find((row) => host.test(row.baseUrl) && row.apiKey && row.apiSecret);
+  return match ? { baseUrl: match.baseUrl, apiKey: match.apiKey, apiSecret: match.apiSecret } : null;
+}
+
 async function resolveTargets(companyId: string) {
-  const locations = await prisma.companyLocation.findMany({
-    where: { companyId },
-    select: {
-      name: true,
-      isMainCompany: true,
-      locationReference: true,
-      shopifyAdminStoreHandle: true,
-      erpnextInstance: { select: { baseUrl: true, apiKey: true, apiSecret: true } },
-    },
-  });
+  const [locations, instances] = await Promise.all([
+    prisma.companyLocation.findMany({
+      where: { companyId },
+      select: {
+        name: true,
+        isMainCompany: true,
+        locationReference: true,
+        shopifyAdminStoreHandle: true,
+      },
+    }),
+    prisma.erpnextInstance.findMany({
+      where: { companyId },
+      select: { baseUrl: true, apiKey: true, apiSecret: true },
+    }),
+  ]);
   // Same location the Shopify webhook routes 600-series web orders to.
   const web = locations.find((loc) => {
     const name = loc.name.toLowerCase();
@@ -252,10 +273,15 @@ async function resolveTargets(companyId: string) {
   });
   const storeHandle =
     normalizeShopifyStoreHandle(web?.shopifyAdminStoreHandle ?? "") || pickShopifyStoreHandle(locations);
-  if (!web?.erpnextInstance || !storeHandle) {
-    throw new BirthdayCouponError("Cosmetics.lk web location has no ERP or Shopify store configured", 503);
+  const erp1 = pickErpTarget(instances, /cosmetics-lk-01/i);
+  const erp2 = pickErpTarget(instances, /cosmetics-lk-02/i);
+  if (!storeHandle) {
+    throw new BirthdayCouponError("Cosmetics.lk web location has no Shopify store configured", 503);
   }
-  return { erp: web.erpnextInstance, storeHandle };
+  if (!erp1 || !erp2) {
+    throw new BirthdayCouponError("Cosmetics.lk ERP01 and ERP02 must both be configured", 503);
+  }
+  return { erp1, erp2, storeHandle };
 }
 
 /**
@@ -271,7 +297,7 @@ export async function claimBirthdayCoupon(input: {
 }): Promise<BirthdayCoupon> {
   const config = getBirthdayCouponConfig();
   if (!config) throw new BirthdayCouponError("Birthday coupons are not configured", 503);
-  const { erp, storeHandle } = await resolveTargets(input.companyId);
+  const { erp1, erp2, storeHandle } = await resolveTargets(input.companyId);
 
   const now = new Date();
   const year = now.getUTCFullYear();
@@ -324,7 +350,8 @@ export async function claimBirthdayCoupon(input: {
   coupon = { ...coupon, merchantId: input.merchantId, merchantCode: input.merchantCode };
 
   try {
-    await ensureErpCoupon(erp, coupon, config.pricingRule);
+    await ensureErpCoupon(erp1, coupon, config.pricingRule);
+    await ensureErpCoupon(erp2, coupon, config.pricingRuleErp2);
     await ensureShopifyCode(coupon);
     return coupon;
   } catch (err) {

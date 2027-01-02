@@ -13,8 +13,14 @@ vi.mock("@/lib/prisma", () => ({
           isMainCompany: true,
           locationReference: null,
           shopifyAdminStoreHandle: "shop",
-          erpnextInstance: { baseUrl: "https://erp.test", apiKey: "k", apiSecret: "s" },
+          erpnextInstance: { baseUrl: "https://cosmetics-lk-01.test", apiKey: "k1", apiSecret: "s1" },
         },
+      ],
+    },
+    erpnextInstance: {
+      findMany: async () => [
+        { baseUrl: "https://cosmetics-lk-01.test", apiKey: "k1", apiSecret: "s1" },
+        { baseUrl: "https://cosmetics-lk-02.test", apiKey: "k2", apiSecret: "s2" },
       ],
     },
     birthdayCoupon: {
@@ -32,23 +38,32 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { claimBirthdayCoupon, expireBirthdayCoupons, releaseBirthdayCoupon } from "@/lib/birthday-coupon/service";
+import { claimBirthdayCoupon, expireBirthdayCoupons, getBirthdayCouponConfig, releaseBirthdayCoupon } from "@/lib/birthday-coupon/service";
 
 const input = { companyId: "co", merchantId: "m1", merchantCode: "MER107", contactId: "ct", phoneTail: "702001342" };
 
 function stubApis(usageLimit: number | null = 1) {
-  const state = { erp: [] as Array<Record<string, unknown>>, shopify: new Set<string>() };
+  const state = {
+    erp1: [] as Array<Record<string, unknown>>,
+    erp2: [] as Array<Record<string, unknown>>,
+    shopify: new Set<string>(),
+  };
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const body = init.body ? JSON.parse(String(init.body)) : null;
-    if (url.startsWith("https://erp.test")) {
+    const erp = url.startsWith("https://cosmetics-lk-01.test")
+      ? state.erp1
+      : url.startsWith("https://cosmetics-lk-02.test")
+        ? state.erp2
+        : null;
+    if (erp) {
       if (url.includes("Pricing%20Rule")) {
         return Response.json({ data: { disable: 0, coupon_code_based: 1, discount_percentage: 20 } });
       }
       if (body) {
-        state.erp.push(body);
+        erp.push(body);
         return Response.json({ data: body });
       }
-      return new Response("{}", { status: state.erp.length ? 200 : 404 });
+      return new Response("{}", { status: erp.length ? 200 : 404 });
     }
     const { query, variables } = body;
     if (query.includes("discountRedeemCodeBulkAdd")) {
@@ -71,7 +86,8 @@ describe("birthday coupon service", () => {
   beforeEach(() => {
     db.row = null;
     vi.stubEnv("BIRTHDAY_COUPON_SHOPIFY_DISCOUNT_ID", "123");
-    vi.stubEnv("BIRTHDAY_COUPON_ERP_PRICING_RULE", "PRLE-0080");
+    vi.stubEnv("BIRTHDAY_COUPON_ERP_PRICING_RULE", "PRLE-0083");
+    vi.stubEnv("BIRTHDAY_COUPON_ERP2_PRICING_RULE", "PRLE-0066");
     vi.stubEnv("SHOPIFY_ADMIN_ACCESS_TOKEN", "t");
   });
   afterEach(() => {
@@ -79,10 +95,11 @@ describe("birthday coupon service", () => {
     vi.unstubAllGlobals();
   });
 
-  it("creates one coupon in ERP and Shopify and reuses it on retry", async () => {
+  it("creates one coupon in both ERPs and Shopify and reuses it on retry", async () => {
     const api = stubApis();
     const first = await claimBirthdayCoupon(input);
-    expect(api.erp[0]).toMatchObject({ coupon_name: first.code, coupon_code: first.code, pricing_rule: "PRLE-0080" });
+    expect(api.erp1[0]).toMatchObject({ coupon_name: first.code, coupon_code: first.code, pricing_rule: "PRLE-0083" });
+    expect(api.erp2[0]).toMatchObject({ coupon_name: first.code, coupon_code: first.code, pricing_rule: "PRLE-0066" });
     expect(api.shopify.has(first.code)).toBe(true);
 
     await expect(claimBirthdayCoupon(input)).rejects.toThrow(/already being sent/);
@@ -90,7 +107,8 @@ describe("birthday coupon service", () => {
     await releaseBirthdayCoupon(first.id, false);
     const retry = await claimBirthdayCoupon(input);
     expect(retry.code).toBe(first.code);
-    expect(api.erp).toHaveLength(1);
+    expect(api.erp1).toHaveLength(1);
+    expect(api.erp2).toHaveLength(1);
 
     await releaseBirthdayCoupon(first.id, true);
     await expect(claimBirthdayCoupon(input)).rejects.toThrow(/already sent/);
@@ -103,5 +121,10 @@ describe("birthday coupon service", () => {
     stubApis(null);
     await expect(claimBirthdayCoupon(input)).rejects.toThrow(/1 use/);
     expect(db.row?.claimedAt).toBeNull();
+  });
+
+  it("stays off until both ERP pricing rules are set", () => {
+    vi.stubEnv("BIRTHDAY_COUPON_ERP2_PRICING_RULE", "");
+    expect(getBirthdayCouponConfig()).toBeNull();
   });
 });
