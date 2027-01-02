@@ -187,6 +187,7 @@ const OUTLET_ALIASES = new Map<string, string>([
   ["dro", "Maharagama"],
   ["maharagama", "Maharagama"],
   ["lwk", "OGF"],
+  ["usp", "OGF"],
   ["ogf", "OGF"],
   ["lmj", "Pepiliyana"],
   ["pepiliyana", "Pepiliyana"],

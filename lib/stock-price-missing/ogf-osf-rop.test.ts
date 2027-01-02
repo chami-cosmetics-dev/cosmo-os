@@ -9,6 +9,7 @@ import {
 describe("isOgfOsfColumn", () => {
   it("matches LWK and OGF shop columns", () => {
     expect(isOgfOsfColumn({ key: "lwk", label: "LWK" })).toBe(true);
+    expect(isOgfOsfColumn({ key: "usp", label: "USP" })).toBe(true);
     expect(isOgfOsfColumn({ key: "ogf", label: "OGF" })).toBe(true);
     expect(isOgfOsfColumn({ key: "cosmo_shop_ogf", label: "OGF Shop" })).toBe(true);
     expect(
@@ -23,6 +24,13 @@ describe("isOgfOsfColumn", () => {
         key: "shop",
         label: "Shop",
         warehouses: ["Shop Warehouse - LWK"],
+      }),
+    ).toBe(true);
+    expect(
+      isOgfOsfColumn({
+        key: "shop",
+        label: "Shop",
+        warehouses: ["Shop Warehouse - USP"],
       }),
     ).toBe(true);
   });

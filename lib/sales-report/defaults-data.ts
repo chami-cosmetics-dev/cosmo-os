@@ -91,6 +91,10 @@ const DEFAULTS = {
    "Kiribathgoda Shop"
   ],
   [
+   "Shop Warehouse - USP",
+   "OGF Shop"
+  ],
+  [
    "Shop Warehouse - LWK",
    "OGF Shop"
   ],

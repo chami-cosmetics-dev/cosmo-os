@@ -339,9 +339,9 @@ export function ProductItemsPanel({ initialData, canManage = false }: ProductIte
         notify.error(data.prices.error ?? "No Cosmo ERP instance for price sync");
       }
       if (!vault && data.ogfPrices?.status === "failed") {
-        notify.error(data.ogfPrices.error ?? "LWK OGF price sync failed");
+        notify.error(data.ogfPrices.error ?? "OGF price sync failed");
       } else if (!vault && data.ogfPrices?.status === "not_configured") {
-        notify.error(data.ogfPrices.error ?? "No LWK ERP instance for OGF price sync");
+        notify.error(data.ogfPrices.error ?? "No ERP instance for OGF price sync");
       }
       if (vault && data.catalog?.status === "ok") {
         notify.success(
@@ -352,7 +352,7 @@ export function ProductItemsPanel({ initialData, canManage = false }: ProductIte
           data.prices?.status !== "failed" && data.prices?.status !== "not_configured";
         if (failed.length === 0 && catalogOk) {
           notify.success(
-            `Priorities synced (${data.updatedRows?.toLocaleString() ?? 0} rows). Standard Selling (${(data.prices?.updated ?? 0).toLocaleString()}). LWK OGF (${(data.ogfPrices?.updated ?? 0).toLocaleString()}). Chami GCC (${(data.gccPrices?.updated ?? 0).toLocaleString()}).`,
+            `Priorities synced (${data.updatedRows?.toLocaleString() ?? 0} rows). Standard Selling (${(data.prices?.updated ?? 0).toLocaleString()}). OGF (${(data.ogfPrices?.updated ?? 0).toLocaleString()}). Chami GCC (${(data.gccPrices?.updated ?? 0).toLocaleString()}).`,
           );
         } else if (failed.length === 0) {
           notify.success(`Priorities synced (${data.updatedRows?.toLocaleString() ?? 0} rows).`);
@@ -447,7 +447,7 @@ export function ProductItemsPanel({ initialData, canManage = false }: ProductIte
           <p className="text-muted-foreground mt-1 text-xs">
             {vault
               ? "Sync from ERP pulls stock Items from ERP1 + ERP2, then Standard Selling price and Product Priority. Search works for every supplement SKU after sync."
-              : "Product Priority from ERP1 / ERP2 (Manufacturing). LWK location = OGF Price List. Chami 005 shop = GCC PRICE LIST, online = Standard Selling. Other locations = Cosmo Standard Selling. Syncs when you open this page."}
+              : "Product Priority from ERP1 / ERP2 (Manufacturing). USP / LWK location = OGF Price List. Chami 005 shop = GCC PRICE LIST, online = Standard Selling. Other locations = Cosmo Standard Selling. Syncs when you open this page."}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-sm">

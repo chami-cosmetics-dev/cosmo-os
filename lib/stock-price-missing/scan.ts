@@ -210,7 +210,7 @@ function buildErpSection(input: {
   /** When set, skip these SKUs (e.g. VAT items on ERP2). */
   excludeSkus?: Set<string>;
   /**
-   * SKUs with OSF OGF/LWK ROP > 0 (normalized).
+   * SKUs with OSF OGF/USP/LWK ROP > 0 (normalized).
    * Null = no OGF ROP columns configured; skip this gate.
    */
   ogfRopSkus: Set<string> | null;
@@ -282,7 +282,7 @@ function buildErpSection(input: {
  * ERP1 + ERP2 sections.
  * Standard Selling required for all items.
  * Cosmo OGF: ERP1 only Cerave; ERP2 all brands except skip-list (Acnes…Cerave).
- * Cosmo OGF also skipped when OSF has no OGF/LWK ROP (item not allowed at OGF).
+ * Cosmo OGF also skipped when OSF has no OGF/USP/LWK ROP (item not allowed at OGF).
  * Vault OS: Standard Selling only — no OGF requirement.
  * Live ERP Product Priority: exclude Discontinue on that ERP; Cosmo ERP2 also excludes Vat.
  * VAT - Selling price list ignored.

@@ -31,6 +31,14 @@ describe("collectBookNoteTradingShortNames", () => {
     ).toEqual(["MNK"]);
   });
 
+  it("maps OGF outlet to USP and leftover LWK", () => {
+    expect(collectBookNoteTradingShortNames({ outletName: "OGF" }).sort()).toEqual(["LWK", "USP"]);
+    expect(collectBookNoteCosmeticsPosScope({ locationShortNames: ["USP"] })).toEqual({
+      posProfiles: ["OGF Shop"],
+      warehouses: ["OGF Shop Warehouse - Cosmo"],
+    });
+  });
+
   it("keeps profile shortName even without outlet", () => {
     expect(
       collectBookNoteTradingShortNames({

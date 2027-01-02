@@ -126,7 +126,7 @@ export function SkuDetailDrawer({
 
                 <div className="grid grid-cols-3 gap-2">
                   <div className="rounded-md border bg-background p-2.5 text-center">
-                    <div className="text-[10px] text-muted-foreground">OGF (LWK POS)</div>
+                    <div className="text-[10px] text-muted-foreground">OGF (USP POS)</div>
                     <div className="text-sm font-bold">{formatPrice(data.prices.ogf)}</div>
                   </div>
                   <div className="rounded-md border bg-background p-2.5 text-center">

@@ -61,7 +61,7 @@ export type SalesBudgetStockScope = {
   /** ERP_1 + ERP_2 warehouses. */
   warehouses: string[];
   /**
-   * OSF ROP columns. ERP_2 trading columns (lwk, mnk, ajs, dro, lmj, thewan) cover both
+   * OSF ROP columns. ERP_2 trading columns (usp, lwk, mnk, ajs, dro, lmj, thewan) cover both
    * their Main and Shop warehouse with one ROP, so they count under the shop only.
    */
   ropColumns: string[];
@@ -78,8 +78,8 @@ export const SALES_BUDGET_SHOPS: ReadonlyArray<
   {
     name: "OGF",
     outlet: "OGF",
-    warehouses: ["OGF Shop Warehouse - Cosmo", "Shop Warehouse - LWK"],
-    ropColumns: ["cosmo_shop_ogf", "lwk"],
+    warehouses: ["OGF Shop Warehouse - Cosmo", "Shop Warehouse - USP", "Shop Warehouse - LWK"],
+    ropColumns: ["cosmo_shop_ogf", "usp", "lwk"],
   },
   {
     name: "Cool Planet",
@@ -141,7 +141,7 @@ export const SALES_BUDGET_ONLINE: SalesBudgetStockScope = {
     "Main Warehouse - USP",
   ],
   // Main-only OSF columns; mixed Main+Shop trading columns count under their shop.
-  ropColumns: ["cosmetics_lk", "chami", "kad", "pevi", "spk", "udara", "usp"],
+  ropColumns: ["cosmetics_lk", "chami", "kad", "pevi", "spk", "udara"],
 };
 
 /**

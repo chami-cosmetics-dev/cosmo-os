@@ -369,7 +369,7 @@ export function OsfProductEditor({
                     </select>
                   </label>
                   <label className="block text-xs font-medium">
-                    OGF Price (LWK)
+                    OGF Price (USP)
                     <Input
                       type="number"
                       step="0.01"

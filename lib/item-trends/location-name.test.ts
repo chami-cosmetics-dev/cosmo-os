@@ -5,6 +5,7 @@ import { displayWarehouseName } from "@/lib/item-trends/location-name";
 describe("displayWarehouseName", () => {
   it("maps company codes to physical shops", () => {
     expect(displayWarehouseName("LWK")).toBe("OGF");
+    expect(displayWarehouseName("USP")).toBe("OGF");
     expect(displayWarehouseName("LML")).toBe("Pepiliyana");
     expect(displayWarehouseName("LMJ")).toBe("Pepiliyana");
     expect(displayWarehouseName("MNK")).toBe("Cool Planet");
@@ -20,6 +21,7 @@ describe("displayWarehouseName", () => {
 
   it("drops company code prefix", () => {
     expect(displayWarehouseName("LWK - OGF")).toBe("OGF");
+    expect(displayWarehouseName("USP - OGF")).toBe("OGF");
     expect(displayWarehouseName("LML - pepiliyana")).toBe("Pepiliyana");
     expect(displayWarehouseName("LMJ - PEPILIYANA")).toBe("Pepiliyana");
     expect(displayWarehouseName("MNK - Cool planet")).toBe("Cool Planet");
@@ -31,5 +33,6 @@ describe("displayWarehouseName", () => {
   it("leaves online / main labels alone", () => {
     expect(displayWarehouseName("Cosmetics.lk")).toBe("Cosmetics.lk");
     expect(displayWarehouseName("LWK Main")).toBe("LWK Main");
+    expect(displayWarehouseName("Main Warehouse - USP")).toBe("Main Warehouse - USP");
   });
 });

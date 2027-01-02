@@ -65,6 +65,9 @@ describe("resolveOrderPlacement", () => {
     expect(
       resolveOrderPlacement({ ...base, sourceName: "erpnext-pos", posProfile: "LMJ POS" }, shopByMerchant)
     ).toEqual({ group: "shop", key: "pepiliyana", label: "Pepiliyana" });
+    expect(
+      resolveOrderPlacement({ ...base, sourceName: "erpnext-pos", posProfile: "USP POS" }, shopByMerchant)
+    ).toEqual({ group: "shop", key: "ogf", label: "OGF" });
   });
 
   it("sends a 600-series web order with no merchant to DM - General", () => {

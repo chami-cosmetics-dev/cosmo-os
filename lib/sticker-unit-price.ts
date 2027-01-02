@@ -3,7 +3,7 @@ import { CHAMI_LOCATION_REFERENCE } from "@/lib/sticker-lwk-erp-price-list";
 export type StickerPriceChannel = "shop" | "online";
 
 export type StickerPriceInputs = {
-  /** Cosmo ERP "OGF Price List" rate for LWK. */
+  /** Cosmo ERP "OGF Price List" rate for the OGF shop (USP / LWK). */
   lwkErpPrice?: string | number | null | undefined;
   /** Cosmo ERP "Standard Selling" rate for non-LWK stickers. */
   standardSellingErpPrice?: string | number | null | undefined;
@@ -28,18 +28,19 @@ function toMoney(value: string | number | null | undefined): string | null {
 }
 
 /**
- * LWK detection:
- * - locationReference is "LWK" (legacy / alternate setups), OR
- * - location name contains "LWK" (Cosmo uses refs like "003" for LWK Enterprises)
+ * OGF shop price detection (kept as isLwkLocation for existing callers):
+ * - LWK: locationReference "LWK", or location name contains "LWK"
+ * - USP: locationReference "USP" or "013", or location name contains "USP"
+ *   (OGF shop moved from LWK to USP Trading Lanka)
  */
 export function isLwkLocation(
   locationReference: string | null | undefined,
   locationName?: string | null | undefined
 ): boolean {
   const ref = (locationReference ?? "").trim().toUpperCase();
-  if (ref === "LWK") return true;
+  if (ref === "LWK" || ref === "USP" || ref === "013") return true;
   const name = (locationName ?? "").trim().toUpperCase();
-  return name.includes("LWK");
+  return name.includes("LWK") || name.includes("USP");
 }
 
 /** Chami shop/online: location reference 005, or a location name that contains Chami. */
@@ -90,7 +91,7 @@ export function mergeErpPriceMapsPreferPrimary(
 
 /**
  * Resolve sticker unit price:
- * - LWK → Cosmo ERP OGF Price List only (no Cosmo/Shopify fallback)
+ * - OGF shop (USP / LWK) → Cosmo ERP OGF Price List only (no Cosmo/Shopify fallback)
  * - Chami location 005 + shop → GCC PRICE LIST only
  * - Chami location 005 + online, and every other location → Standard Selling, else catalog
  */
